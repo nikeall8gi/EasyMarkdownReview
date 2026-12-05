@@ -40,10 +40,60 @@
   import { mdLanguage, mdHighlight } from '../lib/editor/mdmode';
   import type { CommentAnchor, ReviewComment } from '../lib/types';
   import Icon from './Icon.svelte';
+  import { dragSplitX } from '../lib/splitDrag';
 
   let { tab }: { tab: CompareTab } = $props();
 
   let host: HTMLDivElement;
+
+  // ---------------------------------------------------------------- 左右の幅（境界をドラッグで変更）
+  /** ドラッグ中の割合（離すまで設定には書かない） */
+  let liveSplit = $state<number | null>(null);
+  const split = $derived(liveSplit ?? app.settings.textSplitRatio);
+  /** 境界つまみの位置（host の左端からの px） */
+  let splitX = $state(-1);
+
+  function placeSplit() {
+    if (!mv || !host) return (splitX = -1);
+    const wrapA = mv.a.dom.parentElement;
+    if (!wrapA) return;
+    splitX = wrapA.getBoundingClientRect().right - host.getBoundingClientRect().left;
+  }
+
+  function startSplit(e: PointerEvent) {
+    if (!mv) return;
+    const editors = mv.a.dom.parentElement?.parentElement;
+    if (!editors) return;
+    dragSplitX(
+      e,
+      () => {
+        const r = editors.getBoundingClientRect();
+        return { left: r.left, width: r.width };
+      },
+      (r) => {
+        liveSplit = r;
+        host.style.setProperty('--ts-l', String(r));
+        host.style.setProperty('--ts-r', String(1 - r));
+        (host.closest('.ctv') as HTMLElement | null)?.style.setProperty('--ts', String(r));
+        placeSplit();
+      },
+      (r) => {
+        app.update('textSplitRatio', r);
+        liveSplit = null;
+        // 折り返し表示では、幅が変わると左右の行揃えがずれることがあるので作り直す
+        if (app.settings.wordWrap) build();
+        else scheduleMeasure();
+        requestAnimationFrame(placeSplit);
+      },
+    );
+  }
+
+  /** ダブルクリックで半分ずつに戻す */
+  function resetSplit() {
+    app.update('textSplitRatio', 0.5);
+    if (app.settings.wordWrap) build();
+    requestAnimationFrame(placeSplit);
+  }
   let mv: MergeView | null = null;
   let current = -1;
   let lastFocused: EditorView | null = null;
@@ -568,6 +618,7 @@
       return { top: (top / H) * 100, h: Math.max(0.35, ((bottom - top) / H) * 100), cur: i === current };
     });
     viewport = { top: (sc.scrollTop / H) * 100, h: (sc.clientHeight / H) * 100 };
+    placeSplit();
     reportCenter();
   }
 
@@ -711,6 +762,7 @@
   onMount(() => {
     // 幅が大きく変わったら作り直す（折り返し位置が変わると左右の行揃えがずれることがあるため）
     ro = new ResizeObserver(() => {
+      placeSplit();
       const w = host.clientWidth;
       if (Math.abs(w - builtWidth) < 48) return;
       if (builtWidth !== 0 && !app.settings.wordWrap) return;
@@ -811,7 +863,19 @@
     {/each}
     <div class="vp" style="top:{viewport.top}%;height:{viewport.h}%"></div>
   </div>
-  <div class="host" bind:this={host}></div>
+  <div class="host" bind:this={host} style="--ts-l:{split};--ts-r:{1 - split}">
+    {#if splitX > 0}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="emr-vsplit"
+        class:active={liveSplit !== null}
+        style="left:{splitX}px"
+        title="ドラッグで左右の幅を変更（ダブルクリックで半分ずつに戻す）"
+        onpointerdown={startSplit}
+        ondblclick={resetSplit}
+      ></div>
+    {/if}
+  </div>
   {#if tab.left && tab.right && tab.diffCount === 0}
     <div class="same card"><Icon name="check" size={16} /> 2つのファイルは同一です{app.settings.ignoreWhitespace !== 'none' || app.settings.ignoreCase || app.settings.ignoreBlankLines ? '（無視設定を適用中）' : ''}</div>
   {/if}
@@ -888,6 +952,12 @@
     background: var(--bg2);
     color: var(--fg4);
     border-right: 1px solid var(--stroke2);
+  }
+  .host :global(.cm-mergeViewEditor:first-child) {
+    flex-grow: var(--ts-l, 1);
+  }
+  .host :global(.cm-mergeViewEditor:last-child) {
+    flex-grow: var(--ts-r, 1);
   }
   .host :global(.cm-merge-a) {
     border-right: 2px solid var(--stroke1);

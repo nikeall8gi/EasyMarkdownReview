@@ -28,7 +28,8 @@
 
 .pv-side {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  /* 左右の幅は境界のドラッグで変えられる（--pv-l / --pv-r） */
+  grid-template-columns: minmax(0, var(--pv-l, 1fr)) minmax(0, var(--pv-r, 1fr));
   padding-bottom: 120px;
 }
 .pv-row {

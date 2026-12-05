@@ -15,6 +15,7 @@
   import { POPUP_CHANNEL, type FromPopup, type PopupState, type ToPopup } from '../lib/popupSync';
   import { applyLook, isTextInput, zoomDelta } from '../lib/ui';
   import type { CommentAnchor } from '../lib/types';
+  import { clampRatio } from '../lib/settings';
 
   let st = $state<PopupState | null>(null);
   let localMode = $state<'side' | 'inline' | null>(null);
@@ -27,6 +28,12 @@
   let counts = $state({ total: 0, index: -1 });
   /** 差分箇所のみ表示するか（このウィンドウの設定。ローカルストレージに保存） */
   let diffOnly = $state(localStorage.getItem('emr-popup-diff-only') === '1');
+  /** 並列表示の左右の幅（ポップアップ専用。メインとは独立） */
+  let split = $state(clampRatio(Number(localStorage.getItem('emr-popup-split') ?? '0.5'), 0.5));
+  function saveSplit(r: number) {
+    split = r;
+    localStorage.setItem('emr-popup-split', String(r));
+  }
   /** スクロールをメインの差分ビューに連動させるか */
   let syncScroll = $state(localStorage.getItem('emr-popup-sync') !== '0');
   $effect(() => {
@@ -154,6 +161,8 @@
       {#key st.tabId}
         <PreviewPane
           diffOnly={!!st.compare && diffOnly}
+          {split}
+          onSplit={saveSplit}
           onViewLine={(side, line) => syncScroll && st?.tabId && send({ type: 'scroll', tabId: st.tabId, side, line })}
           {mode}
           left={st.left}

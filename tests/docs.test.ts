@@ -101,3 +101,18 @@ describe('はじめてのツアー', () => {
     expect(DOCS['../README.md']).toContain('Ctrl+J');
   });
 });
+
+describe('左右の幅の調整', () => {
+  const SRC = import.meta.glob('../src/**/*.svelte', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+  it('テキスト比較とプレビュー差分は別々の設定で幅を保存する', () => {
+    expect(SRC['../src/components/TextDiffView.svelte']).toContain("app.update('textSplitRatio'");
+    expect(SRC['../src/components/CompareTabView.svelte']).toContain("app.update('previewSplitRatio'");
+    expect(SRC['../src/components/PreviewPane.svelte']).toMatch(/class="emr-vsplit"/);
+    expect(SRC['../src/popup/PopupApp.svelte']).toContain('onSplit={saveSplit}');
+  });
+  it('ツアー・ヘルプ・README で案内する', () => {
+    expect(SRC['../src/components/Tour.svelte']).toContain('左右の境目をドラッグ');
+    expect(SRC['../src/components/HelpView.svelte']).toContain('左右の境目をドラッグ');
+    expect(DOCS['../release/README.md']).toContain('左右の境目をドラッグ');
+  });
+});

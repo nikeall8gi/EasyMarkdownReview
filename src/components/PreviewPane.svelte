@@ -36,6 +36,7 @@
   import type { CommentAnchor, ReviewComment, Side } from '../lib/types';
   import type { FindQuery, MenuItem, ViewController } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
+  import { dragSplitX } from '../lib/splitDrag';
 
   interface Props {
     mode: 'single' | 'side' | 'inline';
@@ -57,6 +58,10 @@
     follow?: FollowLines | null;
     /** 利用者がスクロールしたとき、画面中央に表示している行を通知する */
     onViewLine?: (side: Side, line: number) => void;
+    /** 並列表示の左側の幅（割合 0.15〜0.85） */
+    split?: number;
+    /** 左右の境界をドラッグし終えたとき（割合を保存する）。省略時は境界を動かせない */
+    onSplit?: (ratio: number) => void;
   }
 
   let {
@@ -76,6 +81,8 @@
     diffOnly = false,
     follow = null,
     onViewLine,
+    split = 0.5,
+    onSplit,
   }: Props = $props();
 
   let root: HTMLDivElement;
@@ -88,6 +95,32 @@
   let headings = $state<Heading[]>([]);
   let tocOpen = $state(false);
   let renderedMode = $state<'single' | 'side' | 'inline'>('single');
+
+  // ---------------------------------------------------------------- 並列表示の左右の幅（境界をドラッグで変更）
+  let liveSplit = $state<number | null>(null);
+  const curSplit = $derived(liveSplit ?? split);
+  /** 本文の表示幅（スクロールバーを除く）と上端。境界つまみの位置に使う */
+  let rootBox = $state({ top: 0, width: 0 });
+  let rootRo: ResizeObserver | null = null;
+
+  function measureRoot() {
+    if (root) rootBox = { top: root.offsetTop, width: root.clientWidth };
+  }
+
+  function startSplit(e: PointerEvent) {
+    dragSplitX(
+      e,
+      () => {
+        const r = root.getBoundingClientRect();
+        return { left: r.left, width: root.clientWidth };
+      },
+      (r) => (liveSplit = r),
+      (r) => {
+        onSplit?.(r);
+        liveSplit = null;
+      },
+    );
+  }
   let stats = $state({ added: 0, removed: 0, modified: 0 });
   const mmDiff = new WeakMap<Element, { terms: MermaidTerms; cls: string }>();
 
@@ -619,6 +652,9 @@
 
   // ---------------------------------------------------------------- ライフサイクル
   onMount(() => {
+    rootRo = new ResizeObserver(measureRoot);
+    rootRo.observe(root);
+    measureRoot();
     register?.({
       next: () => show(cur + 1),
       prev: () => show(cur < 0 ? changeEls.length - 1 : cur - 1),
@@ -641,6 +677,7 @@
   });
 
   onDestroy(() => {
+    rootRo?.disconnect();
     register?.(null);
     cancelAnimationFrame(viewRaf);
     clearTimeout(renderTimer);
@@ -700,12 +737,23 @@
     class="pv-root"
     class:mode-side={renderedMode === 'side'}
     class:diff-only={diffOnly && renderedMode !== 'single'}
-    style="--pv-size:{opts.fontSize}px"
+    style="--pv-size:{opts.fontSize}px;--pv-l:{curSplit}fr;--pv-r:{1 - curSplit}fr"
     bind:this={root}
     oncontextmenu={onContextMenu}
     onclick={onClick}
     onscroll={onScroll}
   ></div>
+  {#if onSplit && renderedMode === 'side' && rootBox.width > 0}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="emr-vsplit"
+      class:active={liveSplit !== null}
+      style="left:{rootBox.width * curSplit}px;top:{rootBox.top}px"
+      title="ドラッグで左右の幅を変更（ダブルクリックで半分ずつに戻す）"
+      onpointerdown={startSplit}
+      ondblclick={() => onSplit?.(0.5)}
+    ></div>
+  {/if}
 </div>
 
 <style>

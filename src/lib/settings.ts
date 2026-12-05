@@ -63,6 +63,10 @@ export interface Settings {
   recentAuthors: string[];
   /** 比較画面の下のプレビュー差分ペインの高さ（比較画面に対する割合 0.15〜0.85） */
   diffPaneRatio: number;
+  /** テキスト比較（差分ビュー）の左側の幅（割合 0.15〜0.85） */
+  textSplitRatio: number;
+  /** プレビュー差分（並列）の左側の幅（割合 0.15〜0.85）。テキスト比較とは独立 */
+  previewSplitRatio: number;
   /** プレビュー差分ペインで差分のあるブロックだけを表示する */
   diffPaneDiffOnly: boolean;
   /** テキスト比較のスクロールにプレビュー差分ペインを追従させる */
@@ -153,6 +157,8 @@ export function defaultSettings(userName = ''): Settings {
     showLocationPane: true,
     recentAuthors: [],
     diffPaneRatio: 0.45,
+    textSplitRatio: 0.5,
+    previewSplitRatio: 0.5,
     diffPaneDiffOnly: false,
     diffPaneFollow: true,
   };
@@ -178,7 +184,9 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.rightPanelWidth = clamp(s.rightPanelWidth, 200, 700);
   s.recent = s.recent.slice(0, 12);
   s.recentAuthors = s.recentAuthors.filter((x) => typeof x === 'string' && x.trim()).slice(0, 20);
-  s.diffPaneRatio = Number.isFinite(s.diffPaneRatio) ? Math.min(0.85, Math.max(0.15, s.diffPaneRatio)) : 0.45;
+  s.diffPaneRatio = clampRatio(s.diffPaneRatio, 0.45);
+  s.textSplitRatio = clampRatio(s.textSplitRatio, 0.5);
+  s.previewSplitRatio = clampRatio(s.previewSplitRatio, 0.5);
   s.diffContext = Math.min(20, Math.max(0, Math.round(Number.isFinite(s.diffContext) ? s.diffContext : 3)));
   return s;
 }
@@ -188,6 +196,11 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 /** 分類名から分類を決める。設定にない名前は「その名前の分類」として記録する */
+/** 画面分割の割合を 0.15〜0.85 に収める（数でなければ既定値） */
+export function clampRatio(v: unknown, def: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(0.85, Math.max(0.15, v)) : def;
+}
+
 export function resolveCategory(categories: { id: string; name: string }[], name: string): { id: string; name: string } {
   const n = name.trim();
   const hit = categories.find((c) => c.name === n) ?? categories.find((c) => c.id === n);
