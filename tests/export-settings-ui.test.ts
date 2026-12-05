@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildCommentsMarkdown, escapeCell, exportFileName, lineLabel, sortComments } from '../src/lib/exportMd';
-import { DEFAULT_CATEGORIES, defaultSettings, mergeSettings, resolveCategory } from '../src/lib/settings';
+import { DEFAULT_CATEGORIES, defaultSettings, mergeSettings, resolveCategory, clampRatio } from '../src/lib/settings';
 import { applyLook, isTextInput, zoomDelta } from '../src/lib/ui';
 import type { ReviewComment } from '../src/lib/types';
 
@@ -146,6 +146,15 @@ describe('既定値（今回の変更）', () => {
     expect(mergeSettings({ diffPaneRatio: 2 }, 'a').diffPaneRatio).toBe(0.85);
     expect(mergeSettings({ diffPaneRatio: 0 }, 'a').diffPaneRatio).toBe(0.15);
     expect(mergeSettings({ diffPaneRatio: 0.5 }, 'a').diffPaneRatio).toBe(0.5);
+  });
+  it('テキスト比較とプレビュー差分の左右の幅は独立に保存し、15〜85% に収める', () => {
+    const d = defaultSettings('a');
+    expect([d.textSplitRatio, d.previewSplitRatio]).toEqual([0.5, 0.5]);
+    const s = mergeSettings({ textSplitRatio: 0.3, previewSplitRatio: 0.7 }, 'a');
+    expect([s.textSplitRatio, s.previewSplitRatio]).toEqual([0.3, 0.7]);
+    expect(mergeSettings({ textSplitRatio: 1, previewSplitRatio: -1 }, 'a')).toMatchObject({ textSplitRatio: 0.85, previewSplitRatio: 0.15 });
+    expect(mergeSettings({ textSplitRatio: 'x' as unknown as number }, 'a').textSplitRatio).toBe(0.5);
+    expect(clampRatio(NaN, 0.4)).toBe(0.4);
   });
 });
 

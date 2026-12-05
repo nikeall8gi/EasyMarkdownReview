@@ -51,7 +51,7 @@
   const encLabel = (d: DocState) => `${d.encoding}${d.bom ? ' (BOM)' : ''}`;
 </script>
 
-<div class="ctv">
+<div class="ctv" style="--ts:{app.settings.textSplitRatio};--loc:{app.settings.showLocationPane ? 14 : 0}px">
   <div class="heads">
     {#each ['left', 'right'] as const as side}
       {@const d = tab[side]}
@@ -122,6 +122,8 @@
           <div class="pane-body">
       <PreviewPane
         mode={tab.view === "inline" ? "inline" : "side"}
+        split={app.settings.previewSplitRatio}
+        onSplit={(r) => app.update('previewSplitRatio', r)}
         left={tab.left}
         right={tab.right}
         comments={tab.comments}
@@ -151,7 +153,8 @@
   }
   .heads {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    /* テキスト比較の左右の幅に合わせる（左端の位置ペインの分を足す） */
+    grid-template-columns: minmax(0, calc(var(--loc, 0px) + (100% - var(--loc, 0px)) * var(--ts, 0.5))) minmax(0, 1fr);
     border-bottom: 1px solid var(--stroke2);
     background: var(--bg2);
   }

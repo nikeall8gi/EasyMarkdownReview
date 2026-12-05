@@ -415,3 +415,34 @@ kbd {
   background-color: #ff9c1a;
   color: #000;
 }
+
+/* 左右の境界（ドラッグで幅を変える） */
+.emr-vsplit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  margin-left: -4px;
+  cursor: col-resize;
+  z-index: 6;
+  touch-action: none;
+}
+.emr-vsplit::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: transparent;
+  transition: background 0.1s;
+}
+.emr-vsplit:hover::after,
+.emr-vsplit.active::after {
+  background: var(--brand-fg);
+}
+body.emr-col-resizing,
+body.emr-col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
