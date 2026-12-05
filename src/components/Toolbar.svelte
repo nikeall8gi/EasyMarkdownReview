@@ -1,0 +1,278 @@
+<script lang="ts">
+  /** Fluent 2 のコマンドバー */
+  import { api, basename } from '../lib/api';
+  import { app, isDocTab, tabDirty, type MenuItem } from '../lib/state/app.svelte';
+  import Icon from './Icon.svelte';
+
+  let { onFind, onPopup }: { onFind: (replace: boolean) => void; onPopup: () => void } = $props();
+
+  const t = $derived(app.active);
+  const canNav = $derived(!!t && (t.kind === 'folder' || (t.kind === 'compare' && !!t.left && !!t.right)));
+  const counter = $derived(t && t.diffCount > 0 ? `${t.diffIndex >= 0 ? t.diffIndex + 1 : '-'} / ${t.diffCount}` : t && canNav ? '差分なし' : '');
+
+  function openMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    app.openMenu(r.left, r.bottom + 4, [
+      { label: 'ファイルをプレビューで開く…', icon: 'book', shortcut: 'Ctrl+O', action: openFiles },
+      { label: '2 つのファイルを比較…', icon: 'compare', shortcut: 'Ctrl+N', action: compareFiles },
+      { label: '2 つのフォルダーを比較…', icon: 'folderCompare', action: compareFolders },
+      { separator: true },
+      { label: 'フォルダーをツリーに開く…', icon: 'folderOpen', action: openFolder },
+      ...(app.settings.recent.length ? [{ separator: true } as MenuItem] : []),
+      ...app.settings.recent.slice(0, 6).map(
+        (r): MenuItem => ({
+          label: r.paths.map(basename).join(' ⇔ '),
+          icon: r.kind === 'compare' ? 'compare' : r.kind === 'folder' ? 'folderCompare' : 'fileMd',
+          action: () => (r.kind === 'compare' ? app.openCompare(r.paths[0], r.paths[1]) : r.kind === 'folder' ? app.openFolderCompare(r.paths[0], r.paths[1]) : app.openPreview(r.paths[0])),
+        }),
+      ),
+    ]);
+  }
+
+  export async function openFiles() {
+    const p = await api.pickPaths(false, true, 'プレビューで開く Markdown ファイル（複数選択で比較）');
+    if (p.length >= 2) await app.openCompare(p[0], p[1]);
+    else if (p[0]) await app.openPreview(p[0]);
+  }
+
+  export async function compareFiles() {
+    const a = await api.pickPaths(false, true, '左側（旧）のファイルを選択（2 つ同時に選ぶこともできます）');
+    if (a.length === 0) return;
+    if (a.length >= 2) return app.openCompare(a[0], a[1]);
+    const b = await api.pickPaths(false, false, '右側（新）のファイルを選択');
+    await app.openCompare(a[0], b[0] ?? null);
+  }
+
+  async function compareFolders() {
+    const a = await api.pickPaths(true, false, '左側（旧）のフォルダーを選択');
+    if (!a[0]) return;
+    const b = await api.pickPaths(true, false, '右側（新）のフォルダーを選択');
+    if (b[0]) await app.openFolderCompare(a[0], b[0]);
+  }
+
+  async function openFolder() {
+    const a = await api.pickPaths(true, false, 'ツリーに表示するフォルダーを選択');
+    if (a[0]) {
+      app.update('treeRoot', a[0]);
+      app.update('showLeftPanel', true);
+    }
+  }
+
+  function optionsMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const s = app.settings;
+    const ck = (b: boolean) => (b ? 'check' : undefined);
+    app.openMenu(r.left, r.bottom + 4, [
+      { label: '空白の変更を無視', icon: ck(s.ignoreWhitespace === 'change'), action: () => app.update('ignoreWhitespace', s.ignoreWhitespace === 'change' ? 'none' : 'change') },
+      { label: '空白をすべて無視', icon: ck(s.ignoreWhitespace === 'all'), action: () => app.update('ignoreWhitespace', s.ignoreWhitespace === 'all' ? 'none' : 'all') },
+      { label: '大文字・小文字を無視', icon: ck(s.ignoreCase), action: () => app.update('ignoreCase', !s.ignoreCase) },
+      { label: '空行を無視', icon: ck(s.ignoreBlankLines), action: () => app.update('ignoreBlankLines', !s.ignoreBlankLines) },
+      { separator: true },
+      { label: '同じ行を折りたたむ', icon: ck(s.collapseUnchanged), action: () => app.update('collapseUnchanged', !s.collapseUnchanged) },
+      { label: '右端で折り返す', icon: ck(s.wordWrap), action: () => app.update('wordWrap', !s.wordWrap) },
+      { separator: true },
+      { label: '変化点を点滅しない', icon: ck(s.blinkMode === 'off'), action: () => app.update('blinkMode', 'off') },
+      { label: '変化点を数回点滅', icon: ck(s.blinkMode === 'finite'), action: () => app.update('blinkMode', 'finite') },
+      { label: '変化点を点滅し続ける', icon: ck(s.blinkMode === 'infinite'), action: () => app.update('blinkMode', 'infinite') },
+      { separator: true },
+      { label: '追加を緑で表示（削除は赤）', icon: ck(s.diffColors === 'redgreen'), action: () => app.update('diffColors', s.diffColors === 'redgreen' ? 'red' : 'redgreen') },
+    ]);
+  }
+
+  function commentHere() {
+    const c = app.controller()?.commentAtCursor?.();
+    if (c && t) app.openCommentDialog(t.id, c);
+    else app.toast('コメントする位置を本文でクリックしてから実行してください', 'info');
+  }
+
+  function setView(v: 'text' | 'side' | 'inline') {
+    if (t?.kind === 'compare') t.view = v;
+  }
+</script>
+
+<div class="cmdbar" role="toolbar" aria-label="コマンド">
+  <button class="btn subtle" onclick={openMenu} data-tour="open" title="開く（ファイル・比較・フォルダー）">
+    <Icon name="folderOpen" />開く<Icon name="chevronDown" size={12} />
+  </button>
+
+  <span class="div"></span>
+
+  {#if t?.kind === 'compare'}
+    <div class="seg" role="radiogroup" aria-label="表示切替" data-tour="views">
+      <button class:on={t.view === 'text'} role="radio" aria-checked={t.view === 'text'} title="テキスト比較 (Ctrl+1)" onclick={() => setView('text')}><Icon name="code" size={16} />テキスト</button>
+      <button class:on={t.view === 'side'} role="radio" aria-checked={t.view === 'side'} title="プレビューを並べて比較 (Ctrl+2)" onclick={() => setView('side')}><Icon name="columns" size={16} />並列</button>
+      <button class:on={t.view === 'inline'} role="radio" aria-checked={t.view === 'inline'} title="見え消し（削除を取消線・追加を下線で 1 枚に表示） (Ctrl+3)" onclick={() => setView('inline')}><Icon name="strike" size={16} />見え消し</button>
+    </div>
+  {:else if t?.kind === 'preview'}
+    <div class="seg" role="radiogroup" aria-label="表示切替" data-tour="views">
+      <button class:on={t.pview === 'preview'} role="radio" aria-checked={t.pview === 'preview'} title="リーディング (Ctrl+1)" onclick={() => (t.pview = 'preview')}><Icon name="book" size={16} />プレビュー</button>
+      <button class:on={t.pview === 'source'} role="radio" aria-checked={t.pview === 'source'} title="Markdown ソース (Ctrl+2)" onclick={() => (t.pview = 'source')}><Icon name="code" size={16} />ソース</button>
+      <button class:on={t.pview === 'split'} role="radio" aria-checked={t.pview === 'split'} title="ソースとプレビューを並べる (Ctrl+3)" onclick={() => (t.pview = 'split')}><Icon name="columns" size={16} />分割</button>
+    </div>
+  {/if}
+
+  {#if canNav}
+    <div class="grp" data-tour="nav">
+      <button class="btn subtle icon" title="最初の差分 (Alt+Home)" onclick={() => app.controller()?.first()}><Icon name="first" /></button>
+      <button class="btn subtle icon" title="前の差分 (Alt+↑)" onclick={() => app.controller()?.prev()}><Icon name="up" /></button>
+      <span class="counter" title="現在の差分 / 差分の数">{counter}</span>
+      <button class="btn subtle icon" title="次の差分 (Alt+↓)" onclick={() => app.controller()?.next()}><Icon name="down" /></button>
+      <button class="btn subtle icon" title="最後の差分 (Alt+End)" onclick={() => app.controller()?.last()}><Icon name="last" /></button>
+    </div>
+    {#if t?.kind === 'compare' && t.view === 'text'}
+      <div class="grp">
+        <button class="btn subtle icon" title="右へコピー (Alt+→)" disabled={!app.settings.editMode} onclick={() => app.controller()?.copyToRight?.(false)}><Icon name="copyRight" /></button>
+        <button class="btn subtle icon" title="左へコピー (Alt+←)" disabled={!app.settings.editMode} onclick={() => app.controller()?.copyToLeft?.(false)}><Icon name="copyLeft" /></button>
+      </div>
+    {/if}
+  {/if}
+
+  {#if t && t.kind !== 'folder'}
+    <span class="div"></span>
+    <button class="btn subtle" title="コメントを追加 (Ctrl+M)" onclick={commentHere} data-tour="comment"><Icon name="commentAdd" />コメント</button>
+    <button class="btn subtle icon" title="検索 (Ctrl+F)" onclick={() => onFind(false)}><Icon name="search" /></button>
+    {#if app.settings.editMode}
+      <button class="btn subtle icon" title="置換 (Ctrl+H / Ctrl+R)" onclick={() => onFind(true)}><Icon name="replace" /></button>
+      <button class="btn subtle icon" title="保存 (Ctrl+S)" disabled={!tabDirty(t)} onclick={() => app.saveActive()}><Icon name="save" /></button>
+    {/if}
+  {/if}
+  {#if t}
+    <button class="btn subtle icon" title="再読み込み (F5)" onclick={() => app.reloadActive()}><Icon name="refresh" /></button>
+  {/if}
+  {#if t?.kind === 'compare' && t.left && t.right}
+    <button class="btn subtle icon" title="左右を入れ替え" onclick={() => app.swapSides(t)}><Icon name="swap" /></button>
+    <button class="btn subtle icon" title="比較オプション（無視する差分・点滅など）" onclick={optionsMenu}><Icon name="filter" /></button>
+  {/if}
+  {#if isDocTab(t)}
+    <button class="btn subtle" title="プレビューを別ウィンドウで開く (Ctrl+Shift+P)" onclick={onPopup} data-tour="popup"><Icon name="popup" />ポップアップ</button>
+  {/if}
+
+  <span class="sp"></span>
+
+  {#if app.selectedLeft}
+    <span class="chip" title="左側として選択中: {app.selectedLeft}">
+      <Icon name="left" size={14} />左: {basename(app.selectedLeft)}
+      <button class="x" title="選択を解除" onclick={() => app.selectLeft(null)}><Icon name="close" size={12} /></button>
+    </span>
+  {/if}
+  <span class="mode" class:edit={app.settings.editMode} title={app.settings.editMode ? '編集モード（設定で切替）' : '閲覧専用（設定 → 編集モードで編集可能）'}>
+    <Icon name={app.settings.editMode ? 'edit' : 'lock'} size={14} />{app.settings.editMode ? '編集モード' : '閲覧専用'}
+  </span>
+  <button class="btn subtle icon" class:on={app.settings.showLeftPanel} title="フォルダーツリー (Ctrl+B)" onclick={() => app.update('showLeftPanel', !app.settings.showLeftPanel)}><Icon name="panelLeft" /></button>
+  <button class="btn subtle icon" class:on={app.settings.showRightPanel} title="コメント一覧 (Ctrl+Shift+M)" onclick={() => app.update('showRightPanel', !app.settings.showRightPanel)}><Icon name="panelRight" /></button>
+  <span class="div"></span>
+  <button class="btn subtle" title="使い方 (F1)" onclick={() => (app.overlay = 'help')} data-tour="help"><Icon name="help" />使い方</button>
+  <button class="btn subtle icon" title="設定 (Ctrl+,)" onclick={() => (app.overlay = 'settings')} data-tour="settings"><Icon name="settings" /></button>
+</div>
+
+<style>
+  .cmdbar {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 44px;
+    padding: 0 8px;
+    background: var(--bg1);
+    border-bottom: 1px solid var(--stroke2);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .div {
+    width: 1px;
+    height: 20px;
+    margin: 0 6px;
+    background: var(--stroke2);
+    flex: none;
+  }
+  .sp {
+    flex: 1;
+    min-width: 8px;
+  }
+  .grp {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    margin-left: 6px;
+  }
+  .counter {
+    min-width: 64px;
+    text-align: center;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--fg2);
+  }
+  .seg {
+    display: flex;
+    padding: 2px;
+    border-radius: var(--radius-l);
+    background: var(--bg4);
+    flex: none;
+  }
+  .seg button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-m);
+    background: transparent;
+    color: var(--fg2);
+    white-space: nowrap;
+  }
+  .seg button:hover {
+    color: var(--fg1);
+  }
+  .seg button.on {
+    background: var(--bg1);
+    color: var(--brand-fg);
+    font-weight: 600;
+    box-shadow: var(--shadow2);
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    max-width: 260px;
+    padding: 0 4px 0 8px;
+    border-radius: 13px;
+    background: var(--brand-bg2);
+    color: var(--brand-fg);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    flex: none;
+  }
+  .x {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+  }
+  .x:hover {
+    background: var(--bg-hover);
+  }
+  .mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 8px;
+    font-size: 12px;
+    color: var(--fg3);
+    white-space: nowrap;
+  }
+  .mode.edit {
+    color: var(--warning);
+    font-weight: 600;
+  }
+  .btn {
+    flex: none;
+    white-space: nowrap;
+  }
+</style>

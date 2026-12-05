@@ -1,0 +1,218 @@
+<script lang="ts">
+  /**
+   * 1 ファイルの Markdown ソース表示（プレビュータブの「ソース」「分割」表示）。
+   * 既定は閲覧専用。設定で編集モードを有効にした場合のみ編集・置換できる。
+   */
+  import { onMount, onDestroy, untrack } from 'svelte';
+  import { EditorView, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, keymap } from '@codemirror/view';
+  import { EditorState, Compartment } from '@codemirror/state';
+  import { history, historyKeymap, defaultKeymap } from '@codemirror/commands';
+  import { search, SearchQuery, setSearchQuery, findNext, findPrevious, replaceNext, replaceAll, openSearchPanel, closeSearchPanel, searchPanelOpen } from '@codemirror/search';
+  import { app, type PreviewTab, type FindQuery, type ViewController } from '../lib/state/app.svelte';
+  import { mdLanguage, mdHighlight } from '../lib/editor/mdmode';
+  import type { CommentAnchor, ReviewComment } from '../lib/types';
+
+  let { tab, register }: { tab: PreviewTab; register: boolean } = $props();
+
+  let host: HTMLDivElement;
+  let view: EditorView | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const roComp = new Compartment();
+  const wrapComp = new Compartment();
+
+  const hiddenPanel = () => {
+    const dom = document.createElement('div');
+    dom.style.display = 'none';
+    return { dom, top: true };
+  };
+
+  function anchorOf(v: EditorView): CommentAnchor {
+    const sel = v.state.selection.main;
+    const doc = v.state.doc;
+    const l1 = doc.lineAt(sel.from).number;
+    let l2 = doc.lineAt(sel.to).number;
+    if (!sel.empty && sel.to === doc.line(l2).from && l2 > l1) l2--;
+    const quote = sel.empty ? doc.line(l1).text.trim() : v.state.sliceDoc(sel.from, sel.to).trim();
+    return { side: 'single', lineStart: l1, lineEnd: Math.max(l1, l2), quote: quote.slice(0, 400), origin: 'text' };
+  }
+
+  let builtVersion = -1;
+  function build() {
+    builtVersion = tab.version;
+    const top = view?.scrollDOM.scrollTop ?? 0;
+    view?.destroy();
+    view = new EditorView({
+      parent: host,
+      state: EditorState.create({
+        doc: tab.doc.text,
+        extensions: [
+          lineNumbers(),
+          highlightActiveLineGutter(),
+          highlightActiveLine(),
+          drawSelection(),
+          history(),
+          roComp.of(EditorState.readOnly.of(!app.settings.editMode)),
+          wrapComp.of(app.settings.wordWrap ? EditorView.lineWrapping : []),
+          mdLanguage,
+          mdHighlight,
+          search({ top: true, createPanel: hiddenPanel }),
+          keymap.of([...historyKeymap, ...defaultKeymap.filter((k) => !/^(Alt|Shift-Alt|Mod-Alt)-/.test(k.key ?? ''))]),
+          EditorView.updateListener.of((u) => {
+            if (!u.docChanged) return;
+            clearTimeout(timer);
+            timer = setTimeout(() => app.setDocText(tab.id, 'single', u.state.doc.toString()), 300);
+          }),
+          EditorView.domEventHandlers({
+            contextmenu: (e, v) => {
+              e.preventDefault();
+              const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
+              const sel = v.state.selection.main;
+              if (pos !== null && (sel.empty || pos < sel.from || pos > sel.to)) v.dispatch({ selection: { anchor: pos } });
+              const a = anchorOf(v);
+              const s = v.state.selection.main;
+              app.openMenu(e.clientX, e.clientY, [
+                { label: `コメントを追加（L${a.lineStart}${a.lineEnd !== a.lineStart ? `-${a.lineEnd}` : ''}）`, icon: 'commentAdd', shortcut: 'Ctrl+M', action: () => app.openCommentDialog(tab.id, a) },
+                { separator: true },
+                { label: 'コピー', icon: 'copy', shortcut: 'Ctrl+C', disabled: s.empty, action: () => navigator.clipboard.writeText(v.state.sliceDoc(s.from, s.to)) },
+                { label: 'すべて選択', shortcut: 'Ctrl+A', action: () => v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } }) },
+              ]);
+              return true;
+            },
+          }),
+          EditorView.contentAttributes.of({ spellcheck: 'false', 'aria-label': 'Markdown ソース' }),
+        ],
+      }),
+    });
+    view.scrollDOM.scrollTop = top;
+  }
+
+  function makeQuery(q: FindQuery, replace = '') {
+    return new SearchQuery({ search: q.text, caseSensitive: q.caseSensitive, regexp: q.regexp, wholeWord: q.wholeWord, replace });
+  }
+  function apply(query: SearchQuery) {
+    if (!view) return;
+    if (!searchPanelOpen(view.state)) openSearchPanel(view);
+    view.dispatch({ effects: setSearchQuery.of(query) });
+  }
+  function count(query: SearchQuery) {
+    let total = 0;
+    let index = 0;
+    if (!view || !query.valid) return { index, total };
+    const from = view.state.selection.main.from;
+    const cur = query.getCursor(view.state) as Iterator<{ from: number; to: number }>;
+    for (let r = cur.next(); !r.done && total < 9999; r = cur.next()) {
+      total++;
+      if (r.value.from === from) index = total;
+    }
+    return { index, total };
+  }
+
+  function reveal(c: ReviewComment) {
+    if (!view) return;
+    const n = Math.min(Math.max(1, c.lineStart), view.state.doc.lines);
+    const pos = view.state.doc.line(n).from;
+    view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
+    view.focus();
+  }
+
+  let ctl: ViewController | null = null;
+  const noop = () => app.toast('ソース表示に差分はありません', 'info', 1200);
+
+  onMount(() => {
+    build();
+    ctl = {
+      next: noop,
+      prev: noop,
+      first: noop,
+      last: noop,
+      current: noop,
+      find(q, dir) {
+        if (!view) return { index: 0, total: 0 };
+        const query = makeQuery(q);
+        apply(query);
+        if (query.valid && q.text) (dir > 0 ? findNext : findPrevious)(view);
+        return count(query);
+      },
+      clearFind() {
+        if (view && searchPanelOpen(view.state)) closeSearchPanel(view);
+      },
+      replace(q, replacement, all) {
+        if (!view) return 0;
+        if (!app.settings.editMode) {
+          app.toast('閲覧専用のため置換できません（設定 → 編集モード）', 'warning');
+          return 0;
+        }
+        const query = makeQuery(q, replacement);
+        apply(query);
+        const before = count(query).total;
+        if (all) replaceAll(view);
+        else replaceNext(view);
+        return all ? before : 1;
+      },
+      goToLine(n) {
+        if (!view) return;
+        const line = view.state.doc.line(Math.min(Math.max(1, n), view.state.doc.lines));
+        view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: 'center' }) });
+        view.focus();
+      },
+      revealComment: reveal,
+      commentAtCursor: () => (view ? anchorOf(view) : null),
+    };
+  });
+
+  $effect(() => {
+    if (register && ctl) app.controllers.set(tab.id, ctl);
+  });
+
+  onDestroy(() => {
+    clearTimeout(timer);
+    if (view && app.settings.editMode) app.setDocText(tab.id, 'single', view.state.doc.toString());
+    if (app.controllers.get(tab.id) === ctl) app.controllers.delete(tab.id);
+    view?.destroy();
+    view = null;
+  });
+
+  $effect(() => {
+    const v = tab.version;
+    untrack(() => view && v !== builtVersion && build());
+  });
+  $effect(() => {
+    const ro = !app.settings.editMode;
+    untrack(() => view?.dispatch({ effects: roComp.reconfigure(EditorState.readOnly.of(ro)) }));
+  });
+  $effect(() => {
+    const w = app.settings.wordWrap;
+    untrack(() => view?.dispatch({ effects: wrapComp.reconfigure(w ? EditorView.lineWrapping : []) }));
+  });
+</script>
+
+<div class="src" bind:this={host} style="--code-size: {(app.settings.codeFontSize * app.codeZoom) / 100}px"></div>
+
+<style>
+  .src {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg1);
+  }
+  .src :global(.cm-editor) {
+    height: 100%;
+    font-family: var(--code-font);
+    font-size: var(--code-size);
+  }
+  .src :global(.cm-scroller) {
+    font-family: inherit;
+    line-height: 1.6;
+  }
+  .src :global(.cm-gutters) {
+    background: var(--bg2);
+    color: var(--fg4);
+    border-right: 1px solid var(--stroke2);
+  }
+  .src :global(.cm-activeLine) {
+    background: color-mix(in srgb, var(--brand) 5%, transparent);
+  }
+  .src :global(.cm-activeLineGutter) {
+    background: var(--bg4);
+  }
+</style>

@@ -1,0 +1,43 @@
+{
+  "name": "easy-markdown-review",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Markdown をプレビューで比較・レビューし、コメントを Markdown で書き出す軽量デスクトップアプリ",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "test:all": "pnpm test && pnpm test:rust",
+    "tauri": "tauri",
+    "icons": "tauri icon src-tauri/icons/app-icon.svg -o src-tauri/icons"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/merge": "^6.13.0",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@lezer/highlight": "^1.2.5",
+    "@tauri-apps/api": "^2.13.0",
+    "dompurify": "^3.5.1",
+    "markdown-it": "^15.0.3",
+    "mermaid": "^12.4.1"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/markdown-it": "^14.2.0",
+    "jsdom": "^31.0.1",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "typescript": "^6.0.0",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "pnpm@12.26.0"
+}

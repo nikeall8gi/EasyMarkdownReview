@@ -1,0 +1,285 @@
+<script lang="ts">
+  /**
+   * ポップアップ（別ウィンドウ）のプレビュー。
+   * メインウィンドウで表示中のタブを BroadcastChannel（ウィンドウ間のローカル通信）で受け取り表示する。
+   * コメントはメインウィンドウへ送り、メイン側で保存する。
+   */
+  import { onMount } from 'svelte';
+  import PreviewPane from '../components/PreviewPane.svelte';
+  import CommentDialog from '../components/CommentDialog.svelte';
+  import ContextMenu from '../components/ContextMenu.svelte';
+  import FindBar from '../components/FindBar.svelte';
+  import Icon from '../components/Icon.svelte';
+  import { app, type MenuItem } from '../lib/state/app.svelte';
+  import { api, basename } from '../lib/api';
+  import { POPUP_CHANNEL, type FromPopup, type PopupState, type ToPopup } from '../lib/popupSync';
+  import { applyLook, isTextInput, zoomDelta } from '../lib/ui';
+  import type { CommentAnchor } from '../lib/types';
+
+  let st = $state<PopupState | null>(null);
+  let localMode = $state<'side' | 'inline' | null>(null);
+  let zoom = $state(100);
+  let selected = $state<string | null>(null);
+  let dialog = $state<CommentAnchor | null>(null);
+  let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  let findOpen = $state(false);
+  let findbar = $state<FindBar | null>(null);
+  let counts = $state({ total: 0, index: -1 });
+  let bc: BroadcastChannel;
+
+  const mode = $derived(st ? (st.compare ? (localMode ?? (st.mode === 'single' ? 'side' : st.mode)) : 'single') : 'single');
+  const opts = $derived(st ? { ...st.opts, fontSize: Math.round((st.opts.fontSize * zoom) / 100) } : null);
+
+  // FindBar などはアクティブタブのコントローラーを使うので、ポップアップ用の ID を割り当てる
+  app.activeId = 'popup';
+
+  function send(m: FromPopup) {
+    bc?.postMessage(m);
+  }
+
+  $effect(() => {
+    if (!st) return;
+    applyLook({ ...st.look, uiFont: st.look.uiFont, uiSize: st.look.uiSize });
+    document.title = st.title ? `${st.title} - プレビュー` : 'プレビュー - EasyMarkdownReview';
+  });
+
+  function onKey(e: KeyboardEvent) {
+    const k = e.key;
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (k === 'F5' || (ctrl && /^[rRpPuUjJ]$/.test(k)) || k === 'F7') e.preventDefault();
+    if (e.altKey && (k === 'ArrowLeft' || k === 'ArrowRight')) e.preventDefault();
+    if (dialog || menu) return;
+    const c = app.controller();
+    const done = () => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    if (e.altKey && !ctrl) {
+      if (k === 'ArrowDown') return (done(), c?.next());
+      if (k === 'ArrowUp') return (done(), c?.prev());
+      if (k === 'Home') return (done(), c?.first());
+      if (k === 'End') return (done(), c?.last());
+    }
+    const z = zoomDelta(e);
+    if (z !== null) return (done(), (zoom = z === 'reset' ? 100 : Math.min(300, Math.max(50, zoom + z))));
+    if (k === 'F3') return (done(), findOpen ? findbar?.find(e.shiftKey ? -1 : 1) : openFind());
+    if (k === 'Escape' && findOpen) return (done(), c?.clearFind?.(), (findOpen = false));
+    if (!ctrl || isTextInput(e.target)) return;
+    const l = k.toLowerCase();
+    if (l === 'f') return (done(), openFind());
+    if (l === 'm') return (done(), commentHere());
+    if (st?.compare && (l === '2' || l === '3')) return (done(), (localMode = l === '2' ? 'side' : 'inline'));
+  }
+
+  function openFind() {
+    findOpen = true;
+    queueMicrotask(() => findbar?.focus());
+  }
+
+  function commentHere() {
+    const a = app.controller()?.commentAtCursor?.();
+    if (a && st?.tabId) dialog = a;
+  }
+
+  function onWheel(e: WheelEvent) {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    zoom = Math.min(300, Math.max(50, zoom + (e.deltaY < 0 ? 10 : -10)));
+  }
+
+  onMount(() => {
+    bc = new BroadcastChannel(POPUP_CHANNEL);
+    bc.onmessage = (ev: MessageEvent<ToPopup>) => {
+      const m = ev.data;
+      if (m.type === 'state') {
+        if (st?.tabId !== m.state.tabId) localMode = null;
+        st = m.state;
+      } else if (m.type === 'select') selected = m.id;
+    };
+    send({ type: 'hello' });
+    const bye = () => send({ type: 'bye' });
+    window.addEventListener('beforeunload', bye);
+    window.addEventListener('wheel', onWheel, { passive: false });
+    const onOpenExternal = (e: Event) => api.openExternal((e as CustomEvent<{ url: string }>).detail.url).catch(() => {});
+    window.addEventListener('emr-open-external', onOpenExternal);
+    return () => {
+      bye();
+      window.removeEventListener('beforeunload', bye);
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('emr-open-external', onOpenExternal);
+      bc.close();
+    };
+  });
+
+  const fileOf = (a: CommentAnchor) => (a.side === 'left' ? st?.left?.path : a.side === 'right' ? st?.right?.path : st?.single?.path) ?? '';
+</script>
+
+<svelte:window onkeydowncapture={onKey} oncontextmenu={(e) => !e.defaultPrevented && !isTextInput(e.target) && e.preventDefault()} />
+
+<div class="popup">
+  <header>
+    <Icon name="popup" size={18} />
+    <span class="ttl" title={st?.title}>{st?.title || 'プレビュー'}</span>
+    {#if st?.compare}
+      <div class="seg" role="radiogroup" aria-label="表示切替">
+        <button class:on={mode === 'side'} role="radio" aria-checked={mode === 'side'} onclick={() => (localMode = 'side')}><Icon name="columns" size={16} />並列</button>
+        <button class:on={mode === 'inline'} role="radio" aria-checked={mode === 'inline'} onclick={() => (localMode = 'inline')}><Icon name="strike" size={16} />見え消し</button>
+      </div>
+      <div class="nav">
+        <button class="btn subtle icon small" title="前の変更 (Alt+↑)" onclick={() => app.controller()?.prev()}><Icon name="up" size={16} /></button>
+        <span class="cnt">{counts.total ? `${counts.index >= 0 ? counts.index + 1 : '-'} / ${counts.total}` : '変更なし'}</span>
+        <button class="btn subtle icon small" title="次の変更 (Alt+↓)" onclick={() => app.controller()?.next()}><Icon name="down" size={16} /></button>
+      </div>
+    {/if}
+    <span class="sp"></span>
+    <button class="btn subtle icon small" title="検索 (Ctrl+F)" onclick={openFind}><Icon name="search" size={16} /></button>
+    <button class="btn subtle small" title="文字サイズを元に戻す (Ctrl+0)" onclick={() => (zoom = 100)}>{zoom}%</button>
+  </header>
+  <main>
+    {#if st && opts && (st.single || (st.left && st.right))}
+      {#key st.tabId}
+        <PreviewPane
+          {mode}
+          left={st.left}
+          right={st.right}
+          single={st.single}
+          comments={st.comments}
+          selectedCommentId={selected}
+          {opts}
+          onAddComment={(a) => (dialog = a)}
+          onSelectComment={(id) => {
+            selected = id;
+            if (st?.tabId) send({ type: 'selectComment', tabId: st.tabId, id });
+          }}
+          onOpenLocal={(path) => send({ type: 'openLocal', path })}
+          onCounts={(total, index) => (counts = { total, index })}
+          onMenu={(x, y, items) => (menu = { x, y, items })}
+          register={(c) => (c ? app.controllers.set('popup', c) : app.controllers.delete('popup'))}
+        />
+      {/key}
+    {:else}
+      <div class="empty">
+        <Icon name="popup" size={36} />
+        <p>メインウィンドウで比較またはプレビューのタブを選ぶと、ここに表示されます。</p>
+      </div>
+    {/if}
+    {#if findOpen}
+      <FindBar bind:this={findbar} replaceMode={false} canReplace={false} onClose={() => (findOpen = false)} />
+    {/if}
+  </main>
+</div>
+
+{#if dialog && st?.tabId}
+  {@const a = dialog}
+  <CommentDialog
+    anchor={a}
+    editing={null}
+    categories={st.categories}
+    author={st.userName}
+    fileLabel={basename(fileOf(a))}
+    onSave={(categoryId, body) => st?.tabId && send({ type: 'addComment', tabId: st.tabId, anchor: $state.snapshot(a), categoryId, body })}
+    onClose={() => (dialog = null)}
+  />
+{/if}
+
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => (menu = null)} />
+{/if}
+
+<div class="toasts">
+  {#each app.toasts as t (t.id)}
+    <div class="toast card">{t.text}</div>
+  {/each}
+</div>
+
+<style>
+  .popup {
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg1);
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 42px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--stroke2);
+    background: var(--bg2);
+    color: var(--fg2);
+  }
+  .ttl {
+    font-weight: 600;
+    color: var(--fg1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .seg {
+    display: flex;
+    padding: 2px;
+    border-radius: var(--radius-l);
+    background: var(--bg4);
+    flex: none;
+  }
+  .seg button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-m);
+    background: transparent;
+    color: var(--fg2);
+  }
+  .seg button.on {
+    background: var(--bg1);
+    color: var(--brand-fg);
+    font-weight: 600;
+    box-shadow: var(--shadow2);
+  }
+  .nav {
+    display: flex;
+    align-items: center;
+  }
+  .cnt {
+    min-width: 60px;
+    text-align: center;
+    font-size: 12px;
+  }
+  .sp {
+    flex: 1;
+  }
+  main {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+  .empty {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--fg3);
+  }
+  .toasts {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    pointer-events: none;
+  }
+  .toast {
+    padding: 8px 14px;
+    box-shadow: var(--shadow16);
+  }
+</style>

@@ -1,0 +1,288 @@
+//! フロントエンドから呼ばれる Tauri コマンド。
+//!
+//! ファイルダイアログ・外部アクセス承認ダイアログは Rust 側で表示し、
+//! WebView 側からは保存先や承認結果を偽装できないようにしている。
+
+use crate::cli::{self, LaunchRequest};
+use crate::docio::{self, DirEntryInfo, TextDoc};
+use crate::folder::{self, FolderCompareOptions, FolderCompareResult};
+use crate::netpolicy::{self, NetworkStatus};
+use crate::{paths, shell, store};
+use serde::Serialize;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+/// すべての WebView で共通にする WebView2 起動引数。
+/// ウィンドウごとに異なると WebView2 環境の作成に失敗するため、tauri.conf.json と一致させる（テストで検査）。
+/// - msSmartScreenProtection 無効化: 閲覧 URL を Microsoft へ送信させない
+/// - バックグラウンド通信・コンポーネント更新・ドメイン信頼性レポートを無効化
+pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-domain-reliability --no-pings";
+
+pub struct AppState {
+    pub settings: Mutex<Value>,
+    pub launch: Mutex<Option<LaunchRequest>>,
+}
+
+fn exe_path() -> PathBuf {
+    std::env::current_exe().unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn take_launch_request(state: State<'_, AppState>) -> Option<LaunchRequest> {
+    state.launch.lock().ok().and_then(|mut l| l.take())
+}
+
+#[tauri::command]
+pub fn read_text_file(app: AppHandle, path: String) -> Result<TextDoc, String> {
+    let p = PathBuf::from(&path);
+    let doc = docio::read_text_file(&p)?;
+    // 文書と同じフォルダの画像だけをプレビューに表示できるようにする（最小権限）
+    if let Some(dir) = p.parent() {
+        let _ = app.asset_protocol_scope().allow_directory(dir, true);
+    }
+    Ok(doc)
+}
+
+#[tauri::command]
+pub fn write_text_file(
+    state: State<'_, AppState>,
+    path: String,
+    text: String,
+    encoding: String,
+    bom: bool,
+    eol: String,
+) -> Result<u64, String> {
+    let edit = state.settings.lock().map(|s| store::edit_mode_enabled(&s)).unwrap_or(false);
+    if !edit {
+        return Err("編集モードが無効のため保存できません（設定 → 編集モード）".into());
+    }
+    docio::write_text_file(Path::new(&path), &text, &encoding, bom, &eol)
+}
+
+#[tauri::command]
+pub fn list_dir(path: String, show_all: bool) -> Result<Vec<DirEntryInfo>, String> {
+    docio::list_dir(Path::new(&path), show_all)
+}
+
+#[tauri::command]
+pub fn path_kind(path: String) -> String {
+    let p = Path::new(&path);
+    if p.is_dir() {
+        "dir".into()
+    } else if p.is_file() {
+        "file".into()
+    } else {
+        "none".into()
+    }
+}
+
+#[tauri::command]
+pub async fn compare_folders(left: String, right: String, options: FolderCompareOptions) -> Result<FolderCompareResult, String> {
+    tauri::async_runtime::spawn_blocking(move || folder::compare_folders(Path::new(&left), Path::new(&right), &options))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn join_rel_path(root: String, rel: String) -> String {
+    folder::join_rel(&root, &rel).to_string_lossy().to_string()
+}
+
+#[tauri::command]
+pub async fn pick_paths(app: AppHandle, folder: bool, multiple: bool, title: Option<String>) -> Vec<String> {
+    let mut d = app.dialog().file();
+    if let Some(t) = title {
+        d = d.set_title(t);
+    }
+    if !folder {
+        d = d.add_filter("Markdown", docio::MARKDOWN_EXTS).add_filter("すべてのファイル", &["*"]);
+    }
+    let picked = match (folder, multiple) {
+        (true, true) => d.blocking_pick_folders().unwrap_or_default(),
+        (true, false) => d.blocking_pick_folder().into_iter().collect(),
+        (false, true) => d.blocking_pick_files().unwrap_or_default(),
+        (false, false) => d.blocking_pick_file().into_iter().collect(),
+    };
+    picked.into_iter().filter_map(|p| p.into_path().ok()).map(|p| p.to_string_lossy().to_string()).collect()
+}
+
+#[tauri::command]
+pub fn load_settings(state: State<'_, AppState>) -> Value {
+    let v = store::load_settings();
+    if let Ok(mut s) = state.settings.lock() {
+        *s = v.clone();
+    }
+    v
+}
+
+#[tauri::command]
+pub fn save_settings(state: State<'_, AppState>, settings: Value) -> Result<(), String> {
+    store::save_json(&paths::settings_file(), &settings)?;
+    if let Ok(mut s) = state.settings.lock() {
+        *s = settings;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn default_user_name() -> String {
+    store::default_user_name()
+}
+
+#[tauri::command]
+pub fn load_review(key: String) -> Value {
+    store::load_review(&key)
+}
+
+#[tauri::command]
+pub fn save_review(key: String, data: Value) -> Result<(), String> {
+    store::save_review(&key, data)
+}
+
+/// コメント一覧を Markdown として保存（保存先は Rust 側のダイアログでユーザーが選ぶ）
+#[tauri::command]
+pub async fn export_markdown(app: AppHandle, default_name: String, content: String) -> Result<Option<String>, String> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("コメント一覧を Markdown で保存")
+        .set_file_name(&default_name)
+        .add_filter("Markdown", &["md"])
+        .blocking_save_file();
+    let Some(fp) = picked else { return Ok(None) };
+    let path = fp.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, content.as_bytes()).map_err(|e| format!("保存に失敗しました: {}", e))?;
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+
+#[tauri::command]
+pub fn get_selected_left() -> Option<String> {
+    cli::read_selected_left(&paths::select_left_file())
+}
+
+#[tauri::command]
+pub fn set_selected_left(path: Option<String>) -> Result<(), String> {
+    match path {
+        Some(p) => cli::store_selected_left(&paths::select_left_file(), &p).map_err(|e| e.to_string()),
+        None => {
+            cli::clear_selected_left(&paths::select_left_file());
+            Ok(())
+        }
+    }
+}
+
+/// 外部 URL を開く。必ずネイティブの確認ダイアログでユーザーの承認を得る。
+#[tauri::command]
+pub async fn open_external(app: AppHandle, url: String) -> Result<bool, String> {
+    // 承認ダイアログは Rust 側で表示する（JavaScript から承認を省略できない）
+    netpolicy::open_external_with(
+        &url,
+        |u| {
+            app.dialog()
+                .message(netpolicy::approval_message(u, "文書内のリンクを既定のブラウザで開こうとしています。"))
+                .title("外部アクセスの承認")
+                .kind(MessageDialogKind::Warning)
+                .buttons(MessageDialogButtons::OkCancelCustom("許可して開く".into(), "キャンセル".into()))
+                .blocking_show()
+        },
+        shell::shell_open,
+    )
+}
+
+#[tauri::command]
+pub fn network_status() -> NetworkStatus {
+    netpolicy::status()
+}
+
+#[tauri::command]
+pub fn reveal_in_explorer(path: String) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    if !p.exists() {
+        return Err("ファイルが見つかりません".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{}\"", p.display()))
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn integration_status() -> shell::IntegrationStatus {
+    shell::status(&exe_path())
+}
+
+#[tauri::command]
+pub fn set_context_menu(enabled: bool) -> Result<shell::IntegrationStatus, String> {
+    if enabled {
+        shell::register_context_menu(&exe_path())?;
+    } else {
+        shell::unregister_context_menu()?;
+    }
+    Ok(shell::status(&exe_path()))
+}
+
+#[tauri::command]
+pub async fn set_start_menu(enabled: bool) -> Result<shell::IntegrationStatus, String> {
+    shell::set_shortcut(shell::start_menu_dir(), &exe_path(), enabled)?;
+    Ok(shell::status(&exe_path()))
+}
+
+#[tauri::command]
+pub async fn set_desktop_shortcut(enabled: bool) -> Result<shell::IntegrationStatus, String> {
+    shell::set_shortcut(shell::desktop_dir(), &exe_path(), enabled)?;
+    Ok(shell::status(&exe_path()))
+}
+
+#[tauri::command]
+pub async fn pin_taskbar() -> Result<String, String> {
+    shell::pin_to_taskbar(&exe_path())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub app_version: String,
+    pub tauri_version: String,
+    pub webview_version: String,
+    pub os: String,
+    pub data_dir: String,
+    pub exe_path: String,
+}
+
+#[tauri::command]
+pub fn app_info(app: AppHandle) -> AppInfo {
+    AppInfo {
+        app_version: app.package_info().version.to_string(),
+        tauri_version: tauri::VERSION.to_string(),
+        webview_version: tauri::webview_version().unwrap_or_else(|_| "不明".into()),
+        os: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+        data_dir: paths::data_dir().display().to_string(),
+        exe_path: exe_path().display().to_string(),
+    }
+}
+
+/// ポップアップのプレビューウィンドウを開く（既にあれば前面へ）
+#[tauri::command]
+pub async fn open_popup_preview(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("popup") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(&app, "popup", WebviewUrl::App("index.html?view=popup".into()))
+        .title("プレビュー - EasyMarkdownReview")
+        .inner_size(960.0, 1000.0)
+        .min_inner_size(420.0, 320.0)
+        .additional_browser_args(BROWSER_ARGS)
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}

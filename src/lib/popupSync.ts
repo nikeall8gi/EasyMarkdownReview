@@ -1,0 +1,42 @@
+/**
+ * メインウィンドウ ⇔ ポップアッププレビュー間の同期メッセージ。
+ * BroadcastChannel は同一オリジンのウィンドウ間だけで届くローカル通信（外部通信ではない）。
+ */
+import type { DocInput, PreviewOptions } from '../components/PreviewPane.svelte';
+import type { Category } from './settings';
+import type { CommentAnchor, ReviewComment } from './types';
+
+export const POPUP_CHANNEL = 'emr-popup-preview';
+
+export interface PopupState {
+  tabId: string | null;
+  title: string;
+  /** 比較タブなら true（並列／見え消しを切り替えられる） */
+  compare: boolean;
+  mode: 'single' | 'side' | 'inline';
+  left: DocInput | null;
+  right: DocInput | null;
+  single: DocInput | null;
+  comments: ReviewComment[];
+  opts: PreviewOptions;
+  look: {
+    dark: boolean;
+    uiFont: string;
+    uiSize: number;
+    previewFont: string;
+    codeFont: string;
+    redgreen: boolean;
+    blinkMode: 'off' | 'finite' | 'infinite';
+  };
+  categories: Category[];
+  userName: string;
+}
+
+export type ToPopup = { type: 'state'; state: PopupState } | { type: 'select'; id: string | null };
+
+export type FromPopup =
+  | { type: 'hello' }
+  | { type: 'bye' }
+  | { type: 'addComment'; tabId: string; anchor: CommentAnchor; categoryId: string; body: string }
+  | { type: 'selectComment'; tabId: string; id: string }
+  | { type: 'openLocal'; path: string };

@@ -1,0 +1,49 @@
+[package]
+name = "easy-markdown-review"
+version = "1.0.0"
+description = "EasyMarkdownReview - Markdown をプレビューで比較・レビューする軽量アプリ"
+authors = ["EasyMarkdownReview contributors"]
+edition = "2021"
+rust-version = "1.80"
+
+
+[lib]
+name = "emr_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# 注意: HTTP クライアント系クレート (reqwest / ureq / hyper 等) は追加しないこと。
+# tests/no_network.rs が依存関係ツリー（cargo tree）を検査し、追加されるとテストが失敗します。
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+encoding_rs = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+# tauri が使用しているものと同じバージョンに揃える（追加コンパイルを最小化）
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.dev]
+debug = 0
+incremental = true
+
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

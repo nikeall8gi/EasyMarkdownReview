@@ -1,0 +1,94 @@
+//! EasyMarkdownReview バックエンド
+//!
+//! 重い処理（ファイル IO・文字コード判定・フォルダ比較）は Rust 側、
+//! 表示（差分ビュー・プレビュー・Mermaid）は WebView 側で行う。
+
+pub mod cli;
+pub mod commands;
+pub mod docio;
+pub mod folder;
+pub mod netpolicy;
+pub mod paths;
+pub mod shell;
+pub mod sources;
+pub mod store;
+
+use commands::AppState;
+use std::sync::Mutex;
+use tauri::{Emitter, Manager};
+
+fn focus_main(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+pub fn run() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    // エクスプローラー右クリックからの呼び出しは WebView を起動する前に処理する（高速・省メモリ）
+    match cli::pre_launch(&args) {
+        cli::PreAction::Exit => return,
+        cli::PreAction::Relaunch(new_args) => {
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = std::process::Command::new(exe).args(new_args).spawn();
+            }
+            return;
+        }
+        cli::PreAction::Continue => {}
+    }
+
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let initial = cli::parse_request(&args, &cwd);
+
+    tauri::Builder::default()
+        // 2つ目以降の起動は既存ウィンドウへ転送（WebView2 を複数起動しない＝メモリ節約）
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            let rest: Vec<String> = argv.into_iter().skip(1).collect();
+            let req = cli::parse_request(&rest, std::path::Path::new(&cwd));
+            let _ = app.emit_to("main", "launch-request", req);
+            focus_main(app);
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState { settings: Mutex::new(store::load_settings()), launch: Mutex::new(Some(initial)) })
+        .on_window_event(|window, event| {
+            // メインウィンドウを閉じたらポップアップも閉じてプロセスを終了
+            if window.label() == "main" {
+                if let tauri::WindowEvent::Destroyed = event {
+                    window.app_handle().exit(0);
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::take_launch_request,
+            commands::read_text_file,
+            commands::write_text_file,
+            commands::list_dir,
+            commands::path_kind,
+            commands::compare_folders,
+            commands::join_rel_path,
+            commands::pick_paths,
+            commands::load_settings,
+            commands::save_settings,
+            commands::default_user_name,
+            commands::load_review,
+            commands::save_review,
+            commands::export_markdown,
+            commands::get_selected_left,
+            commands::set_selected_left,
+            commands::open_external,
+            commands::network_status,
+            commands::reveal_in_explorer,
+            commands::integration_status,
+            commands::set_context_menu,
+            commands::set_start_menu,
+            commands::set_desktop_shortcut,
+            commands::pin_taskbar,
+            commands::app_info,
+            commands::open_popup_preview,
+        ])
+        .run(tauri::generate_context!())
+        .expect("EasyMarkdownReview の起動に失敗しました");
+}

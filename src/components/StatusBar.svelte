@@ -1,0 +1,97 @@
+<script lang="ts">
+  import { app, type DocState } from '../lib/state/app.svelte';
+  import { blockedRequests } from '../lib/security/netguard';
+  import Icon from './Icon.svelte';
+
+  let { blockedCount, onSecurity }: { blockedCount: number; onSecurity: () => void } = $props();
+
+  const t = $derived(app.active);
+  const doc = $derived<DocState | null>(t?.kind === 'preview' ? t.doc : t?.kind === 'compare' ? (t.right ?? t.left) : null);
+  const diffText = $derived.by(() => {
+    if (!t) return '準備完了';
+    if (t.kind === 'folder') {
+      const s = t.result?.summary;
+      return s ? `相違 ${s.different}・左のみ ${s.leftOnly}・右のみ ${s.rightOnly}・同一 ${s.identical}` : t.loading ? '比較中…' : '';
+    }
+    if (t.kind === 'compare') {
+      if (!t.left || !t.right) return '比較するファイルを指定してください';
+      return t.diffCount ? `差分 ${t.diffCount} 箇所${t.diffIndex >= 0 ? `（${t.diffIndex + 1} 番目を選択中）` : ''}` : '差分なし';
+    }
+    return `${t.doc.text.split('\n').length} 行`;
+  });
+  const eol = (e: string) => (e === 'None' ? '改行なし' : e === 'Mixed' ? '改行混在' : e);
+</script>
+
+<footer class="status">
+  <span class="item">{diffText}</span>
+  {#if t && t.kind !== 'folder'}
+    <span class="item muted" title="コメント（未対応 / 全体）">
+      <Icon name="comment" size={14} />{t.comments.filter((c) => c.status !== 'done').length} / {t.comments.length}
+    </span>
+  {/if}
+  <span class="sp"></span>
+  {#if doc}
+    <span class="item muted" title="文字コード">{doc.encoding}{doc.bom ? ' BOM' : ''}</span>
+    <span class="item muted" title="改行コード">{eol(doc.eol)}</span>
+  {/if}
+  <button class="item btnlike" title="テキストの文字サイズ（Ctrl+ホイール / Ctrl+= / Ctrl+- / Ctrl+0）" onclick={() => app.zoom('code', 'reset')}>
+    <Icon name="code" size={14} />{app.codeZoom}%
+  </button>
+  <button class="item btnlike" title="プレビューの文字サイズ（Ctrl+ホイール / Ctrl+= / Ctrl+- / Ctrl+0）" onclick={() => app.zoom('preview', 'reset')}>
+    <Icon name="book" size={14} />{app.previewZoom}%
+  </button>
+  <span class="item" class:warn={app.settings.editMode} title={app.settings.editMode ? '編集モード' : '閲覧専用'}>
+    <Icon name={app.settings.editMode ? 'edit' : 'lock'} size={14} />{app.settings.editMode ? '編集' : '閲覧専用'}
+  </span>
+  <button
+    class="item btnlike net"
+    title={`外部通信は許可制です。承認なしの通信はすべて遮断します。${blockedCount ? `\n遮断した通信: ${blockedCount} 件（最新: ${blockedRequests.at(-1)?.url ?? ''}）` : ''}`}
+    onclick={onSecurity}
+  >
+    <Icon name="shield" size={14} />外部通信: 遮断中{blockedCount ? `（${blockedCount}件ブロック）` : ''}
+  </button>
+</footer>
+
+<style>
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 26px;
+    padding: 0 8px;
+    font-size: 12px;
+    color: var(--fg2);
+    background: var(--bg2);
+    border-top: 1px solid var(--stroke2);
+    flex: none;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: var(--radius-m);
+  }
+  .btnlike {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+  .btnlike:hover {
+    background: var(--bg-hover);
+  }
+  .sp {
+    flex: 1;
+  }
+  .warn {
+    color: var(--warning);
+    font-weight: 600;
+  }
+  .net {
+    color: var(--success);
+  }
+</style>

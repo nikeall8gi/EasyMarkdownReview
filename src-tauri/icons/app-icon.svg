@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="1024" height="1024">
+  <!-- EasyMarkdownReview アプリアイコン: 2枚の文書（左=削除の赤取消線 / 右=追加の赤下線）とレビューコメントの吹き出し -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2B88D8"/>
+      <stop offset="1" stop-color="#0A4A94"/>
+    </linearGradient>
+    <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E6F0FA"/>
+    </linearGradient>
+    <linearGradient id="bubble" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFB547"/>
+      <stop offset="1" stop-color="#F2610C"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#052A55" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+  <path d="M60 8h136a52 52 0 0 1 52 52v14C186 58 70 58 8 86V60A52 52 0 0 1 60 8z" fill="#FFFFFF" opacity="0.10"/>
+
+  <!-- 左の文書（旧版） -->
+  <g filter="url(#shadow)">
+    <path d="M42 50h60l20 20v120a8 8 0 0 1-8 8H42a8 8 0 0 1-8-8V58a8 8 0 0 1 8-8z" fill="url(#page)"/>
+  </g>
+  <path d="M102 50v14a6 6 0 0 0 6 6h14z" fill="#B7D0EC"/>
+  <rect x="46" y="86" width="56" height="9" rx="4.5" fill="#9BB5D2"/>
+  <rect x="46" y="106" width="64" height="9" rx="4.5" fill="#9BB5D2"/>
+  <rect x="46" y="126" width="50" height="9" rx="4.5" fill="#F3B4B6"/>
+  <rect x="42" y="129" width="60" height="4" rx="2" fill="#D13438"/>
+  <rect x="46" y="146" width="60" height="9" rx="4.5" fill="#9BB5D2"/>
+  <rect x="46" y="166" width="40" height="9" rx="4.5" fill="#9BB5D2"/>
+
+  <!-- 右の文書（新版） -->
+  <g filter="url(#shadow)">
+    <path d="M142 50h60l20 20v120a8 8 0 0 1-8 8h-72a8 8 0 0 1-8-8V58a8 8 0 0 1 8-8z" fill="url(#page)"/>
+  </g>
+  <path d="M202 50v14a6 6 0 0 0 6 6h14z" fill="#B7D0EC"/>
+  <rect x="146" y="86" width="56" height="9" rx="4.5" fill="#9BB5D2"/>
+  <rect x="146" y="106" width="64" height="9" rx="4.5" fill="#9BB5D2"/>
+  <rect x="146" y="124" width="58" height="10" rx="5" fill="#D13438"/>
+  <rect x="146" y="138" width="58" height="3.5" rx="1.75" fill="#D13438"/>
+
+  <!-- コメント吹き出し -->
+  <g filter="url(#shadow)">
+    <path d="M160 150h64a18 18 0 0 1 18 18v32a18 18 0 0 1-18 18h-40l-22 20 4-20h-6a18 18 0 0 1-18-18v-32a18 18 0 0 1 18-18z"
+          fill="url(#bubble)" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
+  </g>
+  <circle cx="172" cy="184" r="7.5" fill="#FFFFFF"/>
+  <circle cx="194" cy="184" r="7.5" fill="#FFFFFF"/>
+  <circle cx="216" cy="184" r="7.5" fill="#FFFFFF"/>
+</svg>

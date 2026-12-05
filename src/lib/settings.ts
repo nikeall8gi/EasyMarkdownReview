@@ -1,0 +1,148 @@
+/** 設定項目の定義と既定値 */
+
+export interface Category {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface RecentItem {
+  kind: 'compare' | 'preview' | 'folder';
+  paths: string[];
+  at: number;
+}
+
+export interface Settings {
+  userName: string;
+  categories: Category[];
+  editMode: boolean;
+  theme: 'system' | 'light' | 'dark';
+  uiFontFamily: string;
+  uiFontSize: number;
+  codeFontFamily: string;
+  codeFontSize: number;
+  previewFontFamily: string;
+  previewFontSize: number;
+  wordWrap: boolean;
+  blinkMode: 'off' | 'finite' | 'infinite';
+  diffColors: 'red' | 'redgreen';
+  mermaidAutoFix: boolean;
+  mermaidLook: 'classic' | 'neo';
+  mermaidLayout: 'dagre' | 'elk';
+  ignoreWhitespace: 'none' | 'change' | 'all';
+  ignoreCase: boolean;
+  ignoreBlankLines: boolean;
+  collapseUnchanged: boolean;
+  defaultCompareView: 'text' | 'side' | 'inline';
+  folderMarkdownOnly: boolean;
+  folderIgnoreEol: boolean;
+  treeShowAll: boolean;
+  treeRoot: string;
+  recent: RecentItem[];
+  leftPanelWidth: number;
+  rightPanelWidth: number;
+  showLeftPanel: boolean;
+  showRightPanel: boolean;
+  markdownBreaks: boolean;
+  helpSeen: boolean;
+}
+
+/** WQHD (2560x1440) で読みやすい既定フォント。いずれも Windows 10 (1809) 以降に標準搭載 */
+export const DEFAULT_FONTS = {
+  ui: '"Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", "Meiryo UI", sans-serif',
+  code: '"BIZ UDGothic", "Cascadia Mono", Consolas, "MS Gothic", monospace',
+  preview: '"BIZ UDPGothic", "Yu Gothic UI", "Segoe UI", Meiryo, sans-serif',
+};
+
+export const FONT_CHOICES = {
+  ui: [
+    { label: 'Segoe UI Variable（標準）', value: DEFAULT_FONTS.ui },
+    { label: 'Yu Gothic UI', value: '"Yu Gothic UI", "Segoe UI", sans-serif' },
+    { label: 'Meiryo UI', value: '"Meiryo UI", "Segoe UI", sans-serif' },
+    { label: 'BIZ UDPゴシック', value: '"BIZ UDPGothic", "Segoe UI", sans-serif' },
+  ],
+  code: [
+    { label: 'BIZ UDゴシック（標準・等幅）', value: DEFAULT_FONTS.code },
+    { label: 'Cascadia Mono', value: '"Cascadia Mono", "BIZ UDGothic", monospace' },
+    { label: 'Consolas', value: 'Consolas, "BIZ UDGothic", monospace' },
+    { label: 'MS ゴシック', value: '"MS Gothic", monospace' },
+  ],
+  preview: [
+    { label: 'BIZ UDPゴシック（標準）', value: DEFAULT_FONTS.preview },
+    { label: 'Yu Gothic UI', value: '"Yu Gothic UI", "Segoe UI", sans-serif' },
+    { label: 'メイリオ', value: 'Meiryo, "Segoe UI", sans-serif' },
+    { label: 'BIZ UD明朝', value: '"BIZ UDPMincho", "Yu Mincho", serif' },
+    { label: 'UD デジタル 教科書体', value: '"UD Digi Kyokasho NP-R", "BIZ UDPGothic", sans-serif' },
+  ],
+};
+
+export const DEFAULT_CATEGORIES: Category[] = [
+  { id: 'issue', name: '指摘', color: '#D13438' },
+  { id: 'question', name: '質問', color: '#0F6CBD' },
+  { id: 'suggest', name: '提案', color: '#107C10' },
+  { id: 'typo', name: '誤字脱字', color: '#CA5010' },
+  { id: 'check', name: '要確認', color: '#8764B8' },
+];
+
+export function defaultSettings(userName = ''): Settings {
+  return {
+    userName,
+    categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+    editMode: false,
+    theme: 'system',
+    uiFontFamily: DEFAULT_FONTS.ui,
+    uiFontSize: 14,
+    codeFontFamily: DEFAULT_FONTS.code,
+    codeFontSize: 15,
+    previewFontFamily: DEFAULT_FONTS.preview,
+    previewFontSize: 16,
+    wordWrap: true,
+    blinkMode: 'finite',
+    diffColors: 'red',
+    mermaidAutoFix: true,
+    mermaidLook: 'classic',
+    mermaidLayout: 'dagre',
+    ignoreWhitespace: 'none',
+    ignoreCase: false,
+    ignoreBlankLines: false,
+    collapseUnchanged: false,
+    defaultCompareView: 'text',
+    folderMarkdownOnly: true,
+    folderIgnoreEol: true,
+    treeShowAll: false,
+    treeRoot: '',
+    recent: [],
+    leftPanelWidth: 260,
+    rightPanelWidth: 320,
+    showLeftPanel: true,
+    showRightPanel: true,
+    markdownBreaks: false,
+    helpSeen: false,
+  };
+}
+
+/** 保存済み設定を既定値とマージ（不正値は既定値に戻す） */
+export function mergeSettings(saved: Record<string, unknown>, fallbackUser: string): Settings {
+  const d = defaultSettings(fallbackUser);
+  const out = { ...d } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(saved ?? {})) {
+    if (!(k in d)) continue;
+    const dv = (d as unknown as Record<string, unknown>)[k];
+    if (Array.isArray(dv) ? Array.isArray(v) : typeof v === typeof dv) out[k] = v;
+  }
+  const s = out as unknown as Settings;
+  if (!s.userName?.trim()) s.userName = fallbackUser;
+  s.categories = (s.categories ?? []).filter((c) => c && typeof c.name === 'string' && c.name.trim() && typeof c.id === 'string');
+  if (s.categories.length === 0) s.categories = DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+  s.uiFontSize = clamp(s.uiFontSize, 10, 28);
+  s.codeFontSize = clamp(s.codeFontSize, 8, 40);
+  s.previewFontSize = clamp(s.previewFontSize, 8, 40);
+  s.leftPanelWidth = clamp(s.leftPanelWidth, 160, 600);
+  s.rightPanelWidth = clamp(s.rightPanelWidth, 200, 700);
+  s.recent = s.recent.slice(0, 12);
+  return s;
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : min;
+}

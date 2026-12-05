@@ -1,0 +1,433 @@
+/* プレビュー（Markdown 表示・差分表示）。DOM を直接組み立てるためグローバルに定義する。 */
+
+:root {
+  --md-heading: #0f548c;
+  --md-list: #8a3707;
+  --md-code: #6b2c91;
+}
+:root[data-theme="dark"] {
+  --md-heading: #82c7ff;
+  --md-list: #faa06b;
+  --md-code: #d59dff;
+}
+
+.pv-root {
+  font-family: var(--preview-font);
+  font-size: var(--pv-size, var(--preview-size));
+  line-height: 1.8;
+  color: var(--fg1);
+  letter-spacing: 0.01em;
+  font-feature-settings: "palt" 0;
+}
+
+.pv-col {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 20px 40px 120px;
+}
+
+.pv-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  padding-bottom: 120px;
+}
+.pv-row {
+  display: contents;
+}
+.pv-cell {
+  min-width: 0;
+  padding: 0 28px;
+  border-right: 1px solid var(--stroke2);
+}
+.pv-cell.pv-r {
+  border-right: 0;
+}
+.pv-head .pv-cell {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 6px 28px;
+  font-family: var(--ui-font);
+  font-size: 12px;
+  color: var(--fg3);
+  background: var(--bg2);
+  border-bottom: 1px solid var(--stroke2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pv-cell.pv-empty {
+  background: var(--diff-empty);
+  opacity: 0.55;
+  min-height: 1em;
+}
+.pv-row.pv-current > .pv-cell {
+  background-color: color-mix(in srgb, var(--chg) 7%, transparent);
+}
+.pv-inline .pblk.pv-current {
+  background-color: color-mix(in srgb, var(--chg) 7%, transparent);
+}
+
+/* ブロック */
+.pblk {
+  position: relative;
+  padding: 1px 0 1px 14px;
+  margin-left: -14px;
+  border-left: 3px solid transparent;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 2em;
+}
+.pblk[data-status="modified"],
+.pblk[data-status="added"],
+.pblk[data-status="removed"] {
+  border-left-color: var(--chg);
+  content-visibility: visible;
+}
+.pblk[data-status="added"] {
+  background: var(--ins-bg);
+}
+.pblk[data-status="added"] > :not(.mermaid-block),
+.pblk[data-status="added"] > :not(.mermaid-block) * {
+  color: var(--ins);
+  text-decoration-line: underline;
+  text-decoration-color: var(--ins);
+  text-decoration-thickness: 1.5px;
+}
+.pblk[data-status="removed"] {
+  background: var(--del-bg);
+}
+.pblk[data-status="removed"] > :not(.mermaid-block),
+.pblk[data-status="removed"] > :not(.mermaid-block) * {
+  color: var(--del);
+  text-decoration-line: line-through;
+  text-decoration-color: var(--del);
+  text-decoration-thickness: 1.5px;
+}
+.pblk[data-status="added"] .mm-svg {
+  outline: 3px solid var(--ins);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.pblk[data-status="removed"] .mm-svg {
+  outline: 3px dashed var(--del);
+  outline-offset: 4px;
+  opacity: 0.6;
+}
+.pblk.pv-commented {
+  box-shadow: inset -3px 0 0 #f2610c;
+}
+.pblk.pv-csel {
+  background-color: color-mix(in srgb, #f2610c 10%, transparent);
+}
+@keyframes pv-flash {
+  from {
+    background-color: color-mix(in srgb, var(--brand-fg) 25%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+.pblk.pv-flash {
+  animation: pv-flash 1.2s ease-out 1;
+}
+.pv-cbadge {
+  position: absolute;
+  top: 4px;
+  right: -24px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 10px 10px 10px 2px;
+  background: #f2610c;
+  color: #fff;
+  font: 700 11px/20px var(--ui-font);
+  text-decoration: none !important;
+  cursor: pointer;
+  box-shadow: var(--shadow4);
+}
+.pv-side .pv-cbadge {
+  right: -22px;
+}
+
+/* 単語単位の差分 */
+.emr-ins {
+  color: var(--ins);
+  background: var(--ins-bg);
+  text-decoration: underline 2px var(--ins);
+  text-underline-offset: 3px;
+  border-radius: 2px;
+}
+.emr-del {
+  color: var(--del);
+  background: var(--del-bg);
+  text-decoration: line-through 2px var(--del);
+  border-radius: 2px;
+}
+.pv-side .emr-del {
+  opacity: 0.95;
+}
+
+/* Markdown 本文 */
+.pv-root h1,
+.pv-root h2,
+.pv-root h3,
+.pv-root h4,
+.pv-root h5,
+.pv-root h6 {
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 1.3em 0 0.5em;
+}
+.pv-root h1 {
+  font-size: 1.75em;
+  padding-bottom: 0.25em;
+  border-bottom: 2px solid var(--stroke2);
+}
+.pv-root h2 {
+  font-size: 1.4em;
+  padding-bottom: 0.2em;
+  border-bottom: 1px solid var(--stroke2);
+}
+.pv-root h3 {
+  font-size: 1.18em;
+}
+.pv-root h4 {
+  font-size: 1.05em;
+}
+.pv-root p {
+  margin: 0.55em 0;
+}
+.pv-root ul,
+.pv-root ol {
+  padding-left: 1.6em;
+  margin: 0.5em 0;
+}
+.pv-root li {
+  margin: 0.15em 0;
+}
+.pv-root li.task-item {
+  list-style: none;
+  margin-left: -1.3em;
+}
+.pv-root .task-box {
+  display: inline-block;
+  width: 0.95em;
+  height: 0.95em;
+  margin-right: 0.45em;
+  vertical-align: -0.1em;
+  border: 1.5px solid var(--fg3);
+  border-radius: 3px;
+}
+.pv-root .task-box.done {
+  background: var(--brand) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/90% no-repeat;
+  border-color: var(--brand);
+}
+.pv-root blockquote {
+  margin: 0.8em 0;
+  padding: 0.2em 1em;
+  color: var(--fg2);
+  border-left: 4px solid var(--stroke1);
+  background: var(--bg2);
+}
+.pv-root code {
+  font-family: var(--code-font);
+  font-size: 0.9em;
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--bg4);
+}
+.pv-root pre {
+  font-family: var(--code-font);
+  font-size: 0.88em;
+  line-height: 1.55;
+  padding: 0.9em 1.1em;
+  border-radius: 6px;
+  background: var(--bg3);
+  border: 1px solid var(--stroke2);
+  overflow: auto;
+}
+.pv-root pre code {
+  padding: 0;
+  background: transparent;
+}
+.pv-root table {
+  border-collapse: collapse;
+  margin: 0.8em 0;
+  font-size: 0.95em;
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.pv-root th,
+.pv-root td {
+  border: 1px solid var(--stroke1);
+  padding: 0.35em 0.75em;
+  vertical-align: top;
+}
+.pv-root th {
+  background: var(--bg3);
+  font-weight: 700;
+}
+.pv-root tr:nth-child(2n) td {
+  background: var(--bg2);
+}
+.pv-root img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+.pv-root hr {
+  border: 0;
+  border-top: 2px solid var(--stroke2);
+  margin: 1.5em 0;
+}
+.pv-root a {
+  color: var(--brand-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.pv-root .ext-blocked,
+.pv-root .ext-blocked-media {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.3em 0.7em;
+  border: 1px dashed var(--stroke1);
+  border-radius: 4px;
+  font-family: var(--ui-font);
+  font-size: 0.8em;
+  color: var(--fg3);
+  background: var(--bg3);
+}
+.pv-root .ext-blocked::before {
+  content: "🛡";
+}
+
+/* Mermaid */
+.pv-root .mermaid-block {
+  margin: 1em 0;
+  text-align: center;
+}
+.pv-root pre.mermaid-src {
+  display: none;
+}
+.pv-root .mermaid-block.mm-loading::after {
+  content: "Mermaid 図を描画中…";
+  display: block;
+  padding: 2em;
+  color: var(--fg3);
+  font-family: var(--ui-font);
+  font-size: 0.85em;
+  border: 1px dashed var(--stroke1);
+  border-radius: 6px;
+}
+.pv-root .mm-svg {
+  overflow-x: auto;
+  padding: 6px;
+}
+.pv-root .mm-svg svg {
+  max-width: 100%;
+  height: auto;
+}
+.pv-root .mm-notice {
+  text-align: left;
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--warning);
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-stroke);
+  border-radius: 6px;
+}
+.pv-root .mm-notice summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.pv-root .mm-notice ul {
+  margin: 4px 0 6px;
+  padding-left: 1.4em;
+  color: var(--fg1);
+}
+.pv-root .mm-notice pre {
+  font-size: 12px;
+  color: var(--fg1);
+}
+.pv-root .mm-error {
+  text-align: left;
+  padding: 8px 12px;
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--danger);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-stroke);
+  border-radius: 6px;
+}
+.pv-root pre.mm-src-show {
+  text-align: left;
+}
+.pv-root details.pv-old {
+  margin: 4px 0 10px;
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--fg3);
+}
+.pv-root details.pv-old summary {
+  cursor: pointer;
+}
+
+/* Mermaid 図の差分強調（赤枠・赤字） */
+.pv-root .emr-mm-add > rect,
+.pv-root .emr-mm-add > polygon,
+.pv-root .emr-mm-add > circle,
+.pv-root .emr-mm-add > ellipse,
+.pv-root .emr-mm-add > path,
+.pv-root .emr-mm-add .label-container,
+.pv-root .emr-mm-add .basic,
+.pv-root path.emr-mm-add {
+  stroke: var(--ins) !important;
+  stroke-width: 3px !important;
+}
+.pv-root .emr-mm-add text,
+.pv-root .emr-mm-add tspan,
+.pv-root text.emr-mm-add,
+.pv-root .emr-mm-add span,
+.pv-root .emr-mm-add p,
+.pv-root .emr-mm-add div {
+  fill: var(--ins) !important;
+  color: var(--ins) !important;
+  font-weight: 700 !important;
+}
+.pv-root .emr-mm-del > rect,
+.pv-root .emr-mm-del > polygon,
+.pv-root .emr-mm-del > circle,
+.pv-root .emr-mm-del > ellipse,
+.pv-root .emr-mm-del > path,
+.pv-root .emr-mm-del .label-container,
+.pv-root path.emr-mm-del {
+  stroke: var(--del) !important;
+  stroke-width: 3px !important;
+  stroke-dasharray: 6 4;
+}
+.pv-root .emr-mm-del text,
+.pv-root .emr-mm-del tspan,
+.pv-root text.emr-mm-del,
+.pv-root .emr-mm-del span,
+.pv-root .emr-mm-del p {
+  fill: var(--del) !important;
+  color: var(--del) !important;
+  text-decoration: line-through;
+}
+.pv-root .mm-changed {
+  outline: 3px solid var(--ins);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.pv-root .mm-changed-old {
+  outline: 3px dashed var(--del);
+  outline-offset: 2px;
+  border-radius: 4px;
+}

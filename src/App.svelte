@@ -1,0 +1,746 @@
+<script lang="ts">
+  /**
+   * メイン画面：左＝フォルダーツリー / 中央＝比較・プレビュー / 右＝コメント一覧。
+   * キー操作は WinMerge と同じ割り当て（Alt+↓/↑ 等）をウィンドウ全体で受け付ける。
+   */
+  import { onMount } from 'svelte';
+  import { api, basename, isTauri } from './lib/api';
+  import { app, isDocTab, tabDirty } from './lib/state/app.svelte';
+  import { POPUP_CHANNEL, type FromPopup, type PopupState, type ToPopup } from './lib/popupSync';
+  import { applyLook, isTextInput, zoomDelta } from './lib/ui';
+  import Toolbar from './components/Toolbar.svelte';
+  import TabBar from './components/TabBar.svelte';
+  import StatusBar from './components/StatusBar.svelte';
+  import FolderTree from './components/FolderTree.svelte';
+  import CommentsPanel from './components/CommentsPanel.svelte';
+  import CompareTabView from './components/CompareTabView.svelte';
+  import PreviewTabView from './components/PreviewTabView.svelte';
+  import FolderCompareView from './components/FolderCompareView.svelte';
+  import StartView from './components/StartView.svelte';
+  import FindBar from './components/FindBar.svelte';
+  import CommentDialog from './components/CommentDialog.svelte';
+  import ContextMenu from './components/ContextMenu.svelte';
+  import SettingsView from './components/SettingsView.svelte';
+  import HelpView from './components/HelpView.svelte';
+  import Tour from './components/Tour.svelte';
+  import Icon from './components/Icon.svelte';
+
+  let toolbar = $state<Toolbar>(null!);
+  let findbar = $state<FindBar | null>(null);
+  let settingsSection = $state('general');
+  let blockedCount = $state(0);
+  let dragging = $state(false);
+  let gotoValue = $state('');
+  let lastBlockToast = 0;
+  let popupAlive = $state(false);
+  let bc: BroadcastChannel | null = null;
+
+  // ------------------------------------------------------------ 見た目の反映
+  $effect(() => {
+    const s = app.settings;
+    applyLook({
+      dark: app.dark,
+      uiFont: s.uiFontFamily,
+      uiSize: s.uiFontSize,
+      codeFont: s.codeFontFamily,
+      previewFont: s.previewFontFamily,
+      redgreen: s.diffColors === 'redgreen',
+      blinkMode: s.blinkMode,
+    });
+  });
+
+  // ------------------------------------------------------------ 操作
+  function openFind(replace: boolean) {
+    const t = app.active;
+    if (!isDocTab(t)) return;
+    app.findMode = replace ? 'replace' : 'find';
+    queueMicrotask(() => findbar?.focus());
+  }
+
+  function commentHere() {
+    const t = app.active;
+    if (!isDocTab(t)) return;
+    const a = app.controller()?.commentAtCursor?.();
+    if (a) app.openCommentDialog(t.id, a);
+    else app.toast('コメントする位置を本文でクリックしてから実行してください', 'info');
+  }
+
+  function zoomTarget(target?: EventTarget | null): 'code' | 'preview' {
+    const el = (target instanceof Element ? target : document.activeElement) as Element | null;
+    if (el?.closest('.cm-editor, .tdv, .src')) return 'code';
+    if (el?.closest('.pv-wrap')) return 'preview';
+    const t = app.active;
+    if (t?.kind === 'compare' && t.view === 'text') return 'code';
+    if (t?.kind === 'preview' && t.pview === 'source') return 'code';
+    return 'preview';
+  }
+
+  function setView(n: 1 | 2 | 3) {
+    const t = app.active;
+    if (t?.kind === 'compare') t.view = (['text', 'side', 'inline'] as const)[n - 1];
+    else if (t?.kind === 'preview') t.pview = (['preview', 'source', 'split'] as const)[n - 1];
+  }
+
+  function cycleTab(d: 1 | -1) {
+    if (app.tabs.length < 2) return;
+    const i = app.tabs.findIndex((t) => t.id === app.activeId);
+    app.activate(app.tabs[(i + d + app.tabs.length) % app.tabs.length].id);
+  }
+
+  async function openPopup() {
+    try {
+      await api.openPopupPreview();
+      popupAlive = true;
+      postState();
+    } catch (e) {
+      app.toast(String(e), 'error');
+    }
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    // ブラウザー既定の動作（再読み込み・印刷・戻る/進む・ソース表示）は常に無効化
+    const k = e.key;
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (k === 'F5' || (ctrl && (k === 'r' || k === 'R')) || (ctrl && /^[pPuUjJ]$/.test(k)) || k === 'F7' || k === 'BrowserBack' || k === 'BrowserForward') {
+      e.preventDefault();
+    }
+    if (e.altKey && !ctrl && (k === 'ArrowLeft' || k === 'ArrowRight') && app.active?.kind !== 'compare') e.preventDefault();
+
+    if (app.tourStep >= 0) return;
+    if (app.commentDialog || app.contextMenu || app.goToLineOpen) {
+      if (k === 'F1') e.preventDefault();
+      return;
+    }
+    if (app.overlay !== 'none') {
+      if (k === 'Escape' || k === 'F1' || (ctrl && k === ',')) {
+        e.preventDefault();
+        e.stopPropagation();
+        app.overlay = k === 'Escape' ? 'none' : k === 'F1' ? 'help' : 'settings';
+      }
+      return;
+    }
+
+    const c = app.controller();
+    const handled = (): void => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+
+    // --- WinMerge 互換：差分移動・コピー
+    if (e.altKey && !e.shiftKey) {
+      if (!ctrl && k === 'ArrowDown') return (handled(), c?.next());
+      if (!ctrl && k === 'ArrowUp') return (handled(), c?.prev());
+      if (!ctrl && k === 'Home') return (handled(), c?.first());
+      if (!ctrl && k === 'End') return (handled(), c?.last());
+      if (!ctrl && k === 'Enter') return (handled(), c?.current());
+      if (k === 'ArrowRight') return (handled(), c?.copyToRight?.(ctrl));
+      if (k === 'ArrowLeft') return (handled(), c?.copyToLeft?.(ctrl));
+    }
+
+    // --- 拡大・縮小
+    const z = zoomDelta(e);
+    if (z !== null) return (handled(), app.zoom(zoomTarget(), z));
+
+    if (k === 'F1') return (handled(), (app.overlay = 'help'));
+    if (k === 'F5') return (handled(), app.reloadActive());
+    if (k === 'F3') {
+      handled();
+      if (app.findMode === 'none') openFind(false);
+      else findbar?.find(e.shiftKey ? -1 : 1);
+      return;
+    }
+    if (k === 'Escape' && app.findMode !== 'none') return (handled(), app.controller()?.clearFind?.(), (app.findMode = 'none'));
+
+    if (!ctrl) return;
+    const lower = k.length === 1 ? k.toLowerCase() : k;
+    if (e.shiftKey) {
+      if (lower === 'p') return (handled(), isDocTab(app.active) && openPopup());
+      if (lower === 'm') return (handled(), app.update('showRightPanel', !app.settings.showRightPanel));
+      if (lower === 'e') return (handled(), isDocTab(app.active) && app.exportComments(app.active));
+      if (k === 'Tab') return (handled(), cycleTab(-1));
+      if (lower === 'r') return (handled(), openFind(true));
+      return;
+    }
+    if (isTextInput(e.target) && !['s', 'f', 'w', 'Tab'].includes(lower)) return;
+    switch (lower) {
+      case 'f':
+        return (handled(), openFind(false));
+      case 'h':
+      case 'r':
+        return (handled(), openFind(true));
+      case 'g':
+        if (isDocTab(app.active)) {
+          handled();
+          gotoValue = '';
+          app.goToLineOpen = true;
+        }
+        return;
+      case 's':
+        return (handled(), app.saveActive());
+      case 'm':
+        return (handled(), commentHere());
+      case 'w':
+        return (handled(), app.activeId && app.closeTab(app.activeId));
+      case 'Tab':
+        return (handled(), cycleTab(1));
+      case 'PageDown':
+        return (handled(), cycleTab(1));
+      case 'PageUp':
+        return (handled(), cycleTab(-1));
+      case 'b':
+        return (handled(), app.update('showLeftPanel', !app.settings.showLeftPanel));
+      case ',':
+        return (handled(), (app.overlay = 'settings'));
+      case 'o':
+        return (handled(), toolbar?.openFiles());
+      case 'n':
+        return (handled(), toolbar?.compareFiles());
+      case '1':
+      case '2':
+      case '3':
+        return (handled(), setView(Number(lower) as 1 | 2 | 3));
+    }
+  }
+
+  function onWheel(e: WheelEvent) {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    if (app.overlay !== 'none') return;
+    app.zoom(zoomTarget(e.target), e.deltaY < 0 ? 10 : -10);
+  }
+
+  function onContextMenu(e: MouseEvent) {
+    // 各部品で独自メニューを出さなかった場所では、ブラウザー既定のメニューを出さない（入力欄は除く）
+    if (!e.defaultPrevented && !isTextInput(e.target)) e.preventDefault();
+  }
+
+  // ------------------------------------------------------------ ドラッグ＆ドロップ（Tauri はネイティブでファイルパスを渡す）
+  let hot: Element | null = null;
+  function setHot(el: Element | null) {
+    if (hot === el) return;
+    hot?.removeAttribute('data-drop-hot');
+    hot = el;
+    hot?.setAttribute('data-drop-hot', '');
+  }
+  function dropTargetAt(x: number, y: number): Element | null {
+    const r = window.devicePixelRatio || 1;
+    return document.elementFromPoint(x / r, y / r)?.closest('[data-drop-side]') ?? null;
+  }
+
+  // ------------------------------------------------------------ ポップアップ同期
+  let postTimer: ReturnType<typeof setTimeout> | undefined;
+  function buildPopupState(): PopupState {
+    const t = app.active;
+    const s = app.settings;
+    const look = {
+      dark: app.dark,
+      uiFont: s.uiFontFamily,
+      uiSize: s.uiFontSize,
+      previewFont: s.previewFontFamily,
+      codeFont: s.codeFontFamily,
+      redgreen: s.diffColors === 'redgreen',
+      blinkMode: s.blinkMode,
+    };
+    const base = { opts: app.previewOpts, look, categories: s.categories, userName: s.userName };
+    if (t?.kind === 'compare' && t.left && t.right) {
+      return $state.snapshot({
+        ...base,
+        tabId: t.id,
+        title: t.title,
+        compare: true,
+        mode: t.view === 'inline' ? 'inline' : 'side',
+        left: { text: t.left.text, path: t.left.path },
+        right: { text: t.right.text, path: t.right.path },
+        single: null,
+        comments: t.comments,
+      }) as PopupState;
+    }
+    if (t?.kind === 'preview') {
+      return $state.snapshot({
+        ...base,
+        tabId: t.id,
+        title: t.title,
+        compare: false,
+        mode: 'single',
+        left: null,
+        right: null,
+        single: { text: t.doc.text, path: t.doc.path },
+        comments: t.comments,
+      }) as PopupState;
+    }
+    return $state.snapshot({ ...base, tabId: null, title: '', compare: false, mode: 'single', left: null, right: null, single: null, comments: [] }) as PopupState;
+  }
+  function postState() {
+    if (!bc || !popupAlive) return;
+    bc.postMessage({ type: 'state', state: buildPopupState() } satisfies ToPopup);
+  }
+  $effect(() => {
+    // 表示中のタブ・内容・コメント・設定が変わったらポップアップへ送る（間引きあり）
+    if (!popupAlive) return;
+    void buildPopupState();
+    clearTimeout(postTimer);
+    postTimer = setTimeout(postState, 150);
+  });
+  $effect(() => {
+    const id = app.selectedCommentId;
+    if (bc && popupAlive) bc.postMessage({ type: 'select', id } satisfies ToPopup);
+  });
+
+  // ------------------------------------------------------------ 起動
+  onMount(() => {
+    const mq = matchMedia('(prefers-color-scheme: dark)');
+    app.systemDark = mq.matches;
+    const onScheme = () => (app.systemDark = mq.matches);
+    mq.addEventListener('change', onScheme);
+
+    const onBlocked = (e: Event) => {
+      blockedCount++;
+      const now = Date.now();
+      if (now - lastBlockToast > 5000) {
+        lastBlockToast = now;
+        let host = '';
+        try {
+          host = new URL((e as CustomEvent<{ url: string }>).detail.url).host;
+        } catch {
+          /* noop */
+        }
+        app.toast(`外部への通信をブロックしました${host ? `（${host}）` : ''}`, 'warning');
+      }
+    };
+    const onOpenExternal = (e: Event) => {
+      const url = (e as CustomEvent<{ url: string }>).detail.url;
+      api.openExternal(url).catch((err) => app.toast(String(err), 'error'));
+    };
+    window.addEventListener('emr-net-blocked', onBlocked);
+    window.addEventListener('emr-open-external', onOpenExternal);
+    window.addEventListener('wheel', onWheel, { passive: false });
+    const onUnload = () => app.flushAll();
+    window.addEventListener('beforeunload', onUnload);
+
+    bc = new BroadcastChannel(POPUP_CHANNEL);
+    bc.onmessage = (ev: MessageEvent<FromPopup>) => {
+      const m = ev.data;
+      if (m.type === 'hello') {
+        popupAlive = true;
+        postState();
+      } else if (m.type === 'bye') popupAlive = false;
+      else if (m.type === 'addComment') app.saveComment(m.tabId, m.anchor, m.categoryId, m.body, null);
+      else if (m.type === 'selectComment') app.selectedCommentId = m.id;
+      else if (m.type === 'openLocal') app.openPreview(m.path);
+    };
+
+    const unlisten: (() => void)[] = [];
+    (async () => {
+      await app.loadSettings();
+      app.ready = true;
+      await app.refreshSelectedLeft();
+      if (isTauri) {
+        const [{ listen }, { getCurrentWebview }, { getCurrentWindow }] = await Promise.all([
+          import('@tauri-apps/api/event'),
+          import('@tauri-apps/api/webview'),
+          import('@tauri-apps/api/window'),
+        ]);
+        unlisten.push(await listen<{ kind: string; paths: string[] }>('launch-request', (ev) => app.handleLaunch(ev.payload as never)));
+        unlisten.push(
+          await getCurrentWebview().onDragDropEvent((ev) => {
+            const p = ev.payload;
+            if (p.type === 'enter' || p.type === 'over') {
+              dragging = true;
+              setHot(dropTargetAt(p.position.x, p.position.y));
+            } else if (p.type === 'drop') {
+              const side = dropTargetAt(p.position.x, p.position.y)?.getAttribute('data-drop-side') as 'left' | 'right' | null;
+              dragging = false;
+              setHot(null);
+              app.handleDrop(p.paths, side ?? null);
+            } else {
+              dragging = false;
+              setHot(null);
+            }
+          }),
+        );
+        unlisten.push(
+          await getCurrentWindow().onCloseRequested((ev) => {
+            const dirty = app.tabs.filter(tabDirty);
+            if (dirty.length && !window.confirm(`保存していない変更があります（${dirty.map((t) => t.title).join('、')}）。\n破棄して終了しますか？`)) {
+              ev.preventDefault();
+              return;
+            }
+            app.flushAll();
+          }),
+        );
+      }
+      await app.handleLaunch(await api.takeLaunchRequest());
+    })();
+
+    return () => {
+      mq.removeEventListener('change', onScheme);
+      window.removeEventListener('emr-net-blocked', onBlocked);
+      window.removeEventListener('emr-open-external', onOpenExternal);
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('beforeunload', onUnload);
+      unlisten.forEach((u) => u());
+      bc?.close();
+    };
+  });
+
+  // ------------------------------------------------------------ 列幅の変更
+  function startResize(e: PointerEvent, which: 'left' | 'right') {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = which === 'left' ? app.settings.leftPanelWidth : app.settings.rightPanelWidth;
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      const d = ev.clientX - startX;
+      if (which === 'left') app.settings.leftPanelWidth = Math.min(600, Math.max(160, startW + d));
+      else app.settings.rightPanelWidth = Math.min(700, Math.max(200, startW - d));
+    };
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      app.saveSettingsSoon();
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  }
+
+  function goToLine() {
+    const n = parseInt(gotoValue, 10);
+    app.goToLineOpen = false;
+    if (Number.isFinite(n)) app.controller()?.goToLine?.(n);
+  }
+
+  const dialogFile = $derived.by(() => {
+    const d = app.commentDialog;
+    if (!d) return '';
+    const t = app.tabs.find((x) => x.id === d.tabId);
+    if (t?.kind === 'preview') return t.doc.path;
+    if (t?.kind === 'compare') return (d.anchor.side === 'left' ? t.left?.path : t.right?.path) ?? '';
+    return '';
+  });
+
+  const canReplace = $derived(
+    app.settings.editMode && ((app.active?.kind === 'compare' && app.active.view === 'text') || (app.active?.kind === 'preview' && app.active.pview !== 'preview')),
+  );
+</script>
+
+<svelte:window onkeydowncapture={onKeyDown} oncontextmenu={onContextMenu} />
+
+{#if app.ready}
+  <div class="app">
+    <Toolbar bind:this={toolbar} onFind={openFind} onPopup={openPopup} />
+    <div class="main">
+      {#if app.settings.showLeftPanel}
+        <div class="col left" style="width:{app.settings.leftPanelWidth}px"><FolderTree /></div>
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="splitter" title="ドラッグで幅を変更" onpointerdown={(e) => startResize(e, 'left')}></div>
+      {/if}
+      <div class="center">
+        <TabBar />
+        <div class="stage">
+          {#if !app.active}
+            <StartView onOpenFiles={() => toolbar.openFiles()} onCompareFiles={() => toolbar.compareFiles()} />
+          {:else}
+            {#key app.active.id}
+              {#if app.active.kind === 'compare'}
+                <CompareTabView tab={app.active} />
+              {:else if app.active.kind === 'preview'}
+                <PreviewTabView tab={app.active} />
+              {:else}
+                <FolderCompareView tab={app.active} />
+              {/if}
+            {/key}
+          {/if}
+          {#if app.findMode !== 'none' && isDocTab(app.active)}
+            <FindBar
+              bind:this={findbar}
+              replaceMode={app.findMode === 'replace'}
+              {canReplace}
+              onClose={() => (app.findMode = 'none')}
+            />
+          {/if}
+        </div>
+      </div>
+      {#if app.settings.showRightPanel}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="splitter" title="ドラッグで幅を変更" onpointerdown={(e) => startResize(e, 'right')}></div>
+        <div class="col right" style="width:{app.settings.rightPanelWidth}px"><CommentsPanel /></div>
+      {/if}
+    </div>
+    <StatusBar
+      {blockedCount}
+      onSecurity={() => {
+        settingsSection = 'security';
+        app.overlay = 'settings';
+      }}
+    />
+  </div>
+
+  {#if dragging}
+    <div class="dropveil">
+      <div class="card">
+        <Icon name="fileMd" size={28} />
+        <div>
+          <strong>ドロップして開く</strong>
+          <span>1 ファイル＝プレビュー ／ 2 ファイル＝比較 ／ 2 フォルダー＝フォルダー比較{app.active?.kind === 'compare' ? ' ／ 左右の見出しへドロップ＝その側を入れ替え' : ''}</span>
+        </div>
+      </div>
+    </div>
+  {/if}
+
+  {#if !app.settings.helpSeen && app.overlay === 'none' && app.tourStep < 0}
+    <div class="teach card" role="status">
+      <Icon name="sparkle" size={20} />
+      <div>
+        <strong>はじめての方へ</strong>
+        <p>3 ステップの使い方と、画面を順番に案内するツアーがあります。</p>
+        <div class="row">
+          <button class="btn primary small" onclick={() => (app.tourStep = 0)}>ツアーを開始</button>
+          <button class="btn small" onclick={() => (app.overlay = 'help')}>使い方を見る</button>
+          <button class="btn subtle small" onclick={() => app.update('helpSeen', true)}>閉じる</button>
+        </div>
+      </div>
+    </div>
+  {/if}
+
+  {#if app.overlay === 'settings'}
+    <SettingsView initialSection={settingsSection} />
+  {:else if app.overlay === 'help'}
+    <HelpView
+      onTour={() => {
+        app.overlay = 'none';
+        app.tourStep = 0;
+      }}
+    />
+  {/if}
+
+  {#if app.commentDialog}
+    {@const d = app.commentDialog}
+    <CommentDialog
+      anchor={d.anchor}
+      editing={d.editing}
+      categories={app.settings.categories}
+      author={app.settings.userName}
+      fileLabel={dialogFile ? basename(dialogFile) : ''}
+      onSave={(cat, body) => app.saveComment(d.tabId, d.anchor, cat, body, d.editing)}
+      onClose={() => (app.commentDialog = null)}
+    />
+  {/if}
+
+  {#if app.goToLineOpen}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="scrim" onmousedown={(e) => e.target === e.currentTarget && (app.goToLineOpen = false)}>
+      <div class="goto card" role="dialog" aria-label="指定行へ移動">
+        <strong>指定行へ移動</strong>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input
+          class="input"
+          type="number"
+          min="1"
+          placeholder="行番号"
+          autofocus
+          bind:value={gotoValue}
+          onkeydown={(e) => (e.key === 'Enter' ? goToLine() : e.key === 'Escape' && (app.goToLineOpen = false))}
+        />
+        <button class="btn primary" onclick={goToLine}>移動</button>
+      </div>
+    </div>
+  {/if}
+
+  {#if app.contextMenu}
+    <ContextMenu x={app.contextMenu.x} y={app.contextMenu.y} items={app.contextMenu.items} onClose={() => (app.contextMenu = null)} />
+  {/if}
+
+  <Tour />
+
+  <div class="toasts" aria-live="polite">
+    {#each app.toasts as t (t.id)}
+      <div class="toast card {t.kind}">
+        <Icon name={t.kind === 'success' ? 'check' : t.kind === 'warning' || t.kind === 'error' ? 'warning' : 'info'} size={16} />
+        <span>{t.text}</span>
+      </div>
+    {/each}
+  </div>
+{/if}
+
+<style>
+  .app {
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--canvas);
+  }
+  .main {
+    position: relative;
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+  /* 狭いウィンドウでは左右の列を重ねて表示し、中央の比較領域を確保する */
+  @media (max-width: 900px) {
+    .col.left,
+    .col.right {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      z-index: 40;
+      max-width: 85vw;
+      box-shadow: var(--shadow28);
+    }
+    .col.left {
+      left: 0;
+    }
+    .col.right {
+      right: 0;
+    }
+    .splitter {
+      display: none;
+    }
+  }
+  .col {
+    flex: none;
+    min-width: 0;
+    height: 100%;
+  }
+  .left {
+    border-right: 1px solid var(--stroke2);
+  }
+  .right {
+    border-left: 1px solid var(--stroke2);
+  }
+  .splitter {
+    flex: none;
+    width: 5px;
+    margin: 0 -2px;
+    z-index: 5;
+    cursor: col-resize;
+    position: relative;
+  }
+  .splitter:hover {
+    background: color-mix(in srgb, var(--brand) 35%, transparent);
+  }
+  .center {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    background: var(--bg1);
+  }
+  .dropveil {
+    position: fixed;
+    inset: auto 0 40px 0;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 600;
+  }
+  .dropveil .card {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 18px;
+    color: var(--brand-fg);
+    box-shadow: var(--shadow28);
+    border: 2px solid var(--brand-stroke);
+  }
+  .dropveil strong {
+    display: block;
+    color: var(--fg1);
+  }
+  .dropveil span {
+    font-size: 12.5px;
+    color: var(--fg2);
+  }
+  :global([data-drop-hot]) {
+    outline: 3px dashed var(--brand-stroke) !important;
+    outline-offset: -3px;
+    background-color: color-mix(in srgb, var(--brand) 8%, transparent) !important;
+  }
+  .teach {
+    position: fixed;
+    right: 24px;
+    bottom: 40px;
+    z-index: 500;
+    display: flex;
+    gap: 12px;
+    max-width: 360px;
+    padding: 14px 16px;
+    color: #f2610c;
+    border: 1px solid color-mix(in srgb, #f2610c 50%, transparent);
+    box-shadow: var(--shadow28);
+  }
+  .teach strong {
+    color: var(--fg1);
+  }
+  .teach p {
+    margin: 4px 0 10px;
+    color: var(--fg2);
+    font-size: 13px;
+  }
+  .teach .row {
+    display: flex;
+    gap: 6px;
+  }
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 800;
+    display: grid;
+    place-items: start center;
+    padding-top: 18vh;
+    background: rgba(0, 0, 0, 0.2);
+  }
+  .goto {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px;
+    box-shadow: var(--shadow28);
+  }
+  .goto .input {
+    width: 140px;
+  }
+  .toasts {
+    position: fixed;
+    left: 50%;
+    bottom: 40px;
+    transform: translateX(-50%);
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    pointer-events: none;
+  }
+  .toast {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 720px;
+    padding: 8px 14px;
+    box-shadow: var(--shadow16);
+    border-left: 4px solid var(--brand);
+    animation: tin 0.16s var(--ease);
+  }
+  .toast.success {
+    border-left-color: var(--success);
+  }
+  .toast.warning {
+    border-left-color: var(--warning);
+  }
+  .toast.error {
+    border-left-color: var(--danger);
+    color: var(--danger);
+  }
+  @keyframes tin {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+</style>
