@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="420" viewBox="0 0 1000 420" role="img" aria-labelledby="t d">
+  <title id="t">スクロール連動のしくみ</title>
+  <desc id="d">メイン ウィンドウの上のテキスト比較と下のプレビュー差分は互いに追従し、ポップアップをスクロールするとメインの差分ビューと下のプレビューも同じ箇所を表示する</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", sans-serif; fill: #242424; }
+      .h { font-size: 15px; font-weight: 700; }
+      .s { font-size: 13px; }
+      .xs { font-size: 12px; fill: #616161; }
+      .k { font-size: 12px; font-weight: 600; fill: #0f6cbd; }
+    </style>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0f6cbd"/></marker>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-opacity="0.14"/></filter>
+  </defs>
+  <rect width="1000" height="420" fill="#f5f5f5"/>
+
+  <!-- メイン ウィンドウ -->
+  <g filter="url(#sh)"><rect x="30" y="30" width="520" height="360" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="48" y="58" class="h">メイン ウィンドウ</text>
+
+  <rect x="50" y="74" width="480" height="130" rx="6" fill="#ffffff" stroke="#c7c7c7"/>
+  <text x="66" y="98" class="s" font-weight="600">上：テキスト比較（差分ビュー）</text>
+  <rect x="66" y="110" width="215" height="80" fill="#fafafa" stroke="#e0e0e0"/>
+  <rect x="297" y="110" width="215" height="80" fill="#fafafa" stroke="#e0e0e0"/>
+  <rect x="66" y="140" width="215" height="18" fill="#fde2e1"/><rect x="297" y="140" width="215" height="18" fill="#fde2e1"/>
+  <text x="74" y="130" class="xs">左（旧）</text><text x="305" y="130" class="xs">右（新）</text>
+  <line x1="66" y1="149" x2="512" y2="149" stroke="#d13438" stroke-dasharray="4 3"/>
+  <text x="400" y="182" class="xs">画面中央の行</text>
+
+  <rect x="50" y="244" width="480" height="130" rx="6" fill="#ffffff" stroke="#c7c7c7"/>
+  <text x="66" y="268" class="s" font-weight="600">下：プレビュー差分（並列 / 見え消し）</text>
+  <rect x="66" y="280" width="215" height="80" fill="#fafafa" stroke="#e0e0e0"/>
+  <rect x="297" y="280" width="215" height="80" fill="#fafafa" stroke="#e0e0e0"/>
+  <rect x="66" y="310" width="215" height="22" fill="#fde2e1"/><rect x="297" y="310" width="215" height="22" fill="#fde2e1"/>
+  <line x1="66" y1="321" x2="512" y2="321" stroke="#d13438" stroke-dasharray="4 3"/>
+  <text x="400" y="352" class="xs">同じ箇所を中央に表示</text>
+
+  <!-- 上下の追従 -->
+  <line x1="180" y1="208" x2="180" y2="240" stroke="#0f6cbd" stroke-width="2.5" marker-end="url(#ar)"/>
+  <line x1="400" y1="240" x2="400" y2="208" stroke="#0f6cbd" stroke-width="2.5" marker-end="url(#ar)"/>
+  <text x="192" y="229" class="k">スクロール・Alt+↓ に追従</text>
+  <text x="412" y="229" class="k">逆方向も連動</text>
+
+  <!-- ポップアップ -->
+  <g filter="url(#sh)"><rect x="640" y="90" width="330" height="250" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="658" y="118" class="h">ポップアップ（別ウィンドウ）</text>
+  <text x="658" y="142" class="xs">並列 / 見え消し　☑ 差分箇所のみ　☑ メインと連動</text>
+  <rect x="658" y="156" width="294" height="166" fill="#fafafa" stroke="#e0e0e0"/>
+  <rect x="658" y="226" width="294" height="24" fill="#fde2e1"/>
+  <line x1="658" y1="238" x2="952" y2="238" stroke="#d13438" stroke-dasharray="4 3"/>
+  <text x="672" y="180" class="xs">⋯ 変更のないブロック 12 個 ⋯</text>
+  <text x="672" y="290" class="xs">⋯ 変更のないブロック 5 個 ⋯</text>
+
+  <!-- ポップアップ → メイン -->
+  <path d="M636 210 C 590 210, 590 150, 540 150" fill="none" stroke="#0f6cbd" stroke-width="2.5" marker-end="url(#ar)"/>
+  <text x="557" y="250" class="k">スクロール</text>
+  <text x="557" y="268" class="k">でメインも</text><text x="557" y="286" class="k">同じ箇所へ</text>
+  <text x="658" y="366" class="xs">ウィンドウ間のやり取りは PC の中だけで行います（外部通信なし）</text>
+</svg>

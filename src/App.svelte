@@ -244,6 +244,9 @@
         return (handled(), cycleTab(-1));
       case 'b':
         return (handled(), app.update('showLeftPanel', !app.settings.showLeftPanel));
+      case 'j':
+        if (app.active?.kind !== 'compare') return;
+        return (handled(), app.toggleDiffPane(app.active));
       case ',':
         return (handled(), (app.overlay = 'settings'));
       case 'o':

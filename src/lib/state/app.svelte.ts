@@ -43,6 +43,8 @@ export interface CompareTab extends TabBase {
   readonly?: { left: boolean; right: boolean };
   /** テキスト比較の画面中央の行（下のプレビュー差分ペインを追従させる） */
   sync?: { left: number; right: number };
+  /** 下のプレビュー差分ペインを閉じる前の表示（下ペインのボタンで開き直すときに使う） */
+  lastPane?: 'side' | 'inline';
 }
 
 export interface PreviewTab extends TabBase {
@@ -457,6 +459,15 @@ class AppState {
     }
     t.version++;
     this.toast('ファイルを再読み込みしました', 'success', 2000);
+  }
+
+  /** 下のプレビュー差分ペインの表示／非表示を切り替える（テキスト比較は常に表示） */
+  toggleDiffPane(t: CompareTab) {
+    if (t.view === 'text') t.view = t.lastPane ?? (this.settings.defaultCompareView === 'inline' ? 'inline' : 'side');
+    else {
+      t.lastPane = t.view;
+      t.view = 'text';
+    }
   }
 
   swapSides(t: CompareTab) {

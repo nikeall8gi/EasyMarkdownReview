@@ -84,9 +84,6 @@
     else app.toast('コメントする位置を本文でクリックしてから実行してください', 'info');
   }
 
-  function setView(v: 'text' | 'side' | 'inline') {
-    if (t?.kind === 'compare') t.view = v;
-  }
 </script>
 
 <div class="cmdbar" role="toolbar" aria-label="コマンド">
@@ -96,13 +93,7 @@
 
   <span class="div"></span>
 
-  {#if t?.kind === 'compare'}
-    <div class="seg" role="radiogroup" aria-label="表示切替" data-tour="views">
-      <button class:on={t.view === 'text'} role="radio" aria-checked={t.view === 'text'} title="テキスト比較のみ（プレビュー差分ペインを閉じる） (Ctrl+1)" onclick={() => setView('text')}><Icon name="code" size={16} />テキスト</button>
-      <button class:on={t.view === 'side'} role="radio" aria-checked={t.view === 'side'} title="テキスト比較＋下にプレビュー差分（左右に並べる） (Ctrl+2)" onclick={() => setView('side')}><Icon name="columns" size={16} />並列</button>
-      <button class:on={t.view === 'inline'} role="radio" aria-checked={t.view === 'inline'} title="テキスト比較＋下にプレビュー差分（見え消し：削除を取消線・追加を下線で 1 枚に表示） (Ctrl+3)" onclick={() => setView('inline')}><Icon name="strike" size={16} />見え消し</button>
-    </div>
-  {:else if t?.kind === 'preview'}
+  {#if t?.kind === 'preview'}
     <div class="seg" role="radiogroup" aria-label="表示切替" data-tour="views">
       <button class:on={t.pview === 'preview'} role="radio" aria-checked={t.pview === 'preview'} title="リーディング (Ctrl+1)" onclick={() => (t.pview = 'preview')}><Icon name="book" size={16} />プレビュー</button>
       <button class:on={t.pview === 'source'} role="radio" aria-checked={t.pview === 'source'} title="Markdown ソース (Ctrl+2)" onclick={() => (t.pview = 'source')}><Icon name="code" size={16} />ソース</button>
@@ -158,6 +149,9 @@
     <Icon name={app.settings.editMode ? 'edit' : 'lock'} size={14} />{app.settings.editMode ? '編集モード' : '閲覧専用'}
   </span>
   <button class="btn subtle icon" class:on={app.settings.showLeftPanel} title="フォルダーツリー (Ctrl+B)" onclick={() => app.update('showLeftPanel', !app.settings.showLeftPanel)}><Icon name="panelLeft" /></button>
+  {#if t?.kind === 'compare'}
+    <button class="btn subtle icon" class:on={t.view !== 'text'} aria-pressed={t.view !== 'text'} title="プレビュー差分（下に表示） (Ctrl+J)" onclick={() => app.toggleDiffPane(t)} data-tour="bottompane"><Icon name="panelBottom" /></button>
+  {/if}
   <button class="btn subtle icon" class:on={app.settings.showRightPanel} title="コメント一覧 (Ctrl+Shift+M)" onclick={() => app.update('showRightPanel', !app.settings.showRightPanel)}><Icon name="panelRight" /></button>
   <span class="div"></span>
   <button class="btn subtle" title="使い方 (F1)" onclick={() => (app.overlay = 'help')} data-tour="help"><Icon name="help" />使い方</button>

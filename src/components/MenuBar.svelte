@@ -186,6 +186,7 @@
           { label: '行番号を表示', checked: s.showLineNumbers, action: () => toggle('showLineNumbers') },
           { label: '行を右端で折り返す', checked: s.wordWrap, action: () => toggle('wordWrap') },
           { separator: true },
+          { label: 'プレビュー差分ペイン（下に表示）', shortcut: 'Ctrl+J', checked: t?.kind === 'compare' && t.view !== 'text', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && app.toggleDiffPane(t) },
           { label: 'テキスト比較のみ', shortcut: 'Ctrl+1', checked: t?.kind === 'compare' && t.view === 'text', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'text') },
           { label: 'プレビュー差分ペイン：並列', shortcut: 'Ctrl+2', checked: t?.kind === 'compare' && t.view === 'side', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'side') },
           { label: 'プレビュー差分ペイン：見え消し', shortcut: 'Ctrl+3', checked: t?.kind === 'compare' && t.view === 'inline', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'inline') },
