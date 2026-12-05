@@ -1,0 +1,500 @@
+<script lang="ts" module>
+  export interface MItem {
+    label?: string;
+    shortcut?: string;
+    /** チェック表示（true/false で切り替え項目になる） */
+    checked?: boolean;
+    disabled?: boolean;
+    separator?: boolean;
+    children?: MItem[];
+    action?: () => void;
+  }
+  export interface MenuActions {
+    openFind: (replace: boolean) => void;
+    openPopup: () => void;
+    commentHere: () => void;
+    goToLine: () => void;
+    openSettings: (section: string) => void;
+    openHelp: (tab?: string) => void;
+    startTour: () => void;
+    openPreviewFiles: () => void;
+  }
+</script>
+
+<script lang="ts">
+  /**
+   * メニューバー（WinMerge の ファイル / 編集 / 表示 / ツール / ヘルプ に相当）。
+   * Alt+F / E / V / T / H で開き、←→↑↓・Enter・Esc で操作できる。
+   */
+  import { api, basename, isTauri } from '../lib/api';
+  import { app, isDocTab, tabDirty } from '../lib/state/app.svelte';
+  import { DEFAULT_FONTS } from '../lib/settings';
+
+  let { actions }: { actions: MenuActions } = $props();
+
+  let open = $state<number>(-1);
+  let focusIdx = $state(-1);
+  let subOpen = $state(-1);
+  let subFocus = $state(-1);
+  let bar = $state<HTMLDivElement | null>(null);
+
+  const s = $derived(app.settings);
+  const t = $derived(app.active);
+  const ctl = () => app.controller();
+  const isText = $derived(t?.kind === 'compare' && t.view === 'text' && !!t.left && !!t.right);
+  const isCompare = $derived(t?.kind === 'compare' && !!t.left && !!t.right);
+  const canEdit = $derived(app.settings.editMode && (isText || (t?.kind === 'preview' && t.pview !== 'preview')));
+
+  async function openFolderInTree() {
+    const a = await api.pickPaths(true, false, 'ツリーに表示するフォルダーを選択');
+    if (a[0]) {
+      app.update('treeRoot', a[0]);
+      app.update('showLeftPanel', true);
+    }
+  }
+
+  async function exit() {
+    if (isTauri) {
+      const { getCurrentWindow } = await import('@tauri-apps/api/window');
+      await getCurrentWindow().close();
+    } else window.close();
+  }
+
+  function resetFonts() {
+    app.update('uiFontFamily', DEFAULT_FONTS.ui);
+    app.update('codeFontFamily', DEFAULT_FONTS.code);
+    app.update('previewFontFamily', DEFAULT_FONTS.preview);
+    app.codeZoom = 100;
+    app.previewZoom = 100;
+  }
+
+  function zoomTarget(): 'code' | 'preview' {
+    if (t?.kind === 'compare' && t.view === 'text') return 'code';
+    if (t?.kind === 'preview' && t.pview === 'source') return 'code';
+    return 'preview';
+  }
+
+  const toggle = (k: 'showWhitespace' | 'showEol' | 'inlineDiff' | 'showLineNumbers' | 'wordWrap' | 'showMenuBar' | 'showToolbar' | 'showStatusBar' | 'showTabBar' | 'showLocationPane' | 'ignoreCase' | 'ignoreBlankLines' | 'showLeftPanel' | 'showRightPanel') =>
+    app.update(k, !app.settings[k]);
+
+  const menus = $derived.by((): { title: string; key: string; items: MItem[] }[] => {
+    const c = ctl();
+    const doc = isDocTab(t);
+    return [
+      {
+        title: 'ファイル',
+        key: 'F',
+        items: [
+          { label: '開く（ファイルまたはフォルダーの選択）…', shortcut: 'Ctrl+O', action: () => app.openSelect() },
+          { label: 'プレビューで開く…', action: actions.openPreviewFiles },
+          { label: 'フォルダーをツリーに表示…', action: openFolderInTree },
+          {
+            label: '最近使ったファイル',
+            disabled: !s.recent.length,
+            children: s.recent.slice(0, 10).map((r) => ({
+              label: r.paths.map(basename).join(' ⇔ '),
+              action: () => (r.kind === 'compare' ? app.openCompare(r.paths[0], r.paths[1]) : r.kind === 'folder' ? app.openFolderCompare(r.paths[0], r.paths[1]) : app.openPreview(r.paths[0])),
+            })),
+          },
+          { separator: true },
+          { label: '保存', shortcut: 'Ctrl+S', disabled: !doc || !app.settings.editMode || !tabDirty(t!), action: () => app.saveActive() },
+          { label: '最新の情報に更新', shortcut: 'F5', disabled: !t || t.kind === 'select', action: () => app.reloadActive() },
+          { separator: true },
+          { label: 'コメントを Markdown で出力…', shortcut: 'Ctrl+Shift+E', disabled: !doc, action: () => isDocTab(t) && app.exportComments(t) },
+          { label: 'プレビューを別ウィンドウで開く', shortcut: 'Ctrl+Shift+P', disabled: !doc, action: actions.openPopup },
+          { separator: true },
+          { label: '閉じる', shortcut: 'Ctrl+W', disabled: !t, action: () => app.activeId && app.closeTab(app.activeId) },
+          { label: '終了', shortcut: 'Alt+F4', action: exit },
+        ],
+      },
+      {
+        title: '編集',
+        key: 'E',
+        items: [
+          { label: '元に戻す', shortcut: 'Ctrl+Z', disabled: !canEdit || !c?.undo, action: () => c?.undo?.() },
+          { label: 'やり直し', shortcut: 'Ctrl+Y', disabled: !canEdit || !c?.redo, action: () => c?.redo?.() },
+          { separator: true },
+          { label: '切り取り', shortcut: 'Ctrl+X', disabled: !canEdit || !c?.cut, action: () => c?.cut?.() },
+          { label: 'コピー', shortcut: 'Ctrl+C', disabled: !c?.copy, action: () => c?.copy?.() },
+          { label: '貼り付け', shortcut: 'Ctrl+V', disabled: !canEdit || !c?.paste, action: () => c?.paste?.() },
+          { separator: true },
+          { label: '行内差異を選択', shortcut: 'F4', disabled: !isText, action: () => c?.selectDiff?.() },
+          { label: 'すべて選択', shortcut: 'Ctrl+A', disabled: !c?.selectAll, action: () => c?.selectAll?.() },
+          { separator: true },
+          { label: '検索…', shortcut: 'Ctrl+F', disabled: !doc, action: () => actions.openFind(false) },
+          { label: '置換…', shortcut: 'Ctrl+H', disabled: !doc, action: () => actions.openFind(true) },
+          { label: '次を検索', shortcut: 'F3', disabled: !doc || !app.lastFind, action: () => c?.find?.(app.lastFind!, 1) },
+          { label: '前を検索', shortcut: 'Shift+F3', disabled: !doc || !app.lastFind, action: () => c?.find?.(app.lastFind!, -1) },
+          { separator: true },
+          {
+            label: 'ブックマーク',
+            disabled: !isText,
+            children: [
+              { label: 'ブックマークの設定／解除', shortcut: 'Ctrl+F2', action: () => c?.toggleBookmark?.() },
+              { label: '次のブックマーク', shortcut: 'F2', action: () => c?.nextBookmark?.(1) },
+              { label: '前のブックマーク', shortcut: 'Shift+F2', action: () => c?.nextBookmark?.(-1) },
+              { label: 'すべてのブックマークを解除', shortcut: 'Ctrl+Shift+F2', action: () => c?.clearBookmarks?.() },
+            ],
+          },
+          { label: '移動（行番号を指定）…', shortcut: 'Ctrl+G', disabled: !doc, action: actions.goToLine },
+          { label: 'コメントを追加…', shortcut: 'Ctrl+M', disabled: !doc, action: actions.commentHere },
+          { separator: true },
+          { label: '設定…', shortcut: 'Ctrl+,', action: () => actions.openSettings('general') },
+        ],
+      },
+      {
+        title: '表示',
+        key: 'V',
+        items: [
+          { label: 'フォントの選択…', action: () => actions.openSettings('display') },
+          { label: 'デフォルト フォントを使用', action: resetFonts },
+          {
+            label: '拡大／縮小',
+            children: [
+              { label: '拡大', shortcut: 'Ctrl+=', action: () => app.zoom(zoomTarget(), 10) },
+              { label: '縮小', shortcut: 'Ctrl+-', action: () => app.zoom(zoomTarget(), -10) },
+              { label: '元のサイズ', shortcut: 'Ctrl+0', action: () => app.zoom(zoomTarget(), 'reset') },
+            ],
+          },
+          {
+            label: 'シンタックス ハイライト',
+            children: [
+              { label: 'なし', checked: !s.syntaxHighlight, action: () => app.update('syntaxHighlight', false) },
+              { label: 'Markdown', checked: s.syntaxHighlight, action: () => app.update('syntaxHighlight', true) },
+            ],
+          },
+          { separator: true },
+          {
+            label: 'Diff コンテキスト',
+            children: [
+              { label: 'すべて表示', checked: !s.collapseUnchanged, action: () => app.update('collapseUnchanged', false) },
+              { separator: true },
+              ...[0, 1, 3, 5, 7, 9].map((n) => ({
+                label: `差分の前後 ${n} 行だけ表示`,
+                checked: s.collapseUnchanged && s.diffContext === n,
+                action: () => {
+                  app.update('diffContext', n);
+                  app.update('collapseUnchanged', true);
+                },
+              })),
+            ],
+          },
+          { separator: true },
+          { label: '空白を表示', checked: s.showWhitespace, action: () => toggle('showWhitespace') },
+          { label: '改行を表示', checked: s.showEol, action: () => toggle('showEol') },
+          { label: '行内差異を表示', checked: s.inlineDiff, action: () => toggle('inlineDiff') },
+          { label: '行番号を表示', checked: s.showLineNumbers, action: () => toggle('showLineNumbers') },
+          { label: '行を右端で折り返す', checked: s.wordWrap, action: () => toggle('wordWrap') },
+          { separator: true },
+          { label: 'テキスト比較', shortcut: 'Ctrl+1', checked: t?.kind === 'compare' && t.view === 'text', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'text') },
+          { label: 'プレビューを並べて比較', shortcut: 'Ctrl+2', checked: t?.kind === 'compare' && t.view === 'side', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'side') },
+          { label: '見え消し', shortcut: 'Ctrl+3', checked: t?.kind === 'compare' && t.view === 'inline', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'inline') },
+          { label: 'ペインの交換（左右を入れ替え）', disabled: !isCompare, action: () => t?.kind === 'compare' && app.swapSides(t) },
+          { separator: true },
+          { label: 'メニュー バー', checked: s.showMenuBar, action: () => toggle('showMenuBar') },
+          { label: 'ツール バー', checked: s.showToolbar, action: () => toggle('showToolbar') },
+          { label: 'ステータス バー', checked: s.showStatusBar, action: () => toggle('showStatusBar') },
+          { label: 'タブ バー', checked: s.showTabBar, action: () => toggle('showTabBar') },
+          { label: 'ロケーション ペイン（差分の位置）', checked: s.showLocationPane, action: () => toggle('showLocationPane') },
+          { label: 'フォルダー ツリー', shortcut: 'Ctrl+B', checked: s.showLeftPanel, action: () => toggle('showLeftPanel') },
+          { label: 'コメント一覧', shortcut: 'Ctrl+Shift+M', checked: s.showRightPanel, action: () => toggle('showRightPanel') },
+          { separator: true },
+          { label: '最新の情報に更新', shortcut: 'F5', disabled: !t || t.kind === 'select', action: () => app.reloadActive() },
+        ],
+      },
+      {
+        title: 'ツール',
+        key: 'T',
+        items: [
+          { label: '設定…', shortcut: 'Ctrl+,', action: () => actions.openSettings('general') },
+          { separator: true },
+          {
+            label: '空白の扱い',
+            children: [
+              { label: '空白を比較する', checked: s.ignoreWhitespace === 'none', action: () => app.update('ignoreWhitespace', 'none') },
+              { label: '空白の変更を無視', checked: s.ignoreWhitespace === 'change', action: () => app.update('ignoreWhitespace', 'change') },
+              { label: '空白をすべて無視', checked: s.ignoreWhitespace === 'all', action: () => app.update('ignoreWhitespace', 'all') },
+            ],
+          },
+          { label: '大文字・小文字を無視', checked: s.ignoreCase, action: () => toggle('ignoreCase') },
+          { label: '空行を無視', checked: s.ignoreBlankLines, action: () => toggle('ignoreBlankLines') },
+          { separator: true },
+          {
+            label: '変化点の点滅',
+            children: [
+              { label: '点滅しない', checked: s.blinkMode === 'off', action: () => app.update('blinkMode', 'off') },
+              { label: '数回点滅', checked: s.blinkMode === 'finite', action: () => app.update('blinkMode', 'finite') },
+              { label: '点滅し続ける', checked: s.blinkMode === 'infinite', action: () => app.update('blinkMode', 'infinite') },
+            ],
+          },
+          { label: '追加を緑で表示（削除は赤）', checked: s.diffColors === 'redgreen', action: () => app.update('diffColors', s.diffColors === 'redgreen' ? 'red' : 'redgreen') },
+          { separator: true },
+          { label: '編集モード', checked: s.editMode, action: () => app.update('editMode', !s.editMode) },
+          { label: 'エクスプローラー連携・スタートメニュー…', action: () => actions.openSettings('windows') },
+          { label: 'コメント分類の編集…', action: () => actions.openSettings('categories') },
+        ],
+      },
+      {
+        title: 'ヘルプ',
+        key: 'H',
+        items: [
+          { label: '使い方', shortcut: 'F1', action: () => actions.openHelp() },
+          { label: '画面ツアー', action: actions.startTour },
+          { label: 'ショートカット一覧', action: () => actions.openHelp('keys') },
+          { separator: true },
+          { label: 'セキュリティ（外部通信）', action: () => actions.openSettings('security') },
+          { label: 'バージョン情報', action: () => actions.openSettings('about') },
+        ],
+      },
+    ];
+  });
+
+  const items = $derived(open >= 0 ? menus[open].items : []);
+  const enabled = (list: MItem[]) => list.map((it, i) => (!it.separator && !it.disabled ? i : -1)).filter((i) => i >= 0);
+
+  export function openMenu(i: number) {
+    open = i;
+    focusIdx = enabled(menus[i].items)[0] ?? -1;
+    subOpen = -1;
+    subFocus = -1;
+    queueMicrotask(() => bar?.focus());
+  }
+  export function isOpen() {
+    return open >= 0;
+  }
+  /** Alt+英字でメニューを開く。開いたら true */
+  export function openByKey(key: string): boolean {
+    const i = menus.findIndex((m) => m.key === key.toUpperCase());
+    if (i < 0) return false;
+    openMenu(i);
+    return true;
+  }
+  function close() {
+    open = -1;
+    subOpen = -1;
+  }
+  function run(it: MItem) {
+    if (it.disabled || it.separator) return;
+    if (it.children) return;
+    close();
+    it.action?.();
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (open < 0) return;
+    const list = subOpen >= 0 ? (items[subOpen].children ?? []) : items;
+    const en = enabled(list);
+    const cur = subOpen >= 0 ? subFocus : focusIdx;
+    const setCur = (v: number) => (subOpen >= 0 ? (subFocus = v) : (focusIdx = v));
+    const stop = () => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    switch (e.key) {
+      case 'Escape':
+        stop();
+        if (subOpen >= 0) subOpen = -1;
+        else close();
+        return;
+      case 'ArrowDown':
+      case 'ArrowUp': {
+        stop();
+        const p = en.indexOf(cur);
+        const n = e.key === 'ArrowDown' ? (p + 1) % en.length : (p - 1 + en.length) % en.length;
+        setCur(en[n] ?? -1);
+        return;
+      }
+      case 'ArrowRight':
+        stop();
+        if (subOpen < 0 && items[focusIdx]?.children && !items[focusIdx].disabled) {
+          subOpen = focusIdx;
+          subFocus = enabled(items[focusIdx].children!)[0] ?? -1;
+        } else openMenu((open + 1) % menus.length);
+        return;
+      case 'ArrowLeft':
+        stop();
+        if (subOpen >= 0) subOpen = -1;
+        else openMenu((open - 1 + menus.length) % menus.length);
+        return;
+      case 'Enter':
+      case ' ': {
+        stop();
+        const it = list[cur];
+        if (!it) return;
+        if (it.children && subOpen < 0) {
+          subOpen = cur;
+          subFocus = enabled(it.children)[0] ?? -1;
+        } else run(it);
+        return;
+      }
+    }
+  }
+</script>
+
+<svelte:window onkeydowncapture={onKey} />
+
+{#if open >= 0}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <div class="backdrop" onmousedown={close} oncontextmenu={(e) => (e.preventDefault(), close())}></div>
+{/if}
+
+<div class="menubar" role="menubar" tabindex="-1" bind:this={bar} aria-label="メニュー">
+  {#each menus as m, i}
+    <div class="top-wrap">
+      <button
+        class="top"
+        class:on={open === i}
+        role="menuitem"
+        aria-haspopup="true"
+        aria-expanded={open === i}
+        onclick={() => (open === i ? close() : openMenu(i))}
+        onmouseenter={() => open >= 0 && open !== i && openMenu(i)}
+      >
+        {m.title}(<u>{m.key}</u>)
+      </button>
+      {#if open === i}
+        <div class="drop" role="menu">
+          {#each items as it, j}
+            {#if it.separator}
+              <div class="sep"></div>
+            {:else}
+              <div class="item-wrap">
+                <button
+                  class="item"
+                  class:focus={j === focusIdx}
+                  role="menuitem"
+                  disabled={it.disabled}
+                  onclick={() => (it.children ? ((subOpen = j), (subFocus = -1)) : run(it))}
+                  onmousemove={() => {
+                    focusIdx = j;
+                    subOpen = it.children && !it.disabled ? j : -1;
+                  }}
+                >
+                  <span class="ck">{it.checked ? '✓' : ''}</span>
+                  <span class="lbl">{it.label}</span>
+                  <span class="sc">{it.shortcut ?? ''}</span>
+                  <span class="arrow">{it.children ? '▶' : ''}</span>
+                </button>
+                {#if it.children && subOpen === j}
+                  <div class="drop sub" role="menu">
+                    {#each it.children as ch, k}
+                      {#if ch.separator}
+                        <div class="sep"></div>
+                      {:else}
+                        <button class="item" class:focus={k === subFocus} role="menuitem" disabled={ch.disabled} onclick={() => run(ch)} onmousemove={() => (subFocus = k)}>
+                          <span class="ck">{ch.checked ? '✓' : ''}</span>
+                          <span class="lbl">{ch.label}</span>
+                          <span class="sc">{ch.shortcut ?? ''}</span>
+                          <span class="arrow"></span>
+                        </button>
+                      {/if}
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            {/if}
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/each}
+</div>
+
+<style>
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 880;
+  }
+  .menubar {
+    display: flex;
+    align-items: stretch;
+    height: 28px;
+    padding: 0 4px;
+    background: var(--bg1);
+    border-bottom: 1px solid var(--stroke3);
+    position: relative;
+    z-index: 890;
+    outline: none;
+    user-select: none;
+  }
+  .top-wrap {
+    position: relative;
+  }
+  .top {
+    height: 100%;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: transparent;
+    color: var(--fg1);
+    font-size: 13px;
+  }
+  .top:hover,
+  .top.on {
+    background: var(--bg-hover);
+  }
+  .drop {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    min-width: 280px;
+    padding: 4px;
+    background: var(--bg1);
+    border: 1px solid var(--stroke2);
+    border-radius: var(--radius-m);
+    box-shadow: var(--shadow16);
+    z-index: 895;
+  }
+  .drop.sub {
+    top: -5px;
+    left: 100%;
+    margin-left: 2px;
+  }
+  .item-wrap {
+    position: relative;
+  }
+  .item {
+    display: grid;
+    grid-template-columns: 20px 1fr auto 14px;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 30px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: transparent;
+    color: var(--fg1);
+    text-align: left;
+    white-space: nowrap;
+    font-size: 13px;
+  }
+  .item.focus:not(:disabled),
+  .item:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+  .item:disabled {
+    color: var(--fg4);
+  }
+  .ck {
+    text-align: center;
+    color: var(--brand);
+    font-weight: 700;
+  }
+  .sc {
+    color: var(--fg3);
+    font-size: 12px;
+    padding-left: 24px;
+  }
+  .arrow {
+    font-size: 9px;
+    color: var(--fg3);
+  }
+  .sep {
+    height: 1px;
+    margin: 4px 6px;
+    background: var(--stroke3);
+  }
+</style>

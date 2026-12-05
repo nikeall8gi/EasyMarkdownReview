@@ -14,8 +14,7 @@
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     app.openMenu(r.left, r.bottom + 4, [
       { label: 'ファイルをプレビューで開く…', icon: 'book', shortcut: 'Ctrl+O', action: openFiles },
-      { label: '2 つのファイルを比較…', icon: 'compare', shortcut: 'Ctrl+N', action: compareFiles },
-      { label: '2 つのフォルダーを比較…', icon: 'folderCompare', action: compareFolders },
+      { label: 'ファイルまたはフォルダーを選択して比較…', icon: 'compare', shortcut: 'Ctrl+N', action: () => app.openSelect() },
       { separator: true },
       { label: 'フォルダーをツリーに開く…', icon: 'folderOpen', action: openFolder },
       ...(app.settings.recent.length ? [{ separator: true } as MenuItem] : []),
@@ -127,7 +126,7 @@
     {/if}
   {/if}
 
-  {#if t && t.kind !== 'folder'}
+  {#if isDocTab(t)}
     <span class="div"></span>
     <button class="btn subtle" title="コメントを追加 (Ctrl+M)" onclick={commentHere} data-tour="comment"><Icon name="commentAdd" />コメント</button>
     <button class="btn subtle icon" title="検索 (Ctrl+F)" onclick={() => onFind(false)}><Icon name="search" /></button>
@@ -136,7 +135,7 @@
       <button class="btn subtle icon" title="保存 (Ctrl+S)" disabled={!tabDirty(t)} onclick={() => app.saveActive()}><Icon name="save" /></button>
     {/if}
   {/if}
-  {#if t}
+  {#if t && t.kind !== 'select'}
     <button class="btn subtle icon" title="再読み込み (F5)" onclick={() => app.reloadActive()}><Icon name="refresh" /></button>
   {/if}
   {#if t?.kind === 'compare' && t.left && t.right}

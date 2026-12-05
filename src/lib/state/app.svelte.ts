@@ -39,6 +39,8 @@ export interface CompareTab extends TabBase {
   left: DocState | null;
   right: DocState | null;
   view: CompareView;
+  /** 側ごとの読み取り専用（「ファイルまたはフォルダーの選択」で指定） */
+  readonly?: { left: boolean; right: boolean };
 }
 
 export interface PreviewTab extends TabBase {
@@ -62,9 +64,29 @@ export interface FolderTab {
   version: number;
   diffIndex: number;
   diffCount: number;
+  /** フォルダー比較の条件（未指定は設定の値） */
+  markdownOnly?: boolean;
+  recursive?: boolean;
 }
 
-export type Tab = CompareTab | PreviewTab | FolderTab;
+/** WinMerge の「ファイルまたはフォルダーの選択」に相当する画面 */
+export interface SelectTab {
+  id: string;
+  kind: 'select';
+  title: string;
+  left: string;
+  right: string;
+  leftReadonly: boolean;
+  rightReadonly: boolean;
+  /** フォルダー比較のフィルター：md = Markdown のみ / all = すべてのファイル */
+  filter: 'md' | 'all';
+  recursive: boolean;
+  version: number;
+  diffIndex: number;
+  diffCount: number;
+}
+
+export type Tab = CompareTab | PreviewTab | FolderTab | SelectTab;
 export type DocTab = CompareTab | PreviewTab;
 
 export interface FindQuery {
@@ -89,6 +111,17 @@ export interface ViewController {
   revealComment?(c: ReviewComment): void;
   commentAtCursor?(): CommentAnchor | null;
   selectAll?(): void;
+  // ---- 編集メニュー（WinMerge 互換）
+  undo?(): void;
+  redo?(): void;
+  cut?(): void;
+  copy?(): void;
+  paste?(): void;
+  /** 現在の差分（行内差異）を選択する（F4） */
+  selectDiff?(): void;
+  toggleBookmark?(): void;
+  nextBookmark?(dir: 1 | -1): void;
+  clearBookmarks?(): void;
 }
 
 export interface MenuItem {
@@ -128,6 +161,8 @@ class AppState {
   overlay = $state<'none' | 'settings' | 'help'>('none');
   tourStep = $state(-1);
   findMode = $state<'none' | 'find' | 'replace'>('none');
+  /** 最後に検索した条件（検索ダイアログを閉じた後の F3 / Shift+F3 で使う） */
+  lastFind = $state<(FindQuery & { noWrap?: boolean }) | null>(null);
   goToLineOpen = $state(false);
   commentDialog = $state<{ tabId: string; anchor: CommentAnchor; editing: ReviewComment | null } | null>(null);
   contextMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -298,7 +333,57 @@ class AppState {
     if (!this.settings.treeRoot) this.update('treeRoot', dirname(doc.path));
   }
 
-  async openFolderCompare(left: string, right: string) {
+  /** 「ファイルまたはフォルダーの選択」タブを開く（既にあればそこへ値を入れる） */
+  openSelect(left = '', right = '') {
+    const existing = this.tabs.find((t) => t.kind === 'select') as SelectTab | undefined;
+    if (existing) {
+      if (left) existing.left = left;
+      if (right) existing.right = right;
+      existing.version++;
+      return this.activate(existing.id);
+    }
+    this.pushTab({
+      id: newId('sel'),
+      kind: 'select',
+      title: 'ファイルまたはフォルダーの選択',
+      left: left || (this.selectedLeft ?? ''),
+      right,
+      leftReadonly: false,
+      rightReadonly: false,
+      filter: this.settings.folderMarkdownOnly ? 'md' : 'all',
+      recursive: true,
+      version: 0,
+      diffIndex: -1,
+      diffCount: 0,
+    });
+  }
+
+  /** 選択タブの内容で比較を開始する。開始できたら選択タブを閉じる（WinMerge と同じ） */
+  async runSelect(tab: SelectTab, view?: CompareView): Promise<string | null> {
+    const l = tab.left.trim().replace(/^"|"$/g, '');
+    const r = tab.right.trim().replace(/^"|"$/g, '');
+    if (!l) return '左側（1 番目）のファイルまたはフォルダーを指定してください';
+    const [kl, kr] = await Promise.all([api.pathKind(l), r ? api.pathKind(r) : Promise.resolve('none' as const)]);
+    if (kl === 'none') return '左側（1 番目）のパスが無効です！';
+    if (r && kr === 'none') return '右側（2 番目）のパスが無効です！';
+    if (r && kl !== kr) return 'ファイルとフォルダーは比較できません';
+    const id = tab.id;
+    if (kl === 'dir') {
+      if (!r) return '右側（2 番目）のフォルダーを指定してください';
+      await this.openFolderCompare(l, r, { markdownOnly: tab.filter === 'md', recursive: tab.recursive });
+    } else if (!r) {
+      await this.openPreview(l);
+    } else {
+      await this.openCompare(l, r, view);
+      const c = this.active;
+      if (c?.kind === 'compare') c.readonly = { left: tab.leftReadonly, right: tab.rightReadonly };
+    }
+    const idx = this.tabs.findIndex((t) => t.id === id);
+    if (idx >= 0) this.tabs.splice(idx, 1);
+    return null;
+  }
+
+  async openFolderCompare(left: string, right: string, opts: { markdownOnly?: boolean; recursive?: boolean } = {}) {
     const tab: FolderTab = {
       id: newId('fld'),
       kind: 'folder',
@@ -313,6 +398,8 @@ class AppState {
       version: 0,
       diffIndex: -1,
       diffCount: 0,
+      markdownOnly: opts.markdownOnly,
+      recursive: opts.recursive,
     };
     this.pushTab(tab);
     this.remember('folder', [left, right]);
@@ -326,11 +413,11 @@ class AppState {
     t.error = '';
     try {
       t.result = await api.compareFolders(t.left, t.right, {
-        markdownOnly: this.settings.folderMarkdownOnly,
+        markdownOnly: t.markdownOnly ?? this.settings.folderMarkdownOnly,
         ignoreEol: this.settings.folderIgnoreEol,
         ignoreWhitespace: this.settings.ignoreWhitespace !== 'none',
         ignoreCase: this.settings.ignoreCase,
-        recursive: true,
+        recursive: t.recursive ?? true,
       });
     } catch (e) {
       t.error = String(e);
@@ -355,6 +442,7 @@ class AppState {
     const t = this.active;
     if (!t) return;
     if (t.kind === 'folder') return this.runFolderCompare(t.id);
+    if (t.kind === 'select') return;
     if (tabDirty(t) && !window.confirm('保存していない変更を破棄して再読み込みしますか？')) return;
     if (t.kind === 'compare') {
       if (t.left) t.left = (await this.loadDoc(t.left.path)) ?? t.left;
@@ -445,6 +533,14 @@ class AppState {
     if (paths.length === 0) return;
     const kinds = await Promise.all(paths.slice(0, 2).map((p) => api.pathKind(p)));
     const t = this.active;
+    // 「ファイルまたはフォルダーの選択」画面：ドロップした欄（または空いている欄）へ入れる
+    if (t?.kind === 'select') {
+      if (paths.length >= 2) [t.left, t.right] = [paths[0], paths[1]];
+      else if (targetSide === 'right' || (!targetSide && t.left && !t.right)) t.right = paths[0];
+      else t.left = paths[0];
+      t.version++;
+      return;
+    }
     if (targetSide && t?.kind === 'compare' && kinds[0] === 'file') {
       return this.setCompareSide(t, targetSide, paths[0]);
     }

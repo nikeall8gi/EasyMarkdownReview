@@ -91,3 +91,26 @@ describe('実パーサーでの自動修正', () => {
     expect(r.steps.some((s) => s.id === 'comment-out')).toBe(true);
   });
 });
+
+describe('samples/ のサンプル文書の図がすべて表示できる', () => {
+  const SAMPLES = import.meta.glob('../samples/**/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+  const blocks = (md: string) => [...md.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => m[1]);
+
+  it('サンプルが読み込めている', () => {
+    expect(Object.keys(SAMPLES).length).toBeGreaterThanOrEqual(5);
+  });
+
+  for (const [path, md] of Object.entries(SAMPLES)) {
+    const list = blocks(md);
+    if (!list.length) continue;
+    it(`${path.replace('../', '')}（${list.length} 図）`, async () => {
+      for (const code of list) {
+        const r = await autoFix(code, parse);
+        expect(r.ok, `${code}\n→ ${r.error}`).toBe(true);
+        // 自動修正のサンプル以外は、修正なしでそのまま表示できること
+        if (!path.includes('mermaid-autofix') && !path.includes('compare/new')) expect(r.steps, code).toEqual([]);
+        if (path.includes('mermaid-autofix')) expect(r.steps.length, code).toBeGreaterThan(0);
+      }
+    });
+  }
+});

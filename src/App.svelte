@@ -3,12 +3,13 @@
    * メイン画面：左＝フォルダーツリー / 中央＝比較・プレビュー / 右＝コメント一覧。
    * キー操作は WinMerge と同じ割り当て（Alt+↓/↑ 等）をウィンドウ全体で受け付ける。
    */
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { api, basename, isTauri } from './lib/api';
   import { app, isDocTab, tabDirty } from './lib/state/app.svelte';
   import { POPUP_CHANNEL, type FromPopup, type PopupState, type ToPopup } from './lib/popupSync';
   import { applyLook, isTextInput, zoomDelta } from './lib/ui';
   import Toolbar from './components/Toolbar.svelte';
+  import MenuBar, { type MenuActions } from './components/MenuBar.svelte';
   import TabBar from './components/TabBar.svelte';
   import StatusBar from './components/StatusBar.svelte';
   import FolderTree from './components/FolderTree.svelte';
@@ -16,8 +17,9 @@
   import CompareTabView from './components/CompareTabView.svelte';
   import PreviewTabView from './components/PreviewTabView.svelte';
   import FolderCompareView from './components/FolderCompareView.svelte';
+  import SelectView from './components/SelectView.svelte';
   import StartView from './components/StartView.svelte';
-  import FindBar from './components/FindBar.svelte';
+  import FindDialog from './components/FindDialog.svelte';
   import CommentDialog from './components/CommentDialog.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
   import SettingsView from './components/SettingsView.svelte';
@@ -26,7 +28,8 @@
   import Icon from './components/Icon.svelte';
 
   let toolbar = $state<Toolbar>(null!);
-  let findbar = $state<FindBar | null>(null);
+  let findbar = $state<FindDialog | null>(null);
+  let menubar = $state<MenuBar | null>(null);
   let settingsSection = $state('general');
   let blockedCount = $state(0);
   let dragging = $state(false);
@@ -97,6 +100,33 @@
     }
   }
 
+  async function openPreviewFiles() {
+    const p = await api.pickPaths(false, true, 'プレビューで開く Markdown ファイル（複数選択で比較）');
+    if (p.length >= 2) await app.openCompare(p[0], p[1]);
+    else if (p[0]) await app.openPreview(p[0]);
+  }
+
+  const menuActions: MenuActions = {
+    openFind,
+    openPopup: () => isDocTab(app.active) && openPopup(),
+    commentHere,
+    goToLine: () => {
+      if (!isDocTab(app.active)) return;
+      gotoValue = '';
+      app.goToLineOpen = true;
+    },
+    openSettings: (section) => {
+      settingsSection = section;
+      app.overlay = 'settings';
+    },
+    openHelp: () => (app.overlay = 'help'),
+    startTour: () => {
+      app.overlay = 'none';
+      app.tourStep = 0;
+    },
+    openPreviewFiles,
+  };
+
   function onKeyDown(e: KeyboardEvent) {
     // ブラウザー既定の動作（再読み込み・印刷・戻る/進む・ソース表示）は常に無効化
     const k = e.key;
@@ -106,7 +136,7 @@
     }
     if (e.altKey && !ctrl && (k === 'ArrowLeft' || k === 'ArrowRight') && app.active?.kind !== 'compare') e.preventDefault();
 
-    if (app.tourStep >= 0) return;
+    if (app.tourStep >= 0 || menubar?.isOpen()) return;
     if (app.commentDialog || app.contextMenu || app.goToLineOpen) {
       if (k === 'F1') e.preventDefault();
       return;
@@ -125,6 +155,28 @@
       e.preventDefault();
       e.stopPropagation();
     };
+
+    // --- メニュー（Alt+F / E / V / T / H）。検索ダイアログ・選択画面では各画面のアクセスキーを優先
+    if (e.altKey && !ctrl && !e.shiftKey && /^[fevthFEVTH]$/.test(k)) {
+      const inOwn = (e.target as Element | null)?.closest?.('.find-dlg, .select-view');
+      if (!inOwn) {
+        handled();
+        // メニュー バーを非表示にしていても Alt+英字で一時的に戻して開く
+        if (!app.settings.showMenuBar) app.update('showMenuBar', true);
+        tick().then(() => menubar?.openByKey(k));
+        return;
+      }
+    }
+
+    // --- ブックマーク・行内差異（WinMerge 互換）
+    if (k === 'F4' && !e.altKey) return (handled(), c?.selectDiff?.());
+    if (k === 'F2' && !e.altKey) {
+      handled();
+      if (ctrl && e.shiftKey) c?.clearBookmarks?.();
+      else if (ctrl) c?.toggleBookmark?.();
+      else c?.nextBookmark?.(e.shiftKey ? -1 : 1);
+      return;
+    }
 
     // --- WinMerge 互換：差分移動・コピー
     if (e.altKey && !e.shiftKey) {
@@ -145,8 +197,11 @@
     if (k === 'F5') return (handled(), app.reloadActive());
     if (k === 'F3') {
       handled();
-      if (app.findMode === 'none') openFind(false);
-      else findbar?.find(e.shiftKey ? -1 : 1);
+      if (app.findMode !== 'none') findbar?.find(e.shiftKey ? -1 : 1);
+      else if (app.lastFind?.text && isDocTab(app.active)) {
+        const r = app.controller()?.find?.(app.lastFind, e.shiftKey ? -1 : 1);
+        if (r && r.total === 0) app.toast(`「${app.lastFind.text}」は見つかりません`, 'info', 2000);
+      } else openFind(false);
       return;
     }
     if (k === 'Escape' && app.findMode !== 'none') return (handled(), app.controller()?.clearFind?.(), (app.findMode = 'none'));
@@ -192,9 +247,8 @@
       case ',':
         return (handled(), (app.overlay = 'settings'));
       case 'o':
-        return (handled(), toolbar?.openFiles());
       case 'n':
-        return (handled(), toolbar?.compareFiles());
+        return (handled(), app.openSelect());
       case '1':
       case '2':
       case '3':
@@ -428,7 +482,8 @@
 
 {#if app.ready}
   <div class="app">
-    <Toolbar bind:this={toolbar} onFind={openFind} onPopup={openPopup} />
+    {#if app.settings.showMenuBar}<MenuBar bind:this={menubar} actions={menuActions} />{/if}
+    {#if app.settings.showToolbar}<Toolbar bind:this={toolbar} onFind={openFind} onPopup={openPopup} />{/if}
     <div class="main">
       {#if app.settings.showLeftPanel}
         <div class="col left" style="width:{app.settings.leftPanelWidth}px"><FolderTree /></div>
@@ -436,23 +491,25 @@
         <div class="splitter" title="ドラッグで幅を変更" onpointerdown={(e) => startResize(e, 'left')}></div>
       {/if}
       <div class="center">
-        <TabBar />
+        {#if app.settings.showTabBar}<TabBar />{/if}
         <div class="stage">
           {#if !app.active}
-            <StartView onOpenFiles={() => toolbar.openFiles()} onCompareFiles={() => toolbar.compareFiles()} />
+            <StartView onOpenFiles={openPreviewFiles} onCompareFiles={() => app.openSelect()} />
           {:else}
             {#key app.active.id}
               {#if app.active.kind === 'compare'}
                 <CompareTabView tab={app.active} />
               {:else if app.active.kind === 'preview'}
                 <PreviewTabView tab={app.active} />
+              {:else if app.active.kind === 'select'}
+                <SelectView tab={app.active} onHelp={() => (app.overlay = 'help')} onSettings={() => ((settingsSection = 'general'), (app.overlay = 'settings'))} />
               {:else}
                 <FolderCompareView tab={app.active} />
               {/if}
             {/key}
           {/if}
           {#if app.findMode !== 'none' && isDocTab(app.active)}
-            <FindBar
+            <FindDialog
               bind:this={findbar}
               replaceMode={app.findMode === 'replace'}
               {canReplace}
@@ -467,6 +524,7 @@
         <div class="col right" style="width:{app.settings.rightPanelWidth}px"><CommentsPanel /></div>
       {/if}
     </div>
+    {#if app.settings.showStatusBar}
     <StatusBar
       {blockedCount}
       onSecurity={() => {
@@ -474,6 +532,7 @@
         app.overlay = 'settings';
       }}
     />
+    {/if}
   </div>
 
   {#if dragging}

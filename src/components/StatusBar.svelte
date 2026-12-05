@@ -13,6 +13,7 @@
       const s = t.result?.summary;
       return s ? `相違 ${s.different}・左のみ ${s.leftOnly}・右のみ ${s.rightOnly}・同一 ${s.identical}` : t.loading ? '比較中…' : '';
     }
+    if (t.kind === 'select') return 'ファイルまたはフォルダーを選択してください';
     if (t.kind === 'compare') {
       if (!t.left || !t.right) return '比較するファイルを指定してください';
       return t.diffCount ? `差分 ${t.diffCount} 箇所${t.diffIndex >= 0 ? `（${t.diffIndex + 1} 番目を選択中）` : ''}` : '差分なし';
@@ -24,7 +25,7 @@
 
 <footer class="status">
   <span class="item">{diffText}</span>
-  {#if t && t.kind !== 'folder'}
+  {#if t && (t.kind === 'compare' || t.kind === 'preview')}
     <span class="item muted" title="コメント（未対応 / 全体）">
       <Icon name="comment" size={14} />{t.comments.filter((c) => c.status !== 'done').length} / {t.comments.length}
     </span>

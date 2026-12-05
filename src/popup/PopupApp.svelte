@@ -8,7 +8,7 @@
   import PreviewPane from '../components/PreviewPane.svelte';
   import CommentDialog from '../components/CommentDialog.svelte';
   import ContextMenu from '../components/ContextMenu.svelte';
-  import FindBar from '../components/FindBar.svelte';
+  import FindDialog from '../components/FindDialog.svelte';
   import Icon from '../components/Icon.svelte';
   import { app, type MenuItem } from '../lib/state/app.svelte';
   import { api, basename } from '../lib/api';
@@ -23,14 +23,14 @@
   let dialog = $state<CommentAnchor | null>(null);
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   let findOpen = $state(false);
-  let findbar = $state<FindBar | null>(null);
+  let findbar = $state<FindDialog | null>(null);
   let counts = $state({ total: 0, index: -1 });
   let bc: BroadcastChannel;
 
   const mode = $derived(st ? (st.compare ? (localMode ?? (st.mode === 'single' ? 'side' : st.mode)) : 'single') : 'single');
   const opts = $derived(st ? { ...st.opts, fontSize: Math.round((st.opts.fontSize * zoom) / 100) } : null);
 
-  // FindBar などはアクティブタブのコントローラーを使うので、ポップアップ用の ID を割り当てる
+  // FindDialog などはアクティブタブのコントローラーを使うので、ポップアップ用の ID を割り当てる
   app.activeId = 'popup';
 
   function send(m: FromPopup) {
@@ -164,7 +164,7 @@
       </div>
     {/if}
     {#if findOpen}
-      <FindBar bind:this={findbar} replaceMode={false} canReplace={false} onClose={() => (findOpen = false)} />
+      <FindDialog bind:this={findbar} replaceMode={false} canReplace={false} onClose={() => (findOpen = false)} />
     {/if}
   </main>
 </div>

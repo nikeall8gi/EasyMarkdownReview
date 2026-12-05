@@ -387,6 +387,13 @@ const RULES: Rule[] = [
     apply: (c) => mapBodyLines(c, (line) => line.replace(/\|([^|"]*[()[\]{}][^|"]*)\|/g, (_m, t: string) => `|"${t.replace(/"/g, '#quot;')}"|`)),
   },
   {
+    id: 'gitgraph-names',
+    message: 'gitGraph のブランチ名（日本語など）を "..." で囲みました',
+    kind: 'normalize',
+    when: (kw) => kw === 'gitgraph',
+    apply: (c) => mapBodyLines(c, (l) => l.replace(/^(\s*(?:branch|checkout|switch|merge)\s+)([^\s"]*[^\x00-\x7f][^\s"]*)/, '$1"$2"')),
+  },
+  {
     id: 'sequence',
     message: 'シーケンス図のメッセージ（: が無い行・=> 矢印）を補正しました',
     kind: 'normalize',
