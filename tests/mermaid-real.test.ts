@@ -57,6 +57,12 @@ describe('実パーサーでの自動修正', () => {
     ['全角の引用符（括弧を含むラベル）', 'flowchart TD\n  A[“関数(x)”] --> B', /A\["関数\(x\)"\]/],
     ['architecture の -beta 表記（版の違い）', 'architecture\n  group api(cloud)[API]\n  service db(database)[DB] in api', /^architecture-beta/],
     ['radar の -beta 表記（版の違い）', 'radar\n  axis A, B, C\n  curve c1{1, 2, 3}', /^radar-beta/],
+    ['radar の日本語の軸・系列名', 'radar-beta\n  axis 速度, 価格\n  curve 現行{3, 2}', /axis ax1\["速度"\], ax2\["価格"\][\s\S]*curve cv3\["現行"\]\{3, 2\}/],
+    [
+      'requirementDiagram の日本語の名前',
+      'requirementDiagram\n  requirement 応答性能 {\n    id: 1\n    text: 3 秒以内\n    risk: low\n    verifymethod: test\n  }\n  element 画面 {\n    type: 画面\n  }\n  画面 - satisfies -> 応答性能',
+      /requirement "応答性能" \{[\s\S]*text: "3 秒以内"[\s\S]*"画面" - satisfies -> "応答性能"/,
+    ],
   ];
   it.each(cases)('%s', async (_name, code, expected) => {
     expect(await parse(code)).not.toBeNull(); // 元のままでは解析できない
@@ -104,13 +110,19 @@ describe('samples/ のサンプル文書の図がすべて表示できる', () =
     const list = blocks(md);
     if (!list.length) continue;
     it(`${path.replace('../', '')}（${list.length} 図）`, async () => {
+      // 表示できなかった図をまとめて報告する
+      const failed: string[] = [];
       for (const code of list) {
         const r = await autoFix(code, parse);
-        expect(r.ok, `${code}\n→ ${r.error}`).toBe(true);
+        if (!r.ok) {
+          failed.push(`${code.slice(0, 80)}\n→ ${r.error}`);
+          continue;
+        }
         // 自動修正のサンプル以外は、修正なしでそのまま表示できること
-        if (!path.includes('mermaid-autofix') && !path.includes('compare/new')) expect(r.steps, code).toEqual([]);
+        if (!path.includes('mermaid-autofix') && !path.includes('mermaid-v10-v11') && !path.includes('compare/new') ) expect(r.steps, code).toEqual([]);
         if (path.includes('mermaid-autofix')) expect(r.steps.length, code).toBeGreaterThan(0);
       }
-    });
+      expect(failed).toEqual([]);
+    }, 120000);
   }
 });

@@ -36,7 +36,7 @@
     searchPanelOpen,
   } from '@codemirror/search';
   import { app, type CompareTab, type FindQuery, type ViewController } from '../lib/state/app.svelte';
-  import { makeLineDiff, needsOverride } from '../lib/diff/lineDiff';
+  import { chooseDiffConfig } from '../lib/diff/lineDiff';
   import { mdLanguage, mdHighlight } from '../lib/editor/mdmode';
   import type { CommentAnchor, ReviewComment } from '../lib/types';
   import Icon from './Icon.svelte';
@@ -307,7 +307,7 @@
 
   function diffConfig() {
     const o = { ignoreWhitespace: app.settings.ignoreWhitespace, ignoreCase: app.settings.ignoreCase, ignoreBlankLines: app.settings.ignoreBlankLines };
-    return needsOverride(o) ? { override: makeLineDiff(o) } : { scanLimit: 5000, timeout: 1500 };
+    return chooseDiffConfig(o, tab.left?.text.length ?? 0, tab.right?.text.length ?? 0);
   }
 
   let builtWidth = 0;
@@ -568,6 +568,34 @@
       return { top: (top / H) * 100, h: Math.max(0.35, ((bottom - top) / H) * 100), cur: i === current };
     });
     viewport = { top: (sc.scrollTop / H) * 100, h: (sc.clientHeight / H) * 100 };
+    reportCenter();
+  }
+
+  // ---------------------------------------------------------------- 下のプレビュー差分ペイン・ポップアップとの連動
+  /** 画面中央に表示している左右の行番号を状態へ書き出す（プレビュー差分ペインが追従する） */
+  function reportCenter() {
+    if (!mv) return;
+    const sc = mv.dom;
+    const r = sc.getBoundingClientRect();
+    const y = r.top + sc.clientHeight / 2;
+    const lineAt = (v: EditorView) => {
+      const h = Math.max(0, Math.min(v.contentHeight - 1, y - v.documentTop));
+      return v.state.doc.lineAt(v.lineBlockAtHeight(h).from).number;
+    };
+    const next = { left: lineAt(mv.a), right: lineAt(mv.b) };
+    if (tab.sync?.left !== next.left || tab.sync?.right !== next.right) tab.sync = next;
+  }
+
+  /** 指定した側の行が画面中央に来るようにスクロールする */
+  function scrollToLine(side: 'left' | 'right' | 'single', line: number) {
+    if (!mv) return;
+    const v = side === 'left' ? mv.a : mv.b;
+    const n = Math.min(Math.max(1, line), v.state.doc.lines);
+    const blk = v.lineBlockAt(v.state.doc.line(n).from);
+    const sc = mv.dom;
+    const top = blk.top + v.documentTop - sc.getBoundingClientRect().top + sc.scrollTop;
+    sc.scrollTop = Math.max(0, top + blk.height / 2 - sc.clientHeight / 2);
+    scheduleMeasure();
   }
 
   function onMapClick(e: MouseEvent) {
@@ -622,6 +650,7 @@
         v.focus();
       },
       revealComment: reveal,
+      scrollToLine,
       commentAtCursor: () => (mv ? anchorOf(lastFocused ?? mv.b) : null),
       selectAll() {
         const v = lastFocused ?? mv?.b;

@@ -387,6 +387,50 @@ const RULES: Rule[] = [
     apply: (c) => mapBodyLines(c, (line) => line.replace(/\|([^|"]*[()[\]{}][^|"]*)\|/g, (_m, t: string) => `|"${t.replace(/"/g, '#quot;')}"|`)),
   },
   {
+    // requirementDiagram の名前・値は英数字しか書けないため、日本語は "..." で囲む（v10 / v11 / 現行で共通）
+    id: 'requirement-names',
+    message: 'requirementDiagram の名前・値（日本語など）を "..." で囲みました',
+    kind: 'normalize',
+    when: (kw) => kw === 'requirementdiagram',
+    apply: (c) => {
+      const q = (s: string) => (/^".*"$/.test(s) || !/[^\x00-\x7f]|\s/.test(s) ? s : `"${s.replace(/"/g, '')}"`);
+      return mapBodyLines(c, (l) => {
+        // requirement 名 { / element 名 {
+        let m = l.match(/^(\s*(?:requirement|functionalRequirement|interfaceRequirement|performanceRequirement|physicalRequirement|designConstraint|element)\s+)(.+?)(\s*\{\s*)$/);
+        if (m) return m[1] + q(m[2].trim()) + m[3];
+        // text: / type: / docref: の値
+        m = l.match(/^(\s*(?:text|type|docref|docRef)\s*:\s*)(.+?)\s*$/);
+        if (m) return m[1] + q(m[2]);
+        // 関係： A - satisfies -> B / A <- copies - B
+        m = l.match(/^(\s*)(.+?)(\s+-\s+\w+\s+->\s+|\s+<-\s+\w+\s+-\s+)(.+?)\s*$/);
+        if (m) return m[1] + q(m[2].trim()) + m[3] + q(m[4].trim());
+        return l;
+      });
+    },
+  },
+  {
+    // radar の軸・系列の ID は英数字のみ。日本語は ID＋ラベル（a1["使いやすさ"]）の形にする
+    id: 'radar-names',
+    message: 'radar の軸・系列名（日本語など）を ID とラベルの形に直しました',
+    kind: 'normalize',
+    when: (kw) => kw === 'radar-beta' || kw === 'radar',
+    apply: (c) => {
+      let n = 0;
+      const label = (name: string, prefix: string) => {
+        const t = name.trim();
+        if (!t || !/[^\x00-\x7f]/.test(t) || /\[".*"\]$/.test(t)) return t;
+        return `${prefix}${++n}["${t.replace(/^"|"$/g, '')}"]`;
+      };
+      return mapBodyLines(c, (l) => {
+        const ax = l.match(/^(\s*axis\s+)(.+)$/);
+        if (ax) return ax[1] + ax[2].split(',').map((x) => label(x, 'ax')).join(', ');
+        const cv = l.match(/^(\s*curve\s+)([^{]+?)(\s*\{.*)$/);
+        if (cv) return cv[1] + label(cv[2], 'cv') + cv[3];
+        return l;
+      });
+    },
+  },
+  {
     id: 'gitgraph-names',
     message: 'gitGraph のブランチ名（日本語など）を "..." で囲みました',
     kind: 'normalize',

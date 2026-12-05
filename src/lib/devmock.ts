@@ -110,6 +110,14 @@ const files: Record<string, string> = {
   'C:\\Docs\\v2\\README.md': '# README\n\nサンプルです。\n\n- [ ] 未完了タスク\n- [x] 完了タスク\n\n[外部リンク](https://example.com)\n',
 };
 
+/** 大規模サンプル（samples/large）。開くときだけ読み込む */
+const LARGE = import.meta.glob('../../samples/large/**/*.md', { query: '?raw', import: 'default' }) as Record<string, () => Promise<string>>;
+const largePath = (k: string) => `C:\\Docs\\large\\${k.includes('/old/') ? 'old' : 'new'}\\詳細仕様書.md`;
+for (const k of Object.keys(LARGE)) files[largePath(k)] ??= '';
+async function loadLarge(path: string) {
+  for (const [k, load] of Object.entries(LARGE)) if (largePath(k) === path && !files[path]) files[path] = await load();
+}
+
 let settings: Record<string, unknown> = {};
 const reviews: Record<string, unknown> = {};
 
@@ -136,6 +144,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'take_launch_request':
       return { kind: 'compare', paths: ['C:\\Docs\\v1\\要件定義書.md', 'C:\\Docs\\v2\\要件定義書.md'] };
     case 'read_text_file':
+      await loadLarge(String(args.path));
       return doc(String(args.path));
     case 'write_text_file':
       files[String(args.path)] = String(args.text);

@@ -1,26 +1,47 @@
 <script lang="ts">
-  /** 比較タブ：ファイル見出し＋テキスト比較／並列プレビュー／見え消しプレビュー */
+  /**
+   * 比較タブ（WinMerge の比較画面＋Diff ペインに相当）。
+   * 上：テキスト比較（差分ビュー）／下：プレビュー差分ペイン（並列 または 見え消し）。
+   * 下のペインはテキスト比較のスクロール・差分移動に追従する。
+   */
   import { api, basename } from '../lib/api';
-  import { app, type CompareTab, type DocState, type ViewController } from '../lib/state/app.svelte';
+  import { app, type CompareTab, type DocState } from '../lib/state/app.svelte';
   import TextDiffView from './TextDiffView.svelte';
   import PreviewPane from './PreviewPane.svelte';
   import Icon from './Icon.svelte';
 
-  let { tab }: { tab: CompareTab } = $props();
+  let { tab, onPopup }: { tab: CompareTab; onPopup?: () => void } = $props();
+  let body = $state<HTMLDivElement | null>(null);
 
-  const ready = $derived(!!(tab.left && tab.right));
-  let registered: ViewController | null = null;
+  const showPane = $derived(tab.view !== 'text');
+  const follow = $derived(app.settings.diffPaneFollow ? (tab.sync ?? null) : null);
 
-  function register(c: ViewController | null) {
-    if (c) {
-      registered = c;
-      app.controllers.set(tab.id, c);
-    } else if (app.controllers.get(tab.id) === registered) {
-      app.controllers.delete(tab.id);
-      registered = null;
-    }
+  /** 上下の境界をドラッグして高さを変える */
+  function startResize(e: PointerEvent) {
+    if (!body) return;
+    e.preventDefault();
+    const r = body.getBoundingClientRect();
+    let ratio = app.settings.diffPaneRatio;
+    const move = (ev: PointerEvent) => {
+      ratio = Math.min(0.85, Math.max(0.15, (r.bottom - ev.clientY) / r.height));
+      body!.style.setProperty('--pane', String(ratio));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      app.update('diffPaneRatio', Math.round(ratio * 100) / 100);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
   }
 
+  /** プレビュー差分ペインをスクロールしたら、テキスト比較も同じ箇所へ */
+  function onPaneScroll(side: 'left' | 'right' | 'single', line: number) {
+    if (!app.settings.diffPaneFollow) return;
+    app.controllers.get(tab.id)?.scrollToLine?.(side, line);
+  }
+
+  const ready = $derived(!!(tab.left && tab.right));
   async function pick(side: 'left' | 'right') {
     const p = await api.pickPaths(false, false, side === 'left' ? '左側（旧）のファイルを選択' : '右側（新）のファイルを選択');
     if (p[0]) await app.setCompareSide(tab, side, p[0]);
@@ -51,7 +72,7 @@
     {/each}
   </div>
 
-  <div class="body">
+  <div class="body" class:split={ready && showPane} bind:this={body} style="--pane:{app.settings.diffPaneRatio}">
     {#if !ready}
       {@const missing = tab.left ? 'right' : 'left'}
       <div class="waiting" data-drop-side={missing}>
@@ -69,13 +90,38 @@
           </div>
         </div>
       </div>
-    {:else if tab.view === 'text'}
-      {#key tab.id}
-        <TextDiffView {tab} />
-      {/key}
     {:else}
+      <div class="top">
+        {#key tab.id}
+          <TextDiffView {tab} />
+        {/key}
+      </div>
+      {#if showPane}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="hsplit" title="ドラッグで高さを変更" onpointerdown={startResize}></div>
+        <section class="pane" aria-label="プレビュー差分" data-tour="diffpane">
+          <div class="pane-head">
+            <Icon name="book" size={16} />
+            <strong>プレビュー差分</strong>
+            <div class="seg" role="radiogroup" aria-label="プレビュー差分の表示">
+              <button class:on={tab.view === 'side'} role="radio" aria-checked={tab.view === 'side'} title="左右に並べて比較 (Ctrl+2)" onclick={() => (tab.view = 'side')}><Icon name="columns" size={14} />並列</button>
+              <button class:on={tab.view === 'inline'} role="radio" aria-checked={tab.view === 'inline'} title="削除を取消線・追加を下線で 1 枚に表示 (Ctrl+3)" onclick={() => (tab.view = 'inline')}><Icon name="strike" size={14} />見え消し</button>
+            </div>
+            <label class="chk" title="変更のないブロックを畳み、差分のある箇所だけを表示します">
+              <input type="checkbox" checked={app.settings.diffPaneDiffOnly} onchange={(e) => app.update('diffPaneDiffOnly', e.currentTarget.checked)} />差分箇所のみ
+            </label>
+            <label class="chk" title="テキスト比較のスクロール・差分移動にプレビューを合わせます（逆方向も連動）">
+              <input type="checkbox" checked={app.settings.diffPaneFollow} onchange={(e) => app.update('diffPaneFollow', e.currentTarget.checked)} />スクロールを連動
+            </label>
+            <span class="sp"></span>
+            {#if onPopup}
+              <button class="btn subtle small" title="プレビュー差分を別ウィンドウで開く (Ctrl+Shift+P)" onclick={onPopup}><Icon name="popup" size={14} />別ウィンドウ</button>
+            {/if}
+            <button class="btn subtle icon small" title="プレビュー差分を閉じる (Ctrl+1)" onclick={() => (tab.view = 'text')}><Icon name="close" size={14} /></button>
+          </div>
+          <div class="pane-body">
       <PreviewPane
-        mode={tab.view}
+        mode={tab.view === "inline" ? "inline" : "side"}
         left={tab.left}
         right={tab.right}
         comments={tab.comments}
@@ -84,13 +130,14 @@
         onAddComment={(a) => app.openCommentDialog(tab.id, a)}
         onSelectComment={(id) => (app.selectedCommentId = id)}
         onOpenLocal={(p) => app.openPreview(p)}
-        onCounts={(total, index) => {
-          tab.diffCount = total;
-          tab.diffIndex = index;
-        }}
         onMenu={(x, y, items) => app.openMenu(x, y, items)}
-        {register}
+        diffOnly={app.settings.diffPaneDiffOnly}
+        {follow}
+        onViewLine={onPaneScroll}
       />
+          </div>
+        </section>
+      {/if}
     {/if}
   </div>
 </div>
@@ -154,6 +201,82 @@
   }
   .body {
     position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .top {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+  .split .top {
+    flex: 1 1 calc((1 - var(--pane)) * 100%);
+  }
+  .hsplit {
+    flex: none;
+    height: 6px;
+    cursor: row-resize;
+    background: var(--bg3);
+    border-top: 1px solid var(--stroke2);
+    border-bottom: 1px solid var(--stroke2);
+  }
+  .hsplit:hover {
+    background: var(--brand-bg, var(--bg-hover));
+  }
+  .pane {
+    flex: 0 0 calc(var(--pane) * 100%);
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .pane-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 32px;
+    padding: 0 8px 0 10px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--stroke2);
+    font-size: 13px;
+  }
+  .pane-head .sp {
+    flex: 1;
+  }
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--stroke1);
+    border-radius: var(--radius-m);
+    overflow: hidden;
+  }
+  .seg button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 10px;
+    border: 0;
+    background: var(--bg1);
+    color: var(--fg1);
+    font-size: 12px;
+  }
+  .seg button + button {
+    border-left: 1px solid var(--stroke1);
+  }
+  .seg button.on {
+    background: var(--brand);
+    color: #fff;
+  }
+  .chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    user-select: none;
+  }
+  .pane-body {
     flex: 1;
     min-height: 0;
   }

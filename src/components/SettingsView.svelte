@@ -252,9 +252,9 @@
           <div class="lbl"><strong>比較を開いたときの表示</strong><span>表示はツールバーや Ctrl+1/2/3 でいつでも切り替えられます。</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.defaultCompareView} onchange={save}>
-              <option value="text">テキスト比較（WinMerge 形式）</option>
-              <option value="side">プレビュー並列</option>
-              <option value="inline">プレビュー見え消し</option>
+              <option value="text">テキスト比較のみ（WinMerge 形式）</option>
+              <option value="side">テキスト比較＋プレビュー差分（並列）</option>
+              <option value="inline">テキスト比較＋プレビュー差分（見え消し）</option>
             </select>
           </div>
         </div>
@@ -262,8 +262,8 @@
           <div class="lbl"><strong>変化点の点滅</strong><span>プレビュー差分で、変わった文字や図形を点滅させて目立たせます。</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.blinkMode} onchange={save}>
-              <option value="off">点滅しない</option>
-              <option value="finite">表示したときに数回点滅（推奨）</option>
+              <option value="off">点滅しない（既定）</option>
+              <option value="finite">表示したときに数回点滅</option>
               <option value="infinite">点滅し続ける</option>
             </select>
           </div>

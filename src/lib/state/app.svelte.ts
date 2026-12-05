@@ -3,9 +3,9 @@
  * CodeMirror などの重いオブジェクトはリアクティブにせず controllers に保持する。
  */
 import { api, basename, dirname, isTauri } from '../api';
-import { defaultSettings, mergeSettings, type Settings } from '../settings';
+import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
-import type { CommentAnchor, FolderCompareResult, LaunchRequest, ReviewComment, ReviewData, TextDoc } from '../types';
+import type { CommentAnchor, FolderCompareResult, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
 import type { IconName } from '../icons';
 import type { PreviewOptions } from '../../components/PreviewPane.svelte';
 
@@ -41,6 +41,8 @@ export interface CompareTab extends TabBase {
   view: CompareView;
   /** 側ごとの読み取り専用（「ファイルまたはフォルダーの選択」で指定） */
   readonly?: { left: boolean; right: boolean };
+  /** テキスト比較の画面中央の行（下のプレビュー差分ペインを追従させる） */
+  sync?: { left: number; right: number };
 }
 
 export interface PreviewTab extends TabBase {
@@ -109,6 +111,8 @@ export interface ViewController {
   replace?(q: FindQuery, replacement: string, all: boolean): number;
   goToLine?(line: number): void;
   revealComment?(c: ReviewComment): void;
+  /** 指定した側の行が画面中央に来るようにスクロールする（ポップアップ・下ペインとの連動） */
+  scrollToLine?(side: Side, line: number): void;
   commentAtCursor?(): CommentAnchor | null;
   selectAll?(): void;
   // ---- 編集メニュー（WinMerge 互換）
@@ -147,6 +151,7 @@ function toDocState(d: TextDoc): DocState {
   const text = d.text.replace(/\r\n?/g, '\n');
   return { path: d.path, name: d.name, text, saved: text, encoding: d.encoding, bom: d.bom, eol: d.eol, modified: d.modified, dirty: false };
 }
+
 
 export function isDocTab(t: Tab | undefined | null): t is DocTab {
   return !!t && (t.kind === 'compare' || t.kind === 'preview');
@@ -593,15 +598,38 @@ class AppState {
     this.commentDialog = { tabId, anchor, editing };
   }
 
-  saveComment(tabId: string, anchor: CommentAnchor, categoryId: string, body: string, editing: ReviewComment | null) {
+  /** 直前に使った記入者（書記が同じ人の発言を続けて記録しやすいように。アプリ起動中のみ） */
+  lastAuthor = $state('');
+
+  /** コメント入力の記入者候補 */
+  authorCandidates(t?: Tab | null): string[] {
+    const fromDoc = isDocTab(t) ? t.comments.map((c) => c.author) : [];
+    return [...new Set([this.settings.userName, ...this.settings.recentAuthors, ...fromDoc].map((a) => a?.trim()).filter(Boolean))];
+  }
+
+  /** 設定にない分類名のうち、この文書のコメントで使われているもの */
+  extraCategoryNames(t?: Tab | null): string[] {
+    if (!isDocTab(t)) return [];
+    const known = new Set(this.settings.categories.map((c) => c.name));
+    return [...new Set(t.comments.map((c) => c.categoryName).filter((n) => n && !known.has(n)))];
+  }
+
+  saveComment(tabId: string, anchor: CommentAnchor, input: { category: string; author?: string; body: string }, editing: ReviewComment | null) {
     const t = this.tabs.find((x) => x.id === tabId);
     if (!isDocTab(t)) return;
-    const cat = this.settings.categories.find((c) => c.id === categoryId) ?? this.settings.categories[0];
+    const body = input.body;
+    const cat = resolveCategory(this.settings.categories, input.category);
+    const author = input.author?.trim() || this.settings.userName;
+    this.lastAuthor = author;
+    if (author !== this.settings.userName && !this.settings.recentAuthors.includes(author)) {
+      this.update('recentAuthors', [author, ...this.settings.recentAuthors].slice(0, 20));
+    }
     if (editing) {
       const c = t.comments.find((x) => x.id === editing.id);
       if (c) {
         c.categoryId = cat.id;
         c.categoryName = cat.name;
+        c.author = author;
         c.body = body;
         c.updatedAt = new Date().toISOString();
       }
@@ -617,7 +645,7 @@ class AppState {
         quote: anchor.quote,
         categoryId: cat.id,
         categoryName: cat.name,
-        author: this.settings.userName,
+        author,
         body,
         createdAt: new Date().toISOString(),
         status: 'open',

@@ -295,7 +295,7 @@
       redgreen: s.diffColors === 'redgreen',
       blinkMode: s.blinkMode,
     };
-    const base = { opts: app.previewOpts, look, categories: s.categories, userName: s.userName };
+    const base = { opts: app.previewOpts, look, categories: s.categories, userName: app.lastAuthor || s.userName, authors: app.authorCandidates(app.active), extraCategories: app.extraCategoryNames(app.active) };
     if (t?.kind === 'compare' && t.left && t.right) {
       return $state.snapshot({
         ...base,
@@ -378,9 +378,11 @@
         popupAlive = true;
         postState();
       } else if (m.type === 'bye') popupAlive = false;
-      else if (m.type === 'addComment') app.saveComment(m.tabId, m.anchor, m.categoryId, m.body, null);
+      else if (m.type === 'addComment') app.saveComment(m.tabId, m.anchor, { category: m.category, author: m.author, body: m.body }, null);
       else if (m.type === 'selectComment') app.selectedCommentId = m.id;
       else if (m.type === 'openLocal') app.openPreview(m.path);
+      // ポップアップでスクロールしたら、メインの差分ビュー（と下のプレビュー差分）を同じ箇所へ
+      else if (m.type === 'scroll' && m.tabId === app.activeId) app.controllers.get(m.tabId)?.scrollToLine?.(m.side, m.line);
     };
 
     const unlisten: (() => void)[] = [];
@@ -498,7 +500,7 @@
           {:else}
             {#key app.active.id}
               {#if app.active.kind === 'compare'}
-                <CompareTabView tab={app.active} />
+                <CompareTabView tab={app.active} onPopup={openPopup} />
               {:else if app.active.kind === 'preview'}
                 <PreviewTabView tab={app.active} />
               {:else if app.active.kind === 'select'}
@@ -579,9 +581,11 @@
       anchor={d.anchor}
       editing={d.editing}
       categories={app.settings.categories}
-      author={app.settings.userName}
+      author={app.lastAuthor || app.settings.userName}
+      authors={app.authorCandidates(app.tabs.find((x) => x.id === d.tabId))}
+      extraCategories={app.extraCategoryNames(app.tabs.find((x) => x.id === d.tabId))}
       fileLabel={dialogFile ? basename(dialogFile) : ''}
-      onSave={(cat, body) => app.saveComment(d.tabId, d.anchor, cat, body, d.editing)}
+      onSave={(input) => app.saveComment(d.tabId, d.anchor, input, d.editing)}
       onClose={() => (app.commentDialog = null)}
     />
   {/if}

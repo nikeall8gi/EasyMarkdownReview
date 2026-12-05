@@ -98,9 +98,9 @@
 
   {#if t?.kind === 'compare'}
     <div class="seg" role="radiogroup" aria-label="表示切替" data-tour="views">
-      <button class:on={t.view === 'text'} role="radio" aria-checked={t.view === 'text'} title="テキスト比較 (Ctrl+1)" onclick={() => setView('text')}><Icon name="code" size={16} />テキスト</button>
-      <button class:on={t.view === 'side'} role="radio" aria-checked={t.view === 'side'} title="プレビューを並べて比較 (Ctrl+2)" onclick={() => setView('side')}><Icon name="columns" size={16} />並列</button>
-      <button class:on={t.view === 'inline'} role="radio" aria-checked={t.view === 'inline'} title="見え消し（削除を取消線・追加を下線で 1 枚に表示） (Ctrl+3)" onclick={() => setView('inline')}><Icon name="strike" size={16} />見え消し</button>
+      <button class:on={t.view === 'text'} role="radio" aria-checked={t.view === 'text'} title="テキスト比較のみ（プレビュー差分ペインを閉じる） (Ctrl+1)" onclick={() => setView('text')}><Icon name="code" size={16} />テキスト</button>
+      <button class:on={t.view === 'side'} role="radio" aria-checked={t.view === 'side'} title="テキスト比較＋下にプレビュー差分（左右に並べる） (Ctrl+2)" onclick={() => setView('side')}><Icon name="columns" size={16} />並列</button>
+      <button class:on={t.view === 'inline'} role="radio" aria-checked={t.view === 'inline'} title="テキスト比較＋下にプレビュー差分（見え消し：削除を取消線・追加を下線で 1 枚に表示） (Ctrl+3)" onclick={() => setView('inline')}><Icon name="strike" size={16} />見え消し</button>
     </div>
   {:else if t?.kind === 'preview'}
     <div class="seg" role="radiogroup" aria-label="表示切替" data-tour="views">
