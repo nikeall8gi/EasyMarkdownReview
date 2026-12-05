@@ -1,0 +1,455 @@
+<script lang="ts">
+  /**
+   * フォルダー比較（WinMerge のフォルダー比較ウィンドウに相当）。
+   * Alt+↓/↑ で次/前の相違へ、Enter・ダブルクリックでファイル比較を開く。
+   */
+  import { onMount, onDestroy } from 'svelte';
+  import { api } from '../lib/api';
+  import { app, type FolderTab, type ViewController } from '../lib/state/app.svelte';
+  import type { EntryStatus, FolderEntry } from '../lib/types';
+  import Icon from './Icon.svelte';
+
+  let { tab }: { tab: FolderTab } = $props();
+
+  const ROW_H = 28;
+  type SortKey = 'name' | 'folder' | 'status' | 'lmod' | 'rmod' | 'ext';
+  let sortKey = $state<SortKey>('folder');
+  let sortAsc = $state(true);
+  let scrollTop = $state(0);
+  let viewH = $state(500);
+  let body = $state<HTMLDivElement>(null!);
+
+  const STATUS_LABEL: Record<EntryStatus, string> = {
+    identical: 'テキストは同一',
+    different: 'テキストが異なる',
+    leftOnly: '左側のみ',
+    rightOnly: '右側のみ',
+    error: 'エラー',
+  };
+  const STATUS_ORDER: Record<EntryStatus, number> = { different: 0, leftOnly: 1, rightOnly: 2, error: 3, identical: 4 };
+
+  const visible = $derived.by(() => {
+    const r = tab.result;
+    if (!r) return [] as FolderEntry[];
+    const f = tab.show;
+    const list = r.entries.filter(
+      (e) =>
+        (e.status === 'identical' && f.identical) ||
+        (e.status === 'different' && f.different) ||
+        (e.status === 'leftOnly' && f.leftOnly) ||
+        (e.status === 'rightOnly' && f.rightOnly) ||
+        e.status === 'error',
+    );
+    const dir = sortAsc ? 1 : -1;
+    const key = (e: FolderEntry): string | number => {
+      switch (sortKey) {
+        case 'name':
+          return e.name.toLowerCase();
+        case 'folder':
+          return (e.folder + '/' + e.name).toLowerCase();
+        case 'status':
+          return STATUS_ORDER[e.status];
+        case 'lmod':
+          return e.left?.modified ?? 0;
+        case 'rmod':
+          return e.right?.modified ?? 0;
+        case 'ext':
+          return e.ext.toLowerCase();
+      }
+    };
+    return [...list].sort((a, b) => {
+      const ka = key(a);
+      const kb = key(b);
+      return (ka < kb ? -1 : ka > kb ? 1 : 0) * dir || a.relPath.localeCompare(b.relPath);
+    });
+  });
+
+  const diffIdx = $derived(visible.map((e, i) => (e.status !== 'identical' ? i : -1)).filter((i) => i >= 0));
+  const start = $derived(Math.max(0, Math.floor(scrollTop / ROW_H) - 10));
+  const end = $derived(Math.min(visible.length, Math.ceil((scrollTop + viewH) / ROW_H) + 10));
+
+  $effect(() => {
+    tab.diffCount = diffIdx.length;
+    tab.diffIndex = diffIdx.indexOf(tab.selected);
+  });
+
+  const full = (root: string, rel: string) => root.replace(/[\\/]+$/, '') + '\\' + rel.replace(/\//g, '\\');
+
+  function select(i: number) {
+    if (i < 0 || i >= visible.length) return;
+    tab.selected = i;
+    const top = i * ROW_H;
+    if (!body) return;
+    if (top < body.scrollTop) body.scrollTop = top;
+    else if (top + ROW_H > body.scrollTop + body.clientHeight) body.scrollTop = top + ROW_H - body.clientHeight;
+  }
+
+  function jump(dir: 1 | -1 | 'first' | 'last') {
+    if (diffIdx.length === 0) return app.toast('相違はありません', 'info', 1500);
+    let i: number | undefined;
+    if (dir === 'first') i = diffIdx[0];
+    else if (dir === 'last') i = diffIdx[diffIdx.length - 1];
+    else if (dir === 1) i = diffIdx.find((x) => x > tab.selected);
+    else i = [...diffIdx].reverse().find((x) => x < tab.selected);
+    if (i === undefined) return app.toast(dir === 1 ? '最後の相違です' : '最初の相違です', 'info', 1200);
+    select(i);
+    body?.focus();
+  }
+
+  async function open(e: FolderEntry | undefined, as?: 'left' | 'right') {
+    if (!e || !tab.result) return;
+    const l = full(tab.result.leftRoot, e.relPath);
+    const r = full(tab.result.rightRoot, e.relPath);
+    if (e.isDir) {
+      if (e.status === 'leftOnly' || e.status === 'rightOnly') api.revealInExplorer(e.status === 'leftOnly' ? l : r);
+      else app.openFolderCompare(l, r);
+      return;
+    }
+    if (as === 'left' || e.status === 'leftOnly') return app.openPreview(l);
+    if (as === 'right' || e.status === 'rightOnly') return app.openPreview(r);
+    return app.openCompare(l, r);
+  }
+
+  function menu(ev: MouseEvent, i: number) {
+    ev.preventDefault();
+    select(i);
+    const e = visible[i];
+    if (!e || !tab.result) return;
+    const l = full(tab.result.leftRoot, e.relPath);
+    const r = full(tab.result.rightRoot, e.relPath);
+    const both = e.left && e.right;
+    app.openMenu(ev.clientX, ev.clientY, [
+      { label: both ? '比較を開く' : '開く', icon: 'compare', shortcut: 'Enter', action: () => open(e) },
+      { label: '左側をプレビュー', icon: 'book', disabled: !e.left || e.isDir, action: () => open(e, 'left') },
+      { label: '右側をプレビュー', icon: 'book', disabled: !e.right || e.isDir, action: () => open(e, 'right') },
+      { separator: true },
+      { label: '左側をエクスプローラーで表示', icon: 'external', disabled: !e.left, action: () => api.revealInExplorer(l) },
+      { label: '右側をエクスプローラーで表示', icon: 'external', disabled: !e.right, action: () => api.revealInExplorer(r) },
+      { separator: true },
+      { label: '相対パスをコピー', icon: 'copy', action: () => navigator.clipboard.writeText(e.relPath) },
+    ]);
+  }
+
+  function onKey(ev: KeyboardEvent) {
+    if (ev.altKey || ev.ctrlKey) return;
+    let i = tab.selected;
+    switch (ev.key) {
+      case 'ArrowDown':
+        i++;
+        break;
+      case 'ArrowUp':
+        i--;
+        break;
+      case 'PageDown':
+        i += Math.floor(body.clientHeight / ROW_H);
+        break;
+      case 'PageUp':
+        i -= Math.floor(body.clientHeight / ROW_H);
+        break;
+      case 'Home':
+        i = 0;
+        break;
+      case 'End':
+        i = visible.length - 1;
+        break;
+      case 'Enter':
+        ev.preventDefault();
+        open(visible[tab.selected]);
+        return;
+      default:
+        return;
+    }
+    ev.preventDefault();
+    select(Math.max(0, Math.min(visible.length - 1, i)));
+  }
+
+  function sortBy(k: SortKey) {
+    if (sortKey === k) sortAsc = !sortAsc;
+    else {
+      sortKey = k;
+      sortAsc = true;
+    }
+  }
+
+  const fmt = (ms?: number) => {
+    if (!ms) return '';
+    const d = new Date(ms);
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
+
+  let ctl: ViewController;
+  onMount(() => {
+    ctl = {
+      next: () => jump(1),
+      prev: () => jump(-1),
+      first: () => jump('first'),
+      last: () => jump('last'),
+      current: () => open(visible[tab.selected]),
+    };
+    app.controllers.set(tab.id, ctl);
+  });
+  onDestroy(() => {
+    if (app.controllers.get(tab.id) === ctl) app.controllers.delete(tab.id);
+  });
+
+  const cols: { k: SortKey; label: string }[] = [
+    { k: 'name', label: '名前' },
+    { k: 'folder', label: 'フォルダー' },
+    { k: 'status', label: '比較結果' },
+    { k: 'lmod', label: '左の更新日時' },
+    { k: 'rmod', label: '右の更新日時' },
+    { k: 'ext', label: '拡張子' },
+  ];
+  const filters = [
+    { k: 'different', label: '相違', cls: 'different' },
+    { k: 'leftOnly', label: '左のみ', cls: 'leftOnly' },
+    { k: 'rightOnly', label: '右のみ', cls: 'rightOnly' },
+    { k: 'identical', label: '同一', cls: 'identical' },
+  ] as const;
+</script>
+
+<div class="fcv">
+  <div class="bar">
+    <div class="roots">
+      <span class="root" title={tab.left}><span class="lr">左</span>{tab.left}</span>
+      <span class="root" title={tab.right}><span class="lr">右</span>{tab.right}</span>
+    </div>
+    <span class="sp"></span>
+    {#each filters as f}
+      <button class="btn small filt {f.cls}" class:on={tab.show[f.k]} onclick={() => (tab.show[f.k] = !tab.show[f.k])} title="{f.label}の項目を{tab.show[f.k] ? '隠す' : '表示'}">
+        <span class="sw"></span>{f.label}
+        <span class="n">{tab.result?.summary[f.k] ?? 0}</span>
+      </button>
+    {/each}
+    <button class="btn small icon" title="再比較 (F5)" onclick={() => app.runFolderCompare(tab.id)}><Icon name="refresh" size={16} /></button>
+  </div>
+
+  {#if tab.loading && !tab.result}
+    <div class="state muted">フォルダーを比較しています…</div>
+  {:else if tab.error}
+    <div class="state err"><Icon name="warning" /> {tab.error}</div>
+  {:else if tab.result}
+    <div class="thead" role="row">
+      {#each cols as c}
+        <button class="th c-{c.k}" role="columnheader" onclick={() => sortBy(c.k)} aria-sort={sortKey === c.k ? (sortAsc ? 'ascending' : 'descending') : 'none'}>
+          {c.label}{#if sortKey === c.k}<Icon name={sortAsc ? 'chevronDown' : 'up'} size={12} />{/if}
+        </button>
+      {/each}
+    </div>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="tbody" role="grid" tabindex="0" bind:this={body} bind:clientHeight={viewH} onscroll={() => (scrollTop = body.scrollTop)} onkeydown={onKey}>
+      {#if visible.length === 0}
+        <div class="state muted">
+          {tab.result.entries.length === 0 ? (app.settings.folderMarkdownOnly ? '比較対象の Markdown ファイルがありません' : 'ファイルがありません') : '表示条件に一致する項目はありません'}
+        </div>
+      {/if}
+      <div class="spacer" style="height:{visible.length * ROW_H}px">
+        {#each visible.slice(start, end) as e, k (e.relPath)}
+          {@const i = start + k}
+          <!-- svelte-ignore a11y_click_events_have_key_events -->
+          <div
+            class="tr st-{e.status}"
+            role="row"
+            tabindex="-1"
+            aria-selected={tab.selected === i}
+            class:sel={tab.selected === i}
+            style="top:{i * ROW_H}px"
+            onclick={() => select(i)}
+            ondblclick={() => open(e)}
+            oncontextmenu={(ev) => menu(ev, i)}
+          >
+            <span class="td c-name" title={e.relPath}>
+              <Icon name={e.isDir ? 'folder' : 'fileMd'} size={16} />
+              {e.name}
+            </span>
+            <span class="td c-folder" title={e.folder}>{e.folder}</span>
+            <span class="td c-status" title={e.message ?? ''}>{STATUS_LABEL[e.status]}{e.message ? `: ${e.message}` : ''}</span>
+            <span class="td c-lmod">{fmt(e.left?.modified)}</span>
+            <span class="td c-rmod">{fmt(e.right?.modified)}</span>
+            <span class="td c-ext">{e.ext}</span>
+          </div>
+        {/each}
+      </div>
+    </div>
+    <div class="foot muted">
+      {visible.length} 項目表示 / 全 {tab.result.entries.length} 項目・{tab.result.elapsedMs} ms
+      {#if tab.loading}・再比較中…{/if}
+      <span class="sp"></span>
+      <span><kbd>Alt</kbd>+<kbd>↓</kbd>/<kbd>↑</kbd> 次/前の相違　<kbd>Enter</kbd> 開く</span>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .fcv {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg1);
+    --cols: minmax(180px, 2fr) minmax(120px, 2fr) minmax(130px, 1.3fr) 150px 150px 70px;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--stroke2);
+    background: var(--bg2);
+  }
+  .roots {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 12px;
+  }
+  .root {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--fg2);
+  }
+  .lr {
+    display: inline-block;
+    width: 18px;
+    margin-right: 6px;
+    text-align: center;
+    font-weight: 700;
+    border-radius: 3px;
+    background: var(--bg5);
+  }
+  .sp {
+    flex: 1;
+  }
+  .filt {
+    gap: 6px;
+    opacity: 0.55;
+  }
+  .filt.on {
+    opacity: 1;
+  }
+  .sw {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    border: 1px solid var(--stroke1);
+  }
+  .filt.different .sw {
+    background: var(--diff-line);
+  }
+  .filt.leftOnly .sw,
+  .filt.rightOnly .sw {
+    background: var(--diff-empty);
+  }
+  .filt.identical .sw {
+    background: var(--bg1);
+  }
+  .n {
+    font-variant-numeric: tabular-nums;
+    color: var(--fg3);
+  }
+  .thead {
+    display: grid;
+    grid-template-columns: var(--cols);
+    border-bottom: 1px solid var(--stroke1);
+    background: var(--bg2);
+  }
+  .th {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 30px;
+    padding: 0 10px;
+    border: 0;
+    border-right: 1px solid var(--stroke2);
+    background: transparent;
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--fg2);
+    text-align: left;
+  }
+  .th:hover {
+    background: var(--bg-hover);
+  }
+  .tbody {
+    position: relative;
+    flex: 1;
+    overflow: auto;
+    outline: none;
+  }
+  .spacer {
+    position: relative;
+  }
+  .tr {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 28px;
+    display: grid;
+    grid-template-columns: var(--cols);
+    align-items: center;
+    border-bottom: 1px solid var(--stroke3, transparent);
+    cursor: default;
+  }
+  .tr:hover {
+    filter: brightness(0.97);
+  }
+  .tr.st-different {
+    background: var(--diff-line);
+  }
+  .tr.st-leftOnly,
+  .tr.st-rightOnly {
+    background: var(--diff-empty);
+  }
+  .tr.st-leftOnly .c-status,
+  .tr.st-rightOnly .c-status {
+    color: var(--fg2);
+  }
+  .tr.st-different .c-status {
+    color: var(--chg);
+    font-weight: 700;
+  }
+  .tr.st-error .c-status {
+    color: var(--danger);
+  }
+  .tr.sel {
+    background: var(--bg-selected);
+    box-shadow: inset 3px 0 0 var(--brand);
+  }
+  .tbody:focus-visible .tr.sel {
+    outline: 1px dotted var(--fg2);
+    outline-offset: -2px;
+  }
+  .td {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 13px;
+  }
+  .c-lmod,
+  .c-rmod {
+    font-variant-numeric: tabular-nums;
+    color: var(--fg2);
+    font-size: 12px;
+  }
+  .state {
+    padding: 32px;
+    text-align: center;
+  }
+  .err {
+    color: var(--danger);
+  }
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    font-size: 12px;
+    border-top: 1px solid var(--stroke2);
+    background: var(--bg2);
+  }
+</style>

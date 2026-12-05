@@ -1,0 +1,417 @@
+/*
+ * Fluent Design System 2 のデザイントークン（色・角丸・影・タイポグラフィ）を CSS 変数で定義。
+ * 外部フォント・CDN は使わず Windows 標準フォントのみを使用する。
+ */
+
+:root {
+  --ui-font: "Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", "Meiryo UI", sans-serif;
+  --ui-size: 14px;
+  --code-font: "BIZ UDGothic", "Cascadia Mono", Consolas, monospace;
+  --code-size: 15px;
+  --preview-font: "BIZ UDPGothic", "Yu Gothic UI", "Segoe UI", sans-serif;
+  --preview-size: 16px;
+
+  /* Fluent 2 neutral (light) */
+  --bg1: #ffffff;
+  --bg2: #fafafa;
+  --bg3: #f5f5f5;
+  --bg4: #f0f0f0;
+  --bg5: #ebebeb;
+  --bg6: #e6e6e6;
+  --bg-hover: #f5f5f5;
+  --bg-pressed: #e0e0e0;
+  --bg-selected: #ebf3fc;
+  --canvas: #f3f3f3;
+  --fg1: #242424;
+  --fg2: #424242;
+  --fg3: #616161;
+  --fg4: #707070;
+  --fg-disabled: #bdbdbd;
+  --stroke1: #d1d1d1;
+  --stroke2: #e0e0e0;
+  --stroke3: #f0f0f0;
+  --stroke-accessible: #616161;
+
+  /* Fluent 2 brand */
+  --brand: #0f6cbd;
+  --brand-hover: #115ea3;
+  --brand-pressed: #0c3b5e;
+  --brand-fg: #0f6cbd;
+  --brand-bg2: #ebf3fc;
+  --brand-stroke: #0f6cbd;
+  --on-brand: #ffffff;
+
+  /* status */
+  --danger: #c50f1f;
+  --danger-bg: #fdf3f4;
+  --danger-stroke: #eeacb2;
+  --success: #107c10;
+  --success-bg: #f1faf1;
+  --warning: #bc4b09;
+  --warning-bg: #fff9f5;
+  --warning-stroke: #fdcfb4;
+
+  /* 差分の色（WinMerge 相当: 差分=黄、選択中の差分=赤） */
+  --diff-line: #fff4ce;
+  --diff-text: #f8d67a;
+  --diff-cur-line: #fde7e9;
+  --diff-cur-text: #f4abb0;
+  --diff-empty: repeating-linear-gradient(135deg, #f0f0f0 0 6px, #e6e6e6 6px 12px);
+  --chg: #d13438; /* プレビューの変化点（赤字・赤線） */
+  --ins: #d13438;
+  --del: #d13438;
+  --ins-bg: rgba(209, 52, 56, 0.08);
+  --del-bg: rgba(209, 52, 56, 0.06);
+
+  --radius-s: 2px;
+  --radius-m: 4px;
+  --radius-l: 6px;
+  --radius-xl: 8px;
+  --shadow2: 0 0 2px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.14);
+  --shadow4: 0 0 2px rgba(0, 0, 0, 0.12), 0 2px 4px rgba(0, 0, 0, 0.14);
+  --shadow8: 0 0 2px rgba(0, 0, 0, 0.12), 0 4px 8px rgba(0, 0, 0, 0.14);
+  --shadow16: 0 0 2px rgba(0, 0, 0, 0.12), 0 8px 16px rgba(0, 0, 0, 0.14);
+  --shadow28: 0 0 8px rgba(0, 0, 0, 0.12), 0 14px 28px rgba(0, 0, 0, 0.14);
+  --shadow64: 0 0 8px rgba(0, 0, 0, 0.12), 0 32px 64px rgba(0, 0, 0, 0.14);
+  --ease: cubic-bezier(0.33, 0, 0.67, 1);
+  --focus: 0 0 0 2px var(--bg1), 0 0 0 4px var(--fg1);
+
+  color-scheme: light;
+}
+
+:root.diff-redgreen {
+  --ins: #107c10;
+  --ins-bg: rgba(16, 124, 16, 0.09);
+}
+
+:root[data-theme="dark"] {
+  --bg1: #292929;
+  --bg2: #1f1f1f;
+  --bg3: #141414;
+  --bg4: #0a0a0a;
+  --bg5: #333333;
+  --bg6: #3d3d3d;
+  --bg-hover: #3d3d3d;
+  --bg-pressed: #1f1f1f;
+  --bg-selected: #0e2a44;
+  --canvas: #202020;
+  --fg1: #ffffff;
+  --fg2: #d6d6d6;
+  --fg3: #adadad;
+  --fg4: #999999;
+  --fg-disabled: #5c5c5c;
+  --stroke1: #525252;
+  --stroke2: #3d3d3d;
+  --stroke3: #333333;
+  --stroke-accessible: #adadad;
+  --brand: #115ea3;
+  --brand-hover: #0f6cbd;
+  --brand-pressed: #0c3b5e;
+  --brand-fg: #479ef5;
+  --brand-bg2: #0e2a44;
+  --brand-stroke: #479ef5;
+  --danger: #ff99a4;
+  --danger-bg: #3b1013;
+  --danger-stroke: #8d1e2a;
+  --success: #54b054;
+  --success-bg: #052505;
+  --warning: #faa06b;
+  --warning-bg: #411200;
+  --warning-stroke: #8a3a0c;
+  --diff-line: #3d3618;
+  --diff-text: #6b5a18;
+  --diff-cur-line: #4a1f24;
+  --diff-cur-text: #7a2d36;
+  --diff-empty: repeating-linear-gradient(135deg, #262626 0 6px, #2e2e2e 6px 12px);
+  --chg: #ff6b70;
+  --ins: #ff6b70;
+  --del: #ff6b70;
+  --ins-bg: rgba(255, 107, 112, 0.12);
+  --del-bg: rgba(255, 107, 112, 0.08);
+  --focus: 0 0 0 2px var(--bg1), 0 0 0 4px var(--fg1);
+  color-scheme: dark;
+}
+
+:root[data-theme="dark"].diff-redgreen {
+  --ins: #54b054;
+  --ins-bg: rgba(84, 176, 84, 0.12);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--ui-font);
+  font-size: var(--ui-size);
+  line-height: 1.43;
+  color: var(--fg1);
+  background: var(--canvas);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+textarea,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--brand-fg) 30%, transparent);
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+  border-radius: var(--radius-m);
+}
+
+/* スクロールバー（細め） */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--fg3) 45%, transparent);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 6px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--fg3) 70%, transparent);
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ---------------------------------------------------------------- ボタン */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--stroke1);
+  background: var(--bg1);
+  color: var(--fg1);
+  font-weight: 600;
+  cursor: default;
+  white-space: nowrap;
+  transition: background 0.1s var(--ease), border-color 0.1s var(--ease);
+}
+.btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--stroke1);
+}
+.btn:active {
+  background: var(--bg-pressed);
+}
+.btn:disabled {
+  color: var(--fg-disabled);
+  border-color: var(--stroke2);
+  background: var(--bg3);
+}
+.btn.primary {
+  background: var(--brand);
+  border-color: transparent;
+  color: var(--on-brand);
+}
+.btn.primary:hover {
+  background: var(--brand-hover);
+}
+.btn.primary:active {
+  background: var(--brand-pressed);
+}
+.btn.subtle {
+  border-color: transparent;
+  background: transparent;
+  font-weight: 400;
+}
+.btn.subtle:hover {
+  background: var(--bg-hover);
+}
+.btn.subtle:active {
+  background: var(--bg-pressed);
+}
+.btn.subtle.on {
+  background: var(--bg-selected);
+  color: var(--brand-fg);
+}
+.btn.danger {
+  color: var(--danger);
+}
+.btn.small {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.btn.icon {
+  padding: 5px;
+  min-width: 32px;
+}
+.btn.small.icon {
+  min-width: 24px;
+  padding: 2px;
+}
+
+/* ---------------------------------------------------------------- 入力 */
+.input,
+.select,
+.textarea {
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--stroke1);
+  border-bottom-color: var(--stroke-accessible);
+  border-radius: var(--radius-m);
+  background: var(--bg1);
+  color: var(--fg1);
+  outline: none;
+  user-select: text;
+}
+.input:focus,
+.select:focus,
+.textarea:focus {
+  border-bottom: 2px solid var(--brand-stroke);
+  padding-bottom: 4px;
+}
+.textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: default;
+}
+.switch input {
+  appearance: none;
+  width: 40px;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  border: 1px solid var(--stroke-accessible);
+  background: var(--bg1);
+  position: relative;
+  transition: background 0.15s var(--ease);
+}
+.switch input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--fg2);
+  transition: transform 0.15s var(--ease);
+}
+.switch input:checked {
+  background: var(--brand);
+  border-color: transparent;
+}
+.switch input:checked::after {
+  background: #fff;
+  transform: translateX(20px);
+}
+
+.card {
+  background: var(--bg1);
+  border: 1px solid var(--stroke2);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow2);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  height: 20px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--bg5);
+  color: var(--fg2);
+  white-space: nowrap;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 20px;
+  padding: 1px 6px;
+  border: 1px solid var(--stroke1);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-m);
+  background: var(--bg2);
+  font-family: var(--ui-font);
+  font-size: 12px;
+  text-align: center;
+  color: var(--fg2);
+}
+
+.muted {
+  color: var(--fg3);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+/* ---------------------------------------------------------------- 点滅（コンポジタのみで処理される opacity のみ） */
+@keyframes emr-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.15;
+  }
+}
+.blink-finite .emr-blink {
+  animation: emr-blink 0.7s steps(2, jump-none) 0s 4;
+}
+.blink-infinite .emr-blink,
+.blink-infinite .pv-root .emr-ins,
+.blink-infinite .pv-root .emr-del,
+.blink-infinite .pv-root .emr-mm-add,
+.blink-infinite .pv-root .emr-mm-del {
+  animation: emr-blink 1.2s steps(2, jump-none) 0s infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .emr-blink {
+    animation: none !important;
+  }
+}
+
+/* CSS Custom Highlight API（プレビュー内検索） */
+::highlight(emr-find) {
+  background-color: #ffe17a;
+  color: #000;
+}
+::highlight(emr-find-current) {
+  background-color: #ff9c1a;
+  color: #000;
+}

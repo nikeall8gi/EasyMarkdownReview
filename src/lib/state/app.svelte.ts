@@ -1,0 +1,637 @@
+/**
+ * アプリ全体の状態（タブ・設定・コメント・ダイアログ）。
+ * CodeMirror などの重いオブジェクトはリアクティブにせず controllers に保持する。
+ */
+import { api, basename, dirname, isTauri } from '../api';
+import { defaultSettings, mergeSettings, type Settings } from '../settings';
+import { buildCommentsMarkdown, exportFileName } from '../exportMd';
+import type { CommentAnchor, FolderCompareResult, LaunchRequest, ReviewComment, ReviewData, TextDoc } from '../types';
+import type { IconName } from '../icons';
+import type { PreviewOptions } from '../../components/PreviewPane.svelte';
+
+export interface DocState {
+  path: string;
+  name: string;
+  text: string;
+  saved: string;
+  encoding: string;
+  bom: boolean;
+  eol: string;
+  modified: number;
+  dirty: boolean;
+}
+
+export type CompareView = 'text' | 'side' | 'inline';
+
+interface TabBase {
+  id: string;
+  title: string;
+  reviewKey: string;
+  comments: ReviewComment[];
+  diffIndex: number;
+  diffCount: number;
+  /** ファイル再読み込みなどでビューを作り直すためのカウンタ */
+  version: number;
+}
+
+export interface CompareTab extends TabBase {
+  kind: 'compare';
+  left: DocState | null;
+  right: DocState | null;
+  view: CompareView;
+}
+
+export interface PreviewTab extends TabBase {
+  kind: 'preview';
+  doc: DocState;
+  /** preview: リーディング / source: ソース / split: ソースとプレビューを並べる */
+  pview: 'preview' | 'source' | 'split';
+}
+
+export interface FolderTab {
+  id: string;
+  kind: 'folder';
+  title: string;
+  left: string;
+  right: string;
+  result: FolderCompareResult | null;
+  loading: boolean;
+  error: string;
+  selected: number;
+  show: { identical: boolean; different: boolean; leftOnly: boolean; rightOnly: boolean };
+  version: number;
+  diffIndex: number;
+  diffCount: number;
+}
+
+export type Tab = CompareTab | PreviewTab | FolderTab;
+export type DocTab = CompareTab | PreviewTab;
+
+export interface FindQuery {
+  text: string;
+  caseSensitive: boolean;
+  regexp: boolean;
+  wholeWord: boolean;
+}
+
+export interface ViewController {
+  next(): void;
+  prev(): void;
+  first(): void;
+  last(): void;
+  current(): void;
+  copyToRight?(advance: boolean): void;
+  copyToLeft?(advance: boolean): void;
+  find?(q: FindQuery, dir: 1 | -1): { index: number; total: number };
+  clearFind?(): void;
+  replace?(q: FindQuery, replacement: string, all: boolean): number;
+  goToLine?(line: number): void;
+  revealComment?(c: ReviewComment): void;
+  commentAtCursor?(): CommentAnchor | null;
+  selectAll?(): void;
+}
+
+export interface MenuItem {
+  label?: string;
+  icon?: IconName;
+  shortcut?: string;
+  disabled?: boolean;
+  separator?: boolean;
+  danger?: boolean;
+  action?: () => void;
+}
+
+export interface Toast {
+  id: number;
+  text: string;
+  kind: 'info' | 'success' | 'warning' | 'error';
+}
+
+let idSeq = 0;
+const newId = (p: string) => `${p}-${Date.now().toString(36)}-${(++idSeq).toString(36)}`;
+
+function toDocState(d: TextDoc): DocState {
+  const text = d.text.replace(/\r\n?/g, '\n');
+  return { path: d.path, name: d.name, text, saved: text, encoding: d.encoding, bom: d.bom, eol: d.eol, modified: d.modified, dirty: false };
+}
+
+export function isDocTab(t: Tab | undefined | null): t is DocTab {
+  return !!t && (t.kind === 'compare' || t.kind === 'preview');
+}
+
+class AppState {
+  settings = $state<Settings>(defaultSettings());
+  tabs = $state<Tab[]>([]);
+  activeId = $state<string | null>(null);
+  selectedLeft = $state<string | null>(null);
+  toasts = $state<Toast[]>([]);
+  overlay = $state<'none' | 'settings' | 'help'>('none');
+  tourStep = $state(-1);
+  findMode = $state<'none' | 'find' | 'replace'>('none');
+  goToLineOpen = $state(false);
+  commentDialog = $state<{ tabId: string; anchor: CommentAnchor; editing: ReviewComment | null } | null>(null);
+  contextMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  codeZoom = $state(100);
+  previewZoom = $state(100);
+  selectedCommentId = $state<string | null>(null);
+  ready = $state(false);
+  systemDark = $state(false);
+
+  /** ビュー操作（非リアクティブ） */
+  controllers = new Map<string, ViewController>();
+  private settingsTimer: ReturnType<typeof setTimeout> | null = null;
+  private reviewTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  get active(): Tab | undefined {
+    return this.tabs.find((t) => t.id === this.activeId);
+  }
+
+  get dark(): boolean {
+    return this.settings.theme === 'dark' || (this.settings.theme === 'system' && this.systemDark);
+  }
+
+  /** プレビュー表示のオプション（設定・テーマ・ズームから算出） */
+  get previewOpts(): PreviewOptions {
+    const s = this.settings;
+    return {
+      breaks: s.markdownBreaks,
+      blinkMode: s.blinkMode,
+      fontSize: Math.round((s.previewFontSize * this.previewZoom) / 100),
+      mermaid: { dark: this.dark, look: s.mermaidLook, layout: s.mermaidLayout, fontFamily: s.previewFontFamily, autoFix: s.mermaidAutoFix },
+    };
+  }
+
+  // ------------------------------------------------------------------ 設定
+  async loadSettings() {
+    let user = '';
+    try {
+      user = await api.defaultUserName();
+    } catch {
+      user = 'reviewer';
+    }
+    try {
+      this.settings = mergeSettings(await api.loadSettings(), user);
+    } catch {
+      this.settings = defaultSettings(user);
+    }
+  }
+
+  saveSettingsSoon() {
+    if (this.settingsTimer) clearTimeout(this.settingsTimer);
+    this.settingsTimer = setTimeout(() => {
+      api.saveSettings($state.snapshot(this.settings)).catch((e) => this.toast(`設定を保存できません: ${e}`, 'error'));
+    }, 400);
+  }
+
+  update<K extends keyof Settings>(key: K, value: Settings[K]) {
+    this.settings[key] = value;
+    this.saveSettingsSoon();
+  }
+
+  // ------------------------------------------------------------------ 通知
+  toast(text: string, kind: Toast['kind'] = 'info', ms = 3800) {
+    const id = ++idSeq;
+    this.toasts.push({ id, text, kind });
+    setTimeout(() => (this.toasts = this.toasts.filter((t) => t.id !== id)), ms);
+  }
+
+  // ------------------------------------------------------------------ タブ
+  activate(id: string) {
+    this.activeId = id;
+  }
+
+  private pushTab(tab: Tab) {
+    this.tabs.push(tab);
+    this.activeId = tab.id;
+  }
+
+  private remember(kind: 'compare' | 'preview' | 'folder', paths: string[]) {
+    const key = kind + paths.join('|');
+    const rest = this.settings.recent.filter((r) => r.kind + r.paths.join('|') !== key);
+    this.settings.recent = [{ kind, paths, at: Date.now() }, ...rest].slice(0, 12);
+    this.saveSettingsSoon();
+  }
+
+  async loadDoc(path: string): Promise<DocState | null> {
+    try {
+      const d = await api.readTextFile(path);
+      if (d.binary) {
+        this.toast(`バイナリファイルは開けません: ${d.name}`, 'warning');
+        return null;
+      }
+      return toDocState(d);
+    } catch (e) {
+      this.toast(String(e), 'error', 6000);
+      return null;
+    }
+  }
+
+  private async loadReview(key: string): Promise<ReviewComment[]> {
+    try {
+      const r = (await api.loadReview(key)) as Partial<ReviewData>;
+      return Array.isArray(r.comments) ? r.comments : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async openCompare(leftPath: string | null, rightPath: string | null, view?: CompareView) {
+    const existing = this.tabs.find(
+      (t) => t.kind === 'compare' && t.left?.path === leftPath && t.right?.path === rightPath && !!leftPath && !!rightPath,
+    );
+    if (existing) return this.activate(existing.id);
+    const [left, right] = await Promise.all([leftPath ? this.loadDoc(leftPath) : null, rightPath ? this.loadDoc(rightPath) : null]);
+    if (leftPath && !left && rightPath && !right) return;
+    const key = `cmp:${left?.path ?? ''}|${right?.path ?? ''}`;
+    const tab: CompareTab = {
+      id: newId('cmp'),
+      kind: 'compare',
+      title: compareTitle(left, right),
+      left,
+      right,
+      view: view ?? this.settings.defaultCompareView,
+      reviewKey: key,
+      comments: left && right ? await this.loadReview(key) : [],
+      diffIndex: -1,
+      diffCount: 0,
+      version: 0,
+    };
+    this.pushTab(tab);
+    if (left && right) this.remember('compare', [left.path, right.path]);
+  }
+
+  /** 右側（または左側）のファイルを後から設定する */
+  async setCompareSide(tab: CompareTab, side: 'left' | 'right', path: string) {
+    const doc = await this.loadDoc(path);
+    if (!doc) return;
+    const t = this.tabs.find((x) => x.id === tab.id) as CompareTab | undefined;
+    if (!t) return;
+    t[side] = doc;
+    t.title = compareTitle(t.left, t.right);
+    t.reviewKey = `cmp:${t.left?.path ?? ''}|${t.right?.path ?? ''}`;
+    if (t.left && t.right) {
+      t.comments = await this.loadReview(t.reviewKey);
+      this.remember('compare', [t.left.path, t.right.path]);
+    }
+    t.version++;
+  }
+
+  async openPreview(path: string) {
+    const existing = this.tabs.find((t) => t.kind === 'preview' && t.doc.path === path);
+    if (existing) return this.activate(existing.id);
+    const doc = await this.loadDoc(path);
+    if (!doc) return;
+    const key = `doc:${doc.path}`;
+    this.pushTab({
+      id: newId('pv'),
+      kind: 'preview',
+      title: doc.name,
+      doc,
+      pview: 'preview',
+      reviewKey: key,
+      comments: await this.loadReview(key),
+      diffIndex: -1,
+      diffCount: 0,
+      version: 0,
+    });
+    this.remember('preview', [doc.path]);
+    if (!this.settings.treeRoot) this.update('treeRoot', dirname(doc.path));
+  }
+
+  async openFolderCompare(left: string, right: string) {
+    const tab: FolderTab = {
+      id: newId('fld'),
+      kind: 'folder',
+      title: `${basename(left)} ⇔ ${basename(right)}`,
+      left,
+      right,
+      result: null,
+      loading: true,
+      error: '',
+      selected: 0,
+      show: { identical: true, different: true, leftOnly: true, rightOnly: true },
+      version: 0,
+      diffIndex: -1,
+      diffCount: 0,
+    };
+    this.pushTab(tab);
+    this.remember('folder', [left, right]);
+    await this.runFolderCompare(tab.id);
+  }
+
+  async runFolderCompare(id: string) {
+    const t = this.tabs.find((x) => x.id === id) as FolderTab | undefined;
+    if (!t) return;
+    t.loading = true;
+    t.error = '';
+    try {
+      t.result = await api.compareFolders(t.left, t.right, {
+        markdownOnly: this.settings.folderMarkdownOnly,
+        ignoreEol: this.settings.folderIgnoreEol,
+        ignoreWhitespace: this.settings.ignoreWhitespace !== 'none',
+        ignoreCase: this.settings.ignoreCase,
+        recursive: true,
+      });
+    } catch (e) {
+      t.error = String(e);
+    } finally {
+      t.loading = false;
+      t.version++;
+    }
+  }
+
+  async closeTab(id: string) {
+    const t = this.tabs.find((x) => x.id === id);
+    if (!t) return;
+    if (isDocTab(t) && tabDirty(t) && !window.confirm(`「${t.title}」には保存していない変更があります。破棄して閉じますか？`)) return;
+    if (isDocTab(t)) this.flushReview(t);
+    const idx = this.tabs.findIndex((x) => x.id === id);
+    this.tabs.splice(idx, 1);
+    this.controllers.delete(id);
+    if (this.activeId === id) this.activeId = this.tabs[Math.min(idx, this.tabs.length - 1)]?.id ?? null;
+  }
+
+  async reloadActive() {
+    const t = this.active;
+    if (!t) return;
+    if (t.kind === 'folder') return this.runFolderCompare(t.id);
+    if (tabDirty(t) && !window.confirm('保存していない変更を破棄して再読み込みしますか？')) return;
+    if (t.kind === 'compare') {
+      if (t.left) t.left = (await this.loadDoc(t.left.path)) ?? t.left;
+      if (t.right) t.right = (await this.loadDoc(t.right.path)) ?? t.right;
+    } else {
+      t.doc = (await this.loadDoc(t.doc.path)) ?? t.doc;
+    }
+    t.version++;
+    this.toast('ファイルを再読み込みしました', 'success', 2000);
+  }
+
+  swapSides(t: CompareTab) {
+    [t.left, t.right] = [t.right, t.left];
+    t.title = compareTitle(t.left, t.right);
+    t.comments = t.comments.map((c) => ({ ...c, side: c.side === 'left' ? 'right' : c.side === 'right' ? 'left' : c.side }));
+    t.reviewKey = `cmp:${t.left?.path ?? ''}|${t.right?.path ?? ''}`;
+    t.version++;
+    this.saveReviewSoon(t);
+  }
+
+  setDocText(tabId: string, side: 'left' | 'right' | 'single', text: string) {
+    const t = this.tabs.find((x) => x.id === tabId);
+    if (!t || !isDocTab(t)) return;
+    const doc = t.kind === 'preview' ? t.doc : t[side as 'left' | 'right'];
+    if (!doc) return;
+    doc.text = text;
+    doc.dirty = text !== doc.saved;
+  }
+
+  async saveActive() {
+    const t = this.active;
+    if (!isDocTab(t)) return;
+    if (!this.settings.editMode) {
+      this.toast('編集モードが無効です（設定 → 一般 → 編集モード）', 'warning');
+      return;
+    }
+    const docs = t.kind === 'preview' ? [t.doc] : [t.left, t.right];
+    let saved = 0;
+    for (const d of docs) {
+      if (!d || !d.dirty) continue;
+      try {
+        d.modified = await api.writeTextFile(d.path, d.text, d.encoding, d.bom, d.eol);
+        d.saved = d.text;
+        d.dirty = false;
+        saved++;
+      } catch (e) {
+        this.toast(String(e), 'error', 6000);
+      }
+    }
+    if (saved) this.toast(`${saved} ファイルを保存しました`, 'success', 2000);
+    else this.toast('保存する変更はありません', 'info', 1800);
+  }
+
+  // ------------------------------------------------------------------ 起動要求・ドロップ
+  async handleLaunch(req: LaunchRequest | null) {
+    if (!req) return;
+    const [a, b] = req.paths;
+    switch (req.kind) {
+      case 'preview':
+        if (a) await this.openPreview(a);
+        break;
+      case 'compare':
+        if (a && b) await this.openCompare(a, b);
+        break;
+      case 'folderCompare':
+        if (a && b) await this.openFolderCompare(a, b);
+        break;
+      case 'openFolder':
+        if (a) this.update('treeRoot', a);
+        break;
+      case 'waitRight': {
+        if (!a) break;
+        // 右待ちのタブが既にあれば、そこへ右側として入れる（エクスプローラーで続けて「比較」した場合）
+        const waiting = this.tabs.find((t) => t.kind === 'compare' && t.left && !t.right) as CompareTab | undefined;
+        if (waiting && waiting.left?.path !== a) {
+          await this.setCompareSide(waiting, 'right', a);
+          this.activate(waiting.id);
+        } else {
+          await this.openCompare(a, null);
+          this.toast('右側のファイルを指定してください（ドラッグ＆ドロップ／ボタン／エクスプローラーの「比較」）', 'info', 6000);
+        }
+        break;
+      }
+    }
+  }
+
+  async handleDrop(paths: string[], targetSide: 'left' | 'right' | null) {
+    if (paths.length === 0) return;
+    const kinds = await Promise.all(paths.slice(0, 2).map((p) => api.pathKind(p)));
+    const t = this.active;
+    if (targetSide && t?.kind === 'compare' && kinds[0] === 'file') {
+      return this.setCompareSide(t, targetSide, paths[0]);
+    }
+    if (paths.length >= 2) {
+      if (kinds[0] === 'dir' && kinds[1] === 'dir') return this.openFolderCompare(paths[0], paths[1]);
+      return this.openCompare(paths[0], paths[1]);
+    }
+    if (kinds[0] === 'dir') {
+      this.update('treeRoot', paths[0]);
+      this.settings.showLeftPanel = true;
+      return;
+    }
+    // 1 ファイルのみ：右待ちのタブがあれば右へ、なければリーディングモード
+    const waiting = t?.kind === 'compare' && t.left && !t.right ? t : null;
+    if (waiting) return this.setCompareSide(waiting, 'right', paths[0]);
+    return this.openPreview(paths[0]);
+  }
+
+  // ------------------------------------------------------------------ 左側として選択
+  async refreshSelectedLeft() {
+    try {
+      this.selectedLeft = await api.getSelectedLeft();
+    } catch {
+      this.selectedLeft = null;
+    }
+  }
+
+  async selectLeft(path: string | null) {
+    await api.setSelectedLeft(path);
+    this.selectedLeft = path;
+    if (path) this.toast(`左側として選択: ${basename(path)}（次に「比較」で右側を選びます）`, 'info');
+  }
+
+  async compareWithSelected(path: string) {
+    await this.refreshSelectedLeft();
+    const left = this.selectedLeft;
+    if (!left || left === path) {
+      await this.selectLeft(path);
+      return;
+    }
+    await this.selectLeft(null);
+    const [k1, k2] = await Promise.all([api.pathKind(left), api.pathKind(path)]);
+    if (k1 === 'dir' && k2 === 'dir') return this.openFolderCompare(left, path);
+    return this.openCompare(left, path);
+  }
+
+  // ------------------------------------------------------------------ コメント
+  openCommentDialog(tabId: string, anchor: CommentAnchor, editing: ReviewComment | null = null) {
+    this.contextMenu = null;
+    this.commentDialog = { tabId, anchor, editing };
+  }
+
+  saveComment(tabId: string, anchor: CommentAnchor, categoryId: string, body: string, editing: ReviewComment | null) {
+    const t = this.tabs.find((x) => x.id === tabId);
+    if (!isDocTab(t)) return;
+    const cat = this.settings.categories.find((c) => c.id === categoryId) ?? this.settings.categories[0];
+    if (editing) {
+      const c = t.comments.find((x) => x.id === editing.id);
+      if (c) {
+        c.categoryId = cat.id;
+        c.categoryName = cat.name;
+        c.body = body;
+        c.updatedAt = new Date().toISOString();
+      }
+    } else {
+      const doc = anchor.side === 'single' && t.kind === 'preview' ? t.doc : t.kind === 'compare' ? t[anchor.side === 'left' ? 'left' : 'right'] : null;
+      const c: ReviewComment = {
+        id: newId('c'),
+        side: anchor.side,
+        path: doc?.path ?? '',
+        fileName: doc?.name ?? '',
+        lineStart: anchor.lineStart,
+        lineEnd: anchor.lineEnd,
+        quote: anchor.quote,
+        categoryId: cat.id,
+        categoryName: cat.name,
+        author: this.settings.userName,
+        body,
+        createdAt: new Date().toISOString(),
+        status: 'open',
+        origin: anchor.origin,
+      };
+      t.comments.push(c);
+      this.selectedCommentId = c.id;
+      if (!this.settings.showRightPanel) this.update('showRightPanel', true);
+    }
+    this.saveReviewSoon(t);
+  }
+
+  deleteComment(t: DocTab, id: string) {
+    const i = t.comments.findIndex((c) => c.id === id);
+    if (i >= 0) t.comments.splice(i, 1);
+    this.saveReviewSoon(t);
+  }
+
+  toggleDone(t: DocTab, id: string) {
+    const c = t.comments.find((x) => x.id === id);
+    if (c) {
+      c.status = c.status === 'done' ? 'open' : 'done';
+      c.updatedAt = new Date().toISOString();
+    }
+    this.saveReviewSoon(t);
+  }
+
+  /** 外部ウィンドウ（ポップアッププレビュー）で作成されたコメントを取り込む */
+  importComment(tabId: string, c: ReviewComment) {
+    const t = this.tabs.find((x) => x.id === tabId);
+    if (!isDocTab(t)) return;
+    if (!t.comments.some((x) => x.id === c.id)) t.comments.push(c);
+    this.saveReviewSoon(t);
+  }
+
+  saveReviewSoon(t: DocTab) {
+    if (t.kind === 'compare' && (!t.left || !t.right)) return;
+    const prev = this.reviewTimers.get(t.id);
+    if (prev) clearTimeout(prev);
+    this.reviewTimers.set(
+      t.id,
+      setTimeout(() => this.flushReview(t), 500),
+    );
+  }
+
+  flushReview(t: DocTab) {
+    const prev = this.reviewTimers.get(t.id);
+    if (prev) clearTimeout(prev);
+    this.reviewTimers.delete(t.id);
+    if (t.kind === 'compare' && (!t.left || !t.right)) return;
+    api
+      .saveReview(t.reviewKey, { version: 1, comments: $state.snapshot(t.comments) as ReviewComment[] })
+      .catch((e) => this.toast(`コメントを保存できません: ${e}`, 'error'));
+  }
+
+  flushAll() {
+    for (const t of this.tabs) if (isDocTab(t) && this.reviewTimers.has(t.id)) this.flushReview(t);
+  }
+
+  async exportComments(t: DocTab, toClipboard = false) {
+    const md = buildCommentsMarkdown($state.snapshot(t.comments) as ReviewComment[], {
+      title: t.title,
+      leftPath: t.kind === 'compare' ? t.left?.path : undefined,
+      rightPath: t.kind === 'compare' ? t.right?.path : undefined,
+      singlePath: t.kind === 'preview' ? t.doc.path : undefined,
+      reviewer: this.settings.userName,
+      categories: this.settings.categories,
+    });
+    if (toClipboard) {
+      await navigator.clipboard.writeText(md);
+      this.toast('コメント一覧（Markdown）をクリップボードにコピーしました', 'success');
+      return;
+    }
+    try {
+      const saved = await api.exportMarkdown(exportFileName(t.kind === 'preview' ? t.doc.name : t.title), md);
+      if (saved) this.toast(`書き出しました: ${saved}`, 'success', 5000);
+    } catch (e) {
+      this.toast(String(e), 'error');
+    }
+  }
+
+  // ------------------------------------------------------------------ 操作
+  controller(): ViewController | undefined {
+    return this.activeId ? this.controllers.get(this.activeId) : undefined;
+  }
+
+  openMenu(x: number, y: number, items: MenuItem[]) {
+    this.contextMenu = { x, y, items };
+  }
+
+  zoom(kind: 'code' | 'preview', delta: number | 'reset') {
+    const key = kind === 'code' ? 'codeZoom' : 'previewZoom';
+    const cur = this[key];
+    this[key] = delta === 'reset' ? 100 : Math.min(300, Math.max(50, cur + delta));
+  }
+
+  get isTauri() {
+    return isTauri;
+  }
+}
+
+export function tabDirty(t: Tab): boolean {
+  if (t.kind === 'compare') return !!(t.left?.dirty || t.right?.dirty);
+  if (t.kind === 'preview') return t.doc.dirty;
+  return false;
+}
+
+export function compareTitle(l: DocState | null, r: DocState | null): string {
+  if (l && r) return l.name === r.name ? `${l.name}（比較）` : `${l.name} ⇔ ${r.name}`;
+  return `${(l ?? r)?.name ?? '新しい比較'}（右側を指定）`;
+}
+
+export const app = new AppState();

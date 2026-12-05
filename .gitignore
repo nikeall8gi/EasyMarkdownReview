@@ -1,0 +1,13 @@
+# 依存パッケージ・ビルド成果物
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# ローカル設定・ログ
+*.log
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.claude/settings.local.json

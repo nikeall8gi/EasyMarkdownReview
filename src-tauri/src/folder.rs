@@ -1,0 +1,361 @@
+//! フォルダ比較（WinMerge のフォルダ比較に相当）。
+//!
+//! - 両側を再帰的に走査し、相対パスで突き合わせる
+//! - 片側にしか無いフォルダはその1行だけ表示し、中身は走査しない（WinMerge と同じ）
+//! - 内容比較はサイズ→バイト単位の順で行い、オプション指定時のみテキストを正規化して比較する
+//! - シングルスレッドで逐次処理（事務用ノートPCで他のアプリを重くしない）
+
+use crate::docio::{decode, is_markdown, SKIP_DIRS};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::time::{Instant, UNIX_EPOCH};
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FolderCompareOptions {
+    pub markdown_only: bool,
+    pub ignore_eol: bool,
+    pub ignore_whitespace: bool,
+    pub ignore_case: bool,
+    pub recursive: bool,
+}
+
+impl Default for FolderCompareOptions {
+    fn default() -> Self {
+        Self { markdown_only: true, ignore_eol: true, ignore_whitespace: false, ignore_case: false, recursive: true }
+    }
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum EntryStatus {
+    Identical,
+    Different,
+    LeftOnly,
+    RightOnly,
+    Error,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct EntryMeta {
+    pub size: u64,
+    pub modified: u64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderEntry {
+    pub rel_path: String,
+    pub name: String,
+    pub folder: String,
+    pub ext: String,
+    pub is_dir: bool,
+    pub status: EntryStatus,
+    pub left: Option<EntryMeta>,
+    pub right: Option<EntryMeta>,
+    pub message: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Summary {
+    pub identical: usize,
+    pub different: usize,
+    pub left_only: usize,
+    pub right_only: usize,
+    pub errors: usize,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderCompareResult {
+    pub left_root: String,
+    pub right_root: String,
+    pub entries: Vec<FolderEntry>,
+    pub summary: Summary,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Clone, Debug)]
+struct Item {
+    is_dir: bool,
+    meta: EntryMeta,
+}
+
+fn meta_of(m: &fs::Metadata) -> EntryMeta {
+    EntryMeta {
+        size: if m.is_dir() { 0 } else { m.len() },
+        modified: m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0),
+    }
+}
+
+fn walk(root: &Path, rel: &Path, opts: &FolderCompareOptions, out: &mut BTreeMap<String, Item>) {
+    let Ok(rd) = fs::read_dir(root.join(rel)) else { return };
+    for entry in rd.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Ok(m) = entry.metadata() else { continue };
+        if m.is_dir() && SKIP_DIRS.contains(&name.as_str()) {
+            continue;
+        }
+        let rel_child = rel.join(&name);
+        if !m.is_dir() && opts.markdown_only && !is_markdown(&rel_child) {
+            continue;
+        }
+        let key = rel_child.to_string_lossy().replace('\\', "/");
+        out.insert(key, Item { is_dir: m.is_dir(), meta: meta_of(&m) });
+        if m.is_dir() && opts.recursive {
+            walk(root, &rel_child, opts, out);
+        }
+    }
+}
+
+fn normalize_text(bytes: &[u8], opts: &FolderCompareOptions) -> String {
+    let mut t = decode(bytes).text;
+    if opts.ignore_eol {
+        t = t.replace("\r\n", "\n").replace('\r', "\n");
+    }
+    if opts.ignore_whitespace {
+        t = t.chars().filter(|c| !matches!(c, ' ' | '\t' | '\u{3000}' | '\u{00A0}')).collect();
+    }
+    if opts.ignore_case {
+        t = t.to_lowercase();
+    }
+    t
+}
+
+fn files_equal_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
+    let mut ra = BufReader::with_capacity(64 * 1024, fs::File::open(a)?);
+    let mut rb = BufReader::with_capacity(64 * 1024, fs::File::open(b)?);
+    let mut ba = vec![0u8; 64 * 1024];
+    let mut bb = vec![0u8; 64 * 1024];
+    loop {
+        let na = read_full(&mut ra, &mut ba)?;
+        let nb = read_full(&mut rb, &mut bb)?;
+        if na != nb || ba[..na] != bb[..nb] {
+            return Ok(false);
+        }
+        if na == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+fn read_full<R: Read>(r: &mut R, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut n = 0;
+    while n < buf.len() {
+        let k = r.read(&mut buf[n..])?;
+        if k == 0 {
+            break;
+        }
+        n += k;
+    }
+    Ok(n)
+}
+
+pub fn compare_files(a: &Path, b: &Path, opts: &FolderCompareOptions) -> std::io::Result<bool> {
+    let text_mode = opts.ignore_eol || opts.ignore_whitespace || opts.ignore_case;
+    if !text_mode {
+        let (ma, mb) = (fs::metadata(a)?, fs::metadata(b)?);
+        if ma.len() != mb.len() {
+            return Ok(false);
+        }
+        return files_equal_bytes(a, b);
+    }
+    // 大きなファイルはテキスト正規化せずバイト比較（メモリ節約）
+    let (ma, mb) = (fs::metadata(a)?, fs::metadata(b)?);
+    if ma.len() > 16 * 1024 * 1024 || mb.len() > 16 * 1024 * 1024 {
+        return Ok(ma.len() == mb.len() && files_equal_bytes(a, b)?);
+    }
+    if ma.len() == mb.len() && files_equal_bytes(a, b)? {
+        return Ok(true);
+    }
+    let (ba, bb) = (fs::read(a)?, fs::read(b)?);
+    Ok(normalize_text(&ba, opts) == normalize_text(&bb, opts))
+}
+
+fn split_rel(rel: &str) -> (String, String, String) {
+    let (folder, name) = match rel.rfind('/') {
+        Some(i) => (rel[..i].to_string(), rel[i + 1..].to_string()),
+        None => (String::new(), rel.to_string()),
+    };
+    let ext = Path::new(&name).extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
+    (folder, name, ext)
+}
+
+pub fn compare_folders(left: &Path, right: &Path, opts: &FolderCompareOptions) -> Result<FolderCompareResult, String> {
+    let start = Instant::now();
+    if !left.is_dir() {
+        return Err(format!("左側のフォルダが見つかりません: {}", left.display()));
+    }
+    if !right.is_dir() {
+        return Err(format!("右側のフォルダが見つかりません: {}", right.display()));
+    }
+    let mut lmap = BTreeMap::new();
+    let mut rmap = BTreeMap::new();
+    walk(left, Path::new(""), opts, &mut lmap);
+    walk(right, Path::new(""), opts, &mut rmap);
+
+    let mut keys: Vec<&String> = lmap.keys().chain(rmap.keys()).collect();
+    keys.sort();
+    keys.dedup();
+
+    let mut entries = Vec::new();
+    let mut summary = Summary::default();
+    let mut one_side_dirs: Vec<String> = Vec::new();
+
+    for key in keys {
+        // 片側のみのフォルダの中身は表示しない
+        if one_side_dirs.iter().any(|d| key.starts_with(&format!("{}/", d))) {
+            continue;
+        }
+        let l = lmap.get(key);
+        let r = rmap.get(key);
+        let (folder, name, ext) = split_rel(key);
+        let is_dir = l.map(|i| i.is_dir).or(r.map(|i| i.is_dir)).unwrap_or(false);
+        let mut message = None;
+        let status = match (l, r) {
+            (Some(li), Some(ri)) if li.is_dir && ri.is_dir => continue, // 両側にあるフォルダは行を出さず中を比較
+            (Some(li), Some(ri)) if li.is_dir != ri.is_dir => {
+                message = Some("ファイルとフォルダの種類が異なります".into());
+                EntryStatus::Different
+            }
+            (Some(_), Some(_)) => match compare_files(&left.join(key), &right.join(key), opts) {
+                Ok(true) => EntryStatus::Identical,
+                Ok(false) => EntryStatus::Different,
+                Err(e) => {
+                    message = Some(e.to_string());
+                    EntryStatus::Error
+                }
+            },
+            (Some(_), None) => {
+                if is_dir {
+                    one_side_dirs.push(key.clone());
+                }
+                EntryStatus::LeftOnly
+            }
+            (None, Some(_)) => {
+                if is_dir {
+                    one_side_dirs.push(key.clone());
+                }
+                EntryStatus::RightOnly
+            }
+            (None, None) => continue,
+        };
+        match status {
+            EntryStatus::Identical => summary.identical += 1,
+            EntryStatus::Different => summary.different += 1,
+            EntryStatus::LeftOnly => summary.left_only += 1,
+            EntryStatus::RightOnly => summary.right_only += 1,
+            EntryStatus::Error => summary.errors += 1,
+        }
+        entries.push(FolderEntry {
+            rel_path: key.clone(),
+            name,
+            folder,
+            ext,
+            is_dir,
+            status,
+            left: l.map(|i| i.meta.clone()),
+            right: r.map(|i| i.meta.clone()),
+            message,
+        });
+    }
+
+    // markdown のみ表示時、空フォルダ（片側のみ）でも行は残す。WinMerge と同様に結果順に並べる
+    Ok(FolderCompareResult {
+        left_root: left.to_string_lossy().to_string(),
+        right_root: right.to_string_lossy().to_string(),
+        entries,
+        summary,
+        elapsed_ms: start.elapsed().as_millis() as u64,
+    })
+}
+
+pub fn join_rel(root: &str, rel: &str) -> PathBuf {
+    let mut p = PathBuf::from(root);
+    for part in rel.split('/') {
+        p.push(part);
+    }
+    p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup(name: &str) -> (PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("emr-folder-{}-{}", name, std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let l = base.join("left");
+        let r = base.join("right");
+        fs::create_dir_all(l.join("docs")).unwrap();
+        fs::create_dir_all(r.join("docs")).unwrap();
+        fs::create_dir_all(l.join("only_left")).unwrap();
+        fs::write(l.join("only_left/x.md"), "x").unwrap();
+        fs::write(l.join("same.md"), "# same\n").unwrap();
+        fs::write(r.join("same.md"), "# same\n").unwrap();
+        fs::write(l.join("docs/diff.md"), "# a\n").unwrap();
+        fs::write(r.join("docs/diff.md"), "# b\n").unwrap();
+        fs::write(l.join("eol.md"), "a\r\nb\r\n").unwrap();
+        fs::write(r.join("eol.md"), "a\nb\n").unwrap();
+        fs::write(r.join("new.md"), "new").unwrap();
+        fs::write(l.join("image.png"), "png").unwrap();
+        (l, r)
+    }
+
+    fn status_of<'a>(res: &'a FolderCompareResult, rel: &str) -> Option<&'a EntryStatus> {
+        res.entries.iter().find(|e| e.rel_path == rel).map(|e| &e.status)
+    }
+
+    #[test]
+    fn compares_markdown_tree() {
+        let (l, r) = setup("a");
+        let res = compare_folders(&l, &r, &FolderCompareOptions::default()).unwrap();
+        assert_eq!(status_of(&res, "same.md"), Some(&EntryStatus::Identical));
+        assert_eq!(status_of(&res, "docs/diff.md"), Some(&EntryStatus::Different));
+        assert_eq!(status_of(&res, "eol.md"), Some(&EntryStatus::Identical), "改行コードの違いは既定で無視");
+        assert_eq!(status_of(&res, "new.md"), Some(&EntryStatus::RightOnly));
+        assert_eq!(status_of(&res, "only_left"), Some(&EntryStatus::LeftOnly));
+        assert_eq!(status_of(&res, "only_left/x.md"), None, "片側のみのフォルダは中身を展開しない");
+        assert_eq!(status_of(&res, "image.png"), None, "Markdown のみモード");
+    }
+
+    #[test]
+    fn strict_eol_and_all_files() {
+        let (l, r) = setup("b");
+        let opts = FolderCompareOptions { markdown_only: false, ignore_eol: false, ..Default::default() };
+        let res = compare_folders(&l, &r, &opts).unwrap();
+        assert_eq!(status_of(&res, "eol.md"), Some(&EntryStatus::Different));
+        assert_eq!(status_of(&res, "image.png"), Some(&EntryStatus::LeftOnly));
+        assert_eq!(res.summary.left_only, 2);
+    }
+
+    #[test]
+    fn missing_root_is_error() {
+        let (l, _) = setup("c");
+        assert!(compare_folders(&l, Path::new("Z:/__no_such_dir__"), &FolderCompareOptions::default()).is_err());
+    }
+
+    #[test]
+    fn whitespace_and_case_options() {
+        let base = std::env::temp_dir().join(format!("emr-folder-ws-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join("a.md"), "Hello  World").unwrap();
+        fs::write(base.join("b.md"), "hello world").unwrap();
+        let mut o = FolderCompareOptions::default();
+        assert!(!compare_files(&base.join("a.md"), &base.join("b.md"), &o).unwrap());
+        o.ignore_whitespace = true;
+        o.ignore_case = true;
+        assert!(compare_files(&base.join("a.md"), &base.join("b.md"), &o).unwrap());
+    }
+}

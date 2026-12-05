@@ -1,0 +1,710 @@
+<script lang="ts">
+  /**
+   * テキスト比較ビュー（WinMerge のファイル比較に相当）。
+   * CodeMirror 6 の MergeView を使用：表示範囲だけを描画するので大きなファイルでも軽い。
+   */
+  import { onMount, onDestroy, untrack } from 'svelte';
+  import { MergeView, getChunks, type Chunk } from '@codemirror/merge';
+  import {
+    EditorView,
+    lineNumbers,
+    highlightActiveLine,
+    highlightActiveLineGutter,
+    drawSelection,
+    keymap,
+    Decoration,
+    gutter,
+    GutterMarker,
+    type DecorationSet,
+  } from '@codemirror/view';
+  import { EditorState, Compartment, StateField, StateEffect, RangeSetBuilder, type Extension } from '@codemirror/state';
+  import { history, historyKeymap, defaultKeymap } from '@codemirror/commands';
+  import {
+    search,
+    SearchQuery,
+    setSearchQuery,
+    findNext,
+    findPrevious,
+    replaceNext,
+    replaceAll,
+    openSearchPanel,
+    closeSearchPanel,
+    searchPanelOpen,
+  } from '@codemirror/search';
+  import { app, type CompareTab, type FindQuery, type ViewController } from '../lib/state/app.svelte';
+  import { makeLineDiff, needsOverride } from '../lib/diff/lineDiff';
+  import { mdLanguage, mdHighlight } from '../lib/editor/mdmode';
+  import type { CommentAnchor, ReviewComment } from '../lib/types';
+  import Icon from './Icon.svelte';
+
+  let { tab }: { tab: CompareTab } = $props();
+
+  let host: HTMLDivElement;
+  let mv: MergeView | null = null;
+  let current = -1;
+  let lastFocused: EditorView | null = null;
+  let markers = $state<{ top: number; h: number; cur: boolean }[]>([]);
+  let viewport = $state({ top: 0, h: 100 });
+  let rafId = 0;
+  let syncTimer: Record<string, ReturnType<typeof setTimeout>> = {};
+
+  const roComp = new Compartment();
+  const wrapComp = new Compartment();
+
+  // ---------------------------------------------------------------- 選択中の差分（赤）
+  const setCurrent = StateEffect.define<{ from: number; to: number } | null>();
+  const currentField = StateField.define<DecorationSet>({
+    create: () => Decoration.none,
+    update(deco, tr) {
+      deco = deco.map(tr.changes);
+      for (const e of tr.effects) if (e.is(setCurrent)) deco = e.value ? lineDeco(tr.state, e.value.from, e.value.to, 'cm-emr-current') : Decoration.none;
+      return deco;
+    },
+    provide: (f) => EditorView.decorations.from(f),
+  });
+
+  function lineDeco(state: EditorState, from: number, to: number, cls: string): DecorationSet {
+    if (to <= from) return Decoration.none;
+    const b = new RangeSetBuilder<Decoration>();
+    const end = Math.min(to - 1, state.doc.length);
+    let pos = Math.min(from, state.doc.length);
+    while (pos <= end) {
+      const line = state.doc.lineAt(pos);
+      b.add(line.from, line.from, Decoration.line({ class: cls }));
+      if (line.to + 1 > state.doc.length) break;
+      pos = line.to + 1;
+    }
+    return b.finish();
+  }
+
+  // ---------------------------------------------------------------- コメントのある行
+  const setCommentLines = StateEffect.define<{ line: number; id: string }[]>();
+  const commentField = StateField.define<{ line: number; id: string }[]>({
+    create: () => [],
+    update(v, tr) {
+      for (const e of tr.effects) if (e.is(setCommentLines)) return e.value;
+      return v;
+    },
+  });
+  class CommentMarker extends GutterMarker {
+    toDOM() {
+      const s = document.createElement('span');
+      s.className = 'cm-emr-cmark';
+      s.title = 'コメントあり';
+      return s;
+    }
+  }
+  const cmark = new CommentMarker();
+  const commentGutter = gutter({
+    class: 'cm-emr-cgutter',
+    markers: (view) => {
+      const b = new RangeSetBuilder<GutterMarker>();
+      const lines = [...new Set(view.state.field(commentField).map((c) => c.line))].sort((x, y) => x - y);
+      for (const n of lines) if (n >= 1 && n <= view.state.doc.lines) b.add(view.state.doc.line(n).from, view.state.doc.line(n).from, cmark);
+      return b.finish();
+    },
+    initialSpacer: () => cmark,
+    domEventHandlers: {
+      mousedown(view, line) {
+        const n = view.state.doc.lineAt(line.from).number;
+        const hit = view.state.field(commentField).find((c) => c.line === n);
+        if (hit) app.selectedCommentId = hit.id;
+        return !!hit;
+      },
+    },
+  });
+  const commentLineDeco = EditorView.decorations.compute([commentField], (state) => {
+    const b = new RangeSetBuilder<Decoration>();
+    const lines = [...new Set(state.field(commentField).map((c) => c.line))].sort((x, y) => x - y);
+    for (const n of lines) if (n >= 1 && n <= state.doc.lines) b.add(state.doc.line(n).from, state.doc.line(n).from, Decoration.line({ class: 'cm-emr-commented' }));
+    return b.finish();
+  });
+
+  // ---------------------------------------------------------------- 拡張
+  const hiddenPanel = () => {
+    const dom = document.createElement('div');
+    dom.style.display = 'none';
+    return { dom, top: true };
+  };
+
+  function sideOf(view: EditorView): 'left' | 'right' {
+    return view === mv?.a ? 'left' : 'right';
+  }
+
+  function extensions(side: 'left' | 'right'): Extension[] {
+    return [
+      lineNumbers(),
+      commentGutter,
+      highlightActiveLineGutter(),
+      highlightActiveLine(),
+      drawSelection(),
+      history(),
+      roComp.of(EditorState.readOnly.of(!app.settings.editMode)),
+      wrapComp.of(app.settings.wordWrap ? EditorView.lineWrapping : []),
+      mdLanguage,
+      mdHighlight,
+      search({ top: true, createPanel: hiddenPanel }),
+      currentField,
+      commentField,
+      commentLineDeco,
+      keymap.of([...historyKeymap, ...defaultKeymap.filter((k) => !/^(Alt|Shift-Alt|Mod-Alt)-/.test(k.key ?? ''))]),
+      EditorView.updateListener.of((u) => {
+        if (u.focusChanged && u.view.hasFocus) lastFocused = u.view;
+        if (u.docChanged) {
+          const view = u.view;
+          clearTimeout(syncTimer[side]);
+          syncTimer[side] = setTimeout(() => app.setDocText(tab.id, side, view.state.doc.toString()), 250);
+        }
+        if (u.selectionSet && u.view.hasFocus && !u.docChanged) syncCurrentFromCursor(u.view);
+        if (u.docChanged || u.geometryChanged || u.viewportChanged) scheduleMeasure();
+      }),
+      EditorView.domEventHandlers({
+        contextmenu: (e, view) => {
+          e.preventDefault();
+          openMenu(e, view);
+          return true;
+        },
+      }),
+      EditorView.contentAttributes.of({ spellcheck: 'false', 'aria-label': side === 'left' ? '左（旧）' : '右（新）' }),
+    ];
+  }
+
+  function diffConfig() {
+    const o = { ignoreWhitespace: app.settings.ignoreWhitespace, ignoreCase: app.settings.ignoreCase, ignoreBlankLines: app.settings.ignoreBlankLines };
+    return needsOverride(o) ? { override: makeLineDiff(o) } : { scanLimit: 5000, timeout: 1500 };
+  }
+
+  let builtWidth = 0;
+  let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+  let ro: ResizeObserver | null = null;
+
+  function build() {
+    const scroll = mv?.dom.scrollTop ?? 0;
+    // 編集中の内容を失わないよう、作り直す前に状態へ反映
+    if (mv && app.settings.editMode) {
+      for (const k of Object.keys(syncTimer)) clearTimeout(syncTimer[k]);
+      app.setDocText(tab.id, 'left', mv.a.state.doc.toString());
+      app.setDocText(tab.id, 'right', mv.b.state.doc.toString());
+    }
+    mv?.destroy();
+    mv = null;
+    current = -1;
+    builtWidth = host?.clientWidth ?? 0;
+    if (!tab.left || !tab.right) return;
+    // 幅がほぼ 0（非表示中）のときは作らない：折り返し行の高さ推定が狂い、左右の行揃えが崩れるため
+    if (builtWidth < 80) {
+      builtWidth = 0;
+      return;
+    }
+    mv = new MergeView({
+      a: { doc: tab.left.text, extensions: extensions('left') },
+      b: { doc: tab.right.text, extensions: extensions('right') },
+      parent: host,
+      highlightChanges: true,
+      gutter: true,
+      collapseUnchanged: app.settings.collapseUnchanged ? { margin: 3, minSize: 6 } : undefined,
+      diffConfig: diffConfig(),
+    });
+    mv.a.dom.dataset.dropSide = 'left';
+    mv.b.dom.dataset.dropSide = 'right';
+    mv.dom.addEventListener('scroll', scheduleMeasure, { passive: true });
+    mv.dom.scrollTop = scroll;
+    lastFocused = mv.b;
+    applyComments();
+    updateCounts();
+    scheduleMeasure();
+  }
+
+  // ---------------------------------------------------------------- 差分ナビゲーション
+  function chunks(): readonly Chunk[] {
+    return mv ? (getChunks(mv.b.state)?.chunks ?? []) : [];
+  }
+
+  function updateCounts() {
+    const n = chunks().length;
+    if (current >= n) current = n - 1;
+    tab.diffCount = n;
+    tab.diffIndex = current;
+  }
+
+  function goTo(i: number, focus = true) {
+    if (!mv) return;
+    const list = chunks();
+    if (list.length === 0) {
+      app.toast('差分はありません', 'info', 1500);
+      return;
+    }
+    current = Math.max(0, Math.min(list.length - 1, i));
+    const c = list[current];
+    const aPos = Math.min(c.fromA, mv.a.state.doc.length);
+    const bPos = Math.min(c.fromB, mv.b.state.doc.length);
+    mv.a.dispatch({ selection: { anchor: aPos }, effects: [setCurrent.of({ from: c.fromA, to: c.toA }), EditorView.scrollIntoView(aPos, { y: 'center' })] });
+    mv.b.dispatch({ selection: { anchor: bPos }, effects: [setCurrent.of({ from: c.fromB, to: c.toB }), EditorView.scrollIntoView(bPos, { y: 'center' })] });
+    if (focus) (lastFocused ?? mv.b).focus();
+    updateCounts();
+    scheduleMeasure();
+  }
+
+  function cursorChunkIndex(view: EditorView, after: boolean): number {
+    const list = chunks();
+    const side = sideOf(view);
+    const pos = view.state.selection.main.head;
+    if (after) return list.findIndex((c) => (side === 'left' ? c.fromA : c.fromB) > pos);
+    for (let i = list.length - 1; i >= 0; i--) if ((side === 'left' ? list[i].toA : list[i].toB) <= pos && (side === 'left' ? list[i].fromA : list[i].fromB) < pos) return i;
+    return -1;
+  }
+
+  function syncCurrentFromCursor(view: EditorView) {
+    if (!mv) return;
+    const list = chunks();
+    const side = sideOf(view);
+    const pos = view.state.selection.main.head;
+    const idx = list.findIndex((c) => (side === 'left' ? c.fromA <= pos && pos <= Math.max(c.fromA, c.toA - 1) : c.fromB <= pos && pos <= Math.max(c.fromB, c.toB - 1)));
+    if (idx >= 0 && idx !== current) {
+      current = idx;
+      const c = list[idx];
+      mv.a.dispatch({ effects: setCurrent.of({ from: c.fromA, to: c.toA }) });
+      mv.b.dispatch({ effects: setCurrent.of({ from: c.fromB, to: c.toB }) });
+      updateCounts();
+      scheduleMeasure();
+    }
+  }
+
+  function next() {
+    const v = lastFocused ?? mv?.b;
+    if (!v) return;
+    if (current >= 0) return goTo(current + 1 < chunks().length ? current + 1 : current);
+    const i = cursorChunkIndex(v, true);
+    goTo(i < 0 ? chunks().length - 1 : i);
+  }
+
+  function prev() {
+    const v = lastFocused ?? mv?.b;
+    if (!v) return;
+    if (current >= 0) return goTo(Math.max(0, current - 1));
+    const i = cursorChunkIndex(v, false);
+    goTo(i < 0 ? 0 : i);
+  }
+
+  function copyChunk(toRight: boolean, advance: boolean) {
+    if (!mv) return;
+    if (!app.settings.editMode) {
+      app.toast('閲覧専用です。編集するには 設定 → 編集モード を有効にしてください', 'warning');
+      return;
+    }
+    const list = chunks();
+    const c = list[current] ?? list[cursorChunkIndex(lastFocused ?? mv.b, true)];
+    if (!c) return;
+    const [src, dst, sFrom, sTo, dFrom, dTo] = toRight ? [mv.a, mv.b, c.fromA, c.toA, c.fromB, c.toB] : [mv.b, mv.a, c.fromB, c.toB, c.fromA, c.toA];
+    let insert = src.state.sliceDoc(sFrom, Math.max(sFrom, sTo - 1));
+    if (sFrom !== sTo && dTo <= dst.state.doc.length) insert += src.state.lineBreak;
+    dst.dispatch({ changes: { from: dFrom, to: Math.min(dst.state.doc.length, dTo), insert }, userEvent: 'revert' });
+    const idx = current;
+    requestAnimationFrame(() => {
+      updateCounts();
+      if (advance && chunks().length) goTo(Math.min(idx, chunks().length - 1));
+      else {
+        current = -1;
+        mv?.a.dispatch({ effects: setCurrent.of(null) });
+        mv?.b.dispatch({ effects: setCurrent.of(null) });
+        updateCounts();
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- 検索・置換
+  function makeQuery(q: FindQuery, replace = '') {
+    return new SearchQuery({ search: q.text, caseSensitive: q.caseSensitive, regexp: q.regexp, wholeWord: q.wholeWord, replace });
+  }
+
+  function applyQuery(query: SearchQuery) {
+    if (!mv) return;
+    for (const v of [mv.a, mv.b]) {
+      if (!searchPanelOpen(v.state)) openSearchPanel(v);
+      v.dispatch({ effects: setSearchQuery.of(query) });
+    }
+  }
+
+  function countMatches(view: EditorView, query: SearchQuery) {
+    let total = 0;
+    let index = 0;
+    if (!query.valid) return { index, total };
+    const from = view.state.selection.main.from;
+    const cur = query.getCursor(view.state) as Iterator<{ from: number; to: number }>;
+    for (let r = cur.next(); !r.done; r = cur.next()) {
+      total++;
+      if (r.value.from === from) index = total;
+      if (total >= 9999) break;
+    }
+    return { index, total };
+  }
+
+  // ---------------------------------------------------------------- コメント
+  function anchorOf(view: EditorView): CommentAnchor {
+    const sel = view.state.selection.main;
+    const doc = view.state.doc;
+    const l1 = doc.lineAt(sel.from).number;
+    let l2 = doc.lineAt(sel.to).number;
+    if (!sel.empty && sel.to === doc.line(l2).from && l2 > l1) l2--;
+    const quote = sel.empty ? doc.line(l1).text.trim() : view.state.sliceDoc(sel.from, sel.to).trim();
+    return { side: sideOf(view), lineStart: l1, lineEnd: Math.max(l1, l2), quote: quote.slice(0, 400), origin: 'text' };
+  }
+
+  function openMenu(e: MouseEvent, view: EditorView) {
+    const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+    const sel = view.state.selection.main;
+    if (pos !== null && (sel.empty || pos < sel.from || pos > sel.to)) view.dispatch({ selection: { anchor: pos } });
+    lastFocused = view;
+    syncCurrentFromCursor(view);
+    const anchor = anchorOf(view);
+    const s = view.state.selection.main;
+    const edit = app.settings.editMode;
+    app.openMenu(e.clientX, e.clientY, [
+      { label: `コメントを追加（${anchor.side === 'left' ? '左' : '右'} L${anchor.lineStart}${anchor.lineEnd !== anchor.lineStart ? `-${anchor.lineEnd}` : ''}）`, icon: 'commentAdd', shortcut: 'Ctrl+M', action: () => app.openCommentDialog(tab.id, anchor) },
+      { separator: true },
+      { label: '右へコピー', icon: 'copyRight', shortcut: 'Alt+→', disabled: !edit, action: () => copyChunk(true, false) },
+      { label: '左へコピー', icon: 'copyLeft', shortcut: 'Alt+←', disabled: !edit, action: () => copyChunk(false, false) },
+      { separator: true },
+      { label: 'コピー', icon: 'copy', shortcut: 'Ctrl+C', disabled: s.empty, action: () => navigator.clipboard.writeText(view.state.sliceDoc(s.from, s.to)) },
+      { label: 'すべて選択', shortcut: 'Ctrl+A', action: () => view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } }) },
+      { separator: true },
+      { label: '次の差分', icon: 'down', shortcut: 'Alt+↓', action: next },
+      { label: '前の差分', icon: 'up', shortcut: 'Alt+↑', action: prev },
+    ]);
+  }
+
+  function applyComments() {
+    if (!mv) return;
+    const by = (side: 'left' | 'right') =>
+      tab.comments
+        .filter((c) => c.side === side)
+        .flatMap((c) => Array.from({ length: Math.min(50, c.lineEnd - c.lineStart + 1) }, (_, k) => ({ line: c.lineStart + k, id: c.id })));
+    mv.a.dispatch({ effects: setCommentLines.of(by('left')) });
+    mv.b.dispatch({ effects: setCommentLines.of(by('right')) });
+  }
+
+  function reveal(c: ReviewComment) {
+    if (!mv) return;
+    const view = c.side === 'left' ? mv.a : mv.b;
+    const n = Math.min(Math.max(1, c.lineStart), view.state.doc.lines);
+    const pos = view.state.doc.line(n).from;
+    view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
+    view.focus();
+  }
+
+  // ---------------------------------------------------------------- 位置ペイン（差分マップ）
+  function scheduleMeasure() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      measure();
+    });
+  }
+
+  function measure() {
+    if (!mv) {
+      markers = [];
+      return;
+    }
+    const sc = mv.dom;
+    const H = Math.max(1, sc.scrollHeight);
+    const base = sc.scrollTop - sc.getBoundingClientRect().top;
+    const list = chunks();
+    markers = list.map((c, i) => {
+      const useA = c.toB <= c.fromB;
+      const v = useA ? mv!.a : mv!.b;
+      const from = Math.min(useA ? c.fromA : c.fromB, v.state.doc.length);
+      const end = Math.min(Math.max(from, (useA ? c.toA : c.toB) - 1), v.state.doc.length);
+      const top = v.lineBlockAt(from).top + v.documentTop + base;
+      const bottom = v.lineBlockAt(end).bottom + v.documentTop + base;
+      return { top: (top / H) * 100, h: Math.max(0.35, ((bottom - top) / H) * 100), cur: i === current };
+    });
+    viewport = { top: (sc.scrollTop / H) * 100, h: (sc.clientHeight / H) * 100 };
+  }
+
+  function onMapClick(e: MouseEvent) {
+    if (!mv) return;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const ratio = (e.clientY - r.top) / r.height;
+    mv.dom.scrollTop = ratio * mv.dom.scrollHeight - mv.dom.clientHeight / 2;
+  }
+
+  // ---------------------------------------------------------------- ライフサイクル
+  let ctl: ViewController | null = null;
+  onMount(() => {
+    ctl = {
+      next,
+      prev,
+      first: () => goTo(0),
+      last: () => goTo(chunks().length - 1),
+      current: () => (current >= 0 ? goTo(current) : next()),
+      copyToRight: (adv) => copyChunk(true, adv),
+      copyToLeft: (adv) => copyChunk(false, adv),
+      find(q, dir) {
+        if (!mv) return { index: 0, total: 0 };
+        const query = makeQuery(q);
+        applyQuery(query);
+        const v = lastFocused ?? mv.b;
+        if (query.valid && q.text) (dir > 0 ? findNext : findPrevious)(v);
+        return countMatches(v, query);
+      },
+      clearFind() {
+        if (!mv) return;
+        for (const v of [mv.a, mv.b]) if (searchPanelOpen(v.state)) closeSearchPanel(v);
+      },
+      replace(q, replacement, all) {
+        if (!mv) return 0;
+        if (!app.settings.editMode) {
+          app.toast('閲覧専用のため置換できません（設定 → 編集モード）', 'warning');
+          return 0;
+        }
+        const query = makeQuery(q, replacement);
+        applyQuery(query);
+        const v = lastFocused ?? mv.b;
+        const before = countMatches(v, query).total;
+        if (all) replaceAll(v);
+        else replaceNext(v);
+        return all ? before : 1;
+      },
+      goToLine(n) {
+        const v = lastFocused ?? mv?.b;
+        if (!v) return;
+        const line = v.state.doc.line(Math.min(Math.max(1, n), v.state.doc.lines));
+        v.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: 'center' }) });
+        v.focus();
+      },
+      revealComment: reveal,
+      commentAtCursor: () => (mv ? anchorOf(lastFocused ?? mv.b) : null),
+    };
+    app.controllers.set(tab.id, ctl);
+  });
+
+  onMount(() => {
+    // 幅が大きく変わったら作り直す（折り返し位置が変わると左右の行揃えがずれることがあるため）
+    ro = new ResizeObserver(() => {
+      const w = host.clientWidth;
+      if (Math.abs(w - builtWidth) < 48) return;
+      if (builtWidth !== 0 && !app.settings.wordWrap) return;
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (Math.abs(host.clientWidth - builtWidth) >= 48) build();
+      }, builtWidth === 0 ? 0 : 250);
+    });
+    ro.observe(host);
+  });
+
+  onDestroy(() => {
+    ro?.disconnect();
+    clearTimeout(resizeTimer);
+    if (app.controllers.get(tab.id) === ctl) app.controllers.delete(tab.id);
+    cancelAnimationFrame(rafId);
+    for (const k of Object.keys(syncTimer)) clearTimeout(syncTimer[k]);
+    // 編集中の内容を確実に状態へ反映
+    if (mv && app.settings.editMode) {
+      app.setDocText(tab.id, 'left', mv.a.state.doc.toString());
+      app.setDocText(tab.id, 'right', mv.b.state.doc.toString());
+    }
+    mv?.destroy();
+    mv = null;
+  });
+
+  // 再構築が必要な変化（ファイル再読込・差分オプション・折りたたみ）
+  $effect(() => {
+    void tab.version;
+    void tab.left?.path;
+    void tab.right?.path;
+    void app.settings.ignoreWhitespace;
+    void app.settings.ignoreCase;
+    void app.settings.ignoreBlankLines;
+    void app.settings.collapseUnchanged;
+    untrack(build);
+  });
+
+  $effect(() => {
+    const ro = !app.settings.editMode;
+    untrack(() => mv && [mv.a, mv.b].forEach((v) => v.dispatch({ effects: roComp.reconfigure(EditorState.readOnly.of(ro)) })));
+  });
+
+  $effect(() => {
+    const wrap = app.settings.wordWrap;
+    untrack(() => mv && [mv.a, mv.b].forEach((v) => v.dispatch({ effects: wrapComp.reconfigure(wrap ? EditorView.lineWrapping : []) })));
+  });
+
+  $effect(() => {
+    void JSON.stringify(tab.comments.map((c) => [c.side, c.lineStart, c.lineEnd, c.id]));
+    untrack(applyComments);
+  });
+
+  $effect(() => {
+    void app.codeZoom;
+    void app.settings.codeFontSize;
+    void app.settings.codeFontFamily;
+    untrack(() => {
+      mv?.a.requestMeasure();
+      mv?.b.requestMeasure();
+      scheduleMeasure();
+    });
+  });
+</script>
+
+<div class="tdv" style="--code-size: {(app.settings.codeFontSize * app.codeZoom) / 100}px">
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="locpane" title="差分の位置（クリックで移動）" onclick={onMapClick} data-tour="locpane">
+    {#each markers as m}
+      <div class="mk" class:cur={m.cur} style="top:{m.top}%;height:{m.h}%"></div>
+    {/each}
+    <div class="vp" style="top:{viewport.top}%;height:{viewport.h}%"></div>
+  </div>
+  <div class="host" bind:this={host}></div>
+  {#if tab.left && tab.right && tab.diffCount === 0}
+    <div class="same card"><Icon name="check" size={16} /> 2つのファイルは同一です{app.settings.ignoreWhitespace !== 'none' || app.settings.ignoreCase || app.settings.ignoreBlankLines ? '（無視設定を適用中）' : ''}</div>
+  {/if}
+</div>
+
+<style>
+  .tdv {
+    position: relative;
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    background: var(--bg1);
+  }
+  .locpane {
+    position: relative;
+    flex: none;
+    width: 14px;
+    background: var(--bg3);
+    border-right: 1px solid var(--stroke2);
+    cursor: pointer;
+  }
+  .mk {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    min-height: 2px;
+    background: #e8b400;
+    border-radius: 1px;
+  }
+  .mk.cur {
+    background: var(--chg);
+  }
+  .vp {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border: 1px solid var(--fg3);
+    background: color-mix(in srgb, var(--fg3) 12%, transparent);
+    pointer-events: none;
+  }
+  .host {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    position: relative;
+  }
+  .same {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    color: var(--success);
+    z-index: 5;
+  }
+  .host :global(.cm-mergeView) {
+    height: 100%;
+    overflow-y: auto;
+  }
+  .host :global(.cm-editor) {
+    font-size: var(--code-size);
+    background: var(--bg1);
+    color: var(--fg1);
+    user-select: text;
+  }
+  .host :global(.cm-scroller) {
+    font-family: var(--code-font);
+    line-height: 1.55;
+  }
+  .host :global(.cm-gutters) {
+    background: var(--bg2);
+    color: var(--fg4);
+    border-right: 1px solid var(--stroke2);
+  }
+  .host :global(.cm-merge-a) {
+    border-right: 2px solid var(--stroke1);
+  }
+  .host :global(.cm-activeLine) {
+    background: color-mix(in srgb, var(--brand-fg) 6%, transparent);
+  }
+  .host :global(.cm-activeLineGutter) {
+    background: color-mix(in srgb, var(--brand-fg) 10%, transparent);
+    color: var(--fg1);
+  }
+  .host :global(.cm-cursor) {
+    border-left-color: var(--fg1);
+  }
+  .host :global(.cm-selectionBackground),
+  .host :global(.cm-focused .cm-selectionBackground) {
+    background: color-mix(in srgb, var(--brand-fg) 28%, transparent) !important;
+  }
+  /* WinMerge 相当の配色：差分=黄、選択中の差分=赤 */
+  .host :global(.cm-changedLine) {
+    background: var(--diff-line) !important;
+  }
+  .host :global(.cm-changedText) {
+    background: var(--diff-text) !important;
+    border-radius: 2px;
+  }
+  .host :global(.cm-line.cm-emr-current) {
+    background: var(--diff-cur-line) !important;
+  }
+  .host :global(.cm-emr-current .cm-changedText) {
+    background: var(--diff-cur-text) !important;
+  }
+  .host :global(.cm-mergeSpacer) {
+    background: var(--diff-empty) !important;
+  }
+  .host :global(.cm-changedLineGutter) {
+    background: #e8b400 !important;
+  }
+  .host :global(.cm-deletedLineGutter) {
+    background: var(--chg) !important;
+  }
+  .host :global(.cm-collapsedLines) {
+    background: var(--bg3);
+    color: var(--fg3);
+    border-top: 1px solid var(--stroke2);
+    border-bottom: 1px solid var(--stroke2);
+    font-family: var(--ui-font);
+    font-size: 12px;
+  }
+  .host :global(.cm-emr-cgutter) {
+    width: 10px;
+  }
+  .host :global(.cm-emr-cmark) {
+    display: block;
+    width: 8px;
+    height: 8px;
+    margin-top: 0.45em;
+    border-radius: 50%;
+    background: #f2610c;
+    cursor: pointer;
+  }
+  .host :global(.cm-line.cm-emr-commented) {
+    box-shadow: inset 3px 0 0 #f2610c;
+  }
+  .host :global(.cm-searchMatch) {
+    background: #ffe17a;
+    color: #000;
+  }
+  .host :global(.cm-searchMatch-selected) {
+    background: #ff9c1a;
+  }
+  .host :global(.cm-panels) {
+    display: none;
+  }
+</style>

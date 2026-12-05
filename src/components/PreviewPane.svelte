@@ -1,0 +1,640 @@
+<script module lang="ts">
+  import type { MermaidOptions as MO } from '../lib/mermaid/engine';
+  export interface DocInput {
+    text: string;
+    path: string;
+  }
+
+  export interface PreviewOptions {
+    breaks: boolean;
+    blinkMode: 'off' | 'finite' | 'infinite';
+    fontSize: number;
+    mermaid: MO;
+  }
+</script>
+
+<script lang="ts">
+  /**
+   * プレビュー（リーディング / 並列差分 / 見え消し差分）。
+   * メインウィンドウとポップアップウィンドウの両方で使う。
+   * 文書の DOM は直接組み立てる（大きな文書でもフレームワークの差分計算コストをかけない）。
+   */
+  import { onMount, onDestroy, untrack } from 'svelte';
+  import { renderDoc, type Heading, type MdBlock } from '../lib/markdown/render';
+  import { alignBlocks, type Row } from '../lib/markdown/align';
+  import { markModified } from '../lib/markdown/inlineDiff';
+  import { renderMermaid, type MermaidOptions, type MermaidRender } from '../lib/mermaid/engine';
+  import { diffMermaidTerms, highlightSvg, type MermaidTerms } from '../lib/mermaid/highlight';
+  import { api, dirname, localFileUrl, resolvePath } from '../lib/api';
+  import type { CommentAnchor, ReviewComment, Side } from '../lib/types';
+  import type { FindQuery, MenuItem, ViewController } from '../lib/state/app.svelte';
+  import Icon from './Icon.svelte';
+
+  interface Props {
+    mode: 'single' | 'side' | 'inline';
+    left?: DocInput | null;
+    right?: DocInput | null;
+    single?: DocInput | null;
+    comments?: ReviewComment[];
+    selectedCommentId?: string | null;
+    opts: PreviewOptions;
+    onAddComment?: (a: CommentAnchor) => void;
+    onSelectComment?: (id: string) => void;
+    onOpenLocal?: (path: string) => void;
+    onCounts?: (total: number, index: number) => void;
+    onMenu?: (x: number, y: number, items: MenuItem[]) => void;
+    register?: (c: ViewController | null) => void;
+  }
+
+  let {
+    mode,
+    left = null,
+    right = null,
+    single = null,
+    comments = [],
+    selectedCommentId = null,
+    opts,
+    onAddComment,
+    onSelectComment,
+    onOpenLocal,
+    onCounts,
+    onMenu,
+    register,
+  }: Props = $props();
+
+  let root: HTMLDivElement;
+  let changeEls: HTMLElement[] = [];
+  let cur = -1;
+  let mmObserver: IntersectionObserver | null = null;
+  let blinkObserver: IntersectionObserver | null = null;
+  let renderTimer: ReturnType<typeof setTimeout> | undefined;
+  let rendered = false;
+  let headings = $state<Heading[]>([]);
+  let tocOpen = $state(false);
+  let renderedMode = $state<'single' | 'side' | 'inline'>('single');
+  let stats = $state({ added: 0, removed: 0, modified: 0 });
+  const mmDiff = new WeakMap<Element, { terms: MermaidTerms; cls: string }>();
+
+  const el = (tag: string, cls = '') => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    return e;
+  };
+
+  function resolver(path: string) {
+    const base = dirname(path);
+    return (src: string): string | null => {
+      let p = src.trim();
+      if (/^file:/i.test(p)) p = p.replace(/^file:\/*/i, '');
+      else if (/^[a-z][a-z0-9+.-]*:/i.test(p) && !/^[a-z]:[\\/]/i.test(p)) return null;
+      p = p.split('#')[0].split('?')[0];
+      return localFileUrl(resolvePath(base, p));
+    };
+  }
+
+  function wrap(b: MdBlock, side: Side, status: string): HTMLElement {
+    const w = el('div', 'pblk');
+    w.dataset.side = side;
+    w.dataset.status = status;
+    w.dataset.ls = String(b.lineStart);
+    w.dataset.le = String(b.lineEnd);
+    w.append(b.el);
+    return w;
+  }
+
+  const mermaidEl = (b: MdBlock) => (b.el.classList.contains('mermaid-block') ? b.el : b.el.querySelector('.mermaid-block'));
+
+  function markRow(row: Row, m: 'side' | 'inline') {
+    const l = row.left!;
+    const r = row.right!;
+    if (l.mermaid !== null && r.mermaid !== null) {
+      const { added, removed } = diffMermaidTerms(l.mermaid, r.mermaid);
+      const re = mermaidEl(r);
+      const le = mermaidEl(l);
+      if (re) mmDiff.set(re, { terms: added, cls: 'emr-mm-add' });
+      if (le) mmDiff.set(le, { terms: removed, cls: 'emr-mm-del' });
+    } else {
+      markModified(l.el, r.el, m);
+    }
+  }
+
+  function render() {
+    if (!root) return;
+    const ratio = rendered ? root.scrollTop / Math.max(1, root.scrollHeight) : 0;
+    mmObserver?.disconnect();
+    blinkObserver?.disconnect();
+    clearFind();
+    const frag = document.createDocumentFragment();
+    changeEls = [];
+    cur = -1;
+    const s = { added: 0, removed: 0, modified: 0 };
+    const effMode = mode !== 'single' && left && right ? mode : 'single';
+    renderedMode = effMode;
+
+    if (effMode === 'single') {
+      const d = single ?? right ?? left;
+      if (d) {
+        const r = renderDoc(d.text, { resolveImage: resolver(d.path), breaks: opts.breaks, idPrefix: 's' });
+        headings = r.headings;
+        const col = el('div', 'pv-col pv-single');
+        const side: Side = single ? 'single' : right ? 'right' : 'left';
+        for (const b of r.blocks) col.append(wrap(b, side, 'same'));
+        if (r.blocks.length === 0) col.append(Object.assign(el('p', 'muted'), { textContent: '（空の文書です）' }));
+        frag.append(col);
+      }
+    } else {
+      const L = renderDoc(left!.text, { resolveImage: resolver(left!.path), breaks: opts.breaks, idPrefix: 'l' });
+      const R = renderDoc(right!.text, { resolveImage: resolver(right!.path), breaks: opts.breaks, idPrefix: 'r' });
+      headings = R.headings;
+      const rows = alignBlocks(L.blocks, R.blocks);
+      if (effMode === 'side') {
+        const grid = el('div', 'pv-side');
+        const head = el('div', 'pv-row pv-head');
+        head.append(Object.assign(el('div', 'pv-cell pv-l'), { textContent: `左（旧）: ${left!.path}` }), Object.assign(el('div', 'pv-cell pv-r'), { textContent: `右（新）: ${right!.path}` }));
+        grid.append(head);
+        for (const row of rows) {
+          const rowEl = el('div', 'pv-row');
+          rowEl.dataset.status = row.status;
+          if (row.status === 'modified') markRow(row, 'side');
+          const lc = el('div', 'pv-cell pv-l');
+          const rc = el('div', 'pv-cell pv-r');
+          if (row.left) lc.append(wrap(row.left, 'left', row.status));
+          else lc.classList.add('pv-empty');
+          if (row.right) rc.append(wrap(row.right, 'right', row.status));
+          else rc.classList.add('pv-empty');
+          rowEl.append(lc, rc);
+          grid.append(rowEl);
+          if (row.status !== 'same') {
+            changeEls.push(rowEl);
+            s[row.status]++;
+          }
+        }
+        frag.append(grid);
+      } else {
+        const col = el('div', 'pv-col pv-inline');
+        for (const row of rows) {
+          let node: HTMLElement;
+          if (row.status === 'same') node = wrap(row.right!, 'right', 'same');
+          else if (row.status === 'added') node = wrap(row.right!, 'right', 'added');
+          else if (row.status === 'removed') node = wrap(row.left!, 'left', 'removed');
+          else {
+            markRow(row, 'inline');
+            node = wrap(row.right!, 'right', 'modified');
+            if (row.left!.mermaid !== null) {
+              const det = el('details', 'pv-old');
+              det.append(Object.assign(el('summary'), { textContent: '変更前の図を表示' }), wrap(row.left!, 'left', 'removed'));
+              node.append(det);
+            }
+          }
+          col.append(node);
+          if (row.status !== 'same') {
+            changeEls.push(node);
+            s[row.status]++;
+          }
+        }
+        frag.append(col);
+      }
+    }
+    stats = s;
+    root.replaceChildren(frag);
+    if (rendered) root.scrollTop = ratio * root.scrollHeight;
+    rendered = true;
+    setupObservers();
+    applyComments();
+    onCounts?.(changeEls.length, cur);
+  }
+
+  function scheduleRender() {
+    clearTimeout(renderTimer);
+    renderTimer = setTimeout(render, rendered ? 220 : 0);
+  }
+
+  // ---------------------------------------------------------------- Mermaid（表示範囲に入ったら描画）
+  function setupObservers() {
+    mmObserver = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          mmObserver?.unobserve(e.target);
+          void drawMermaid(e.target as HTMLElement);
+        }
+      },
+      { root, rootMargin: '600px 0px' },
+    );
+    root.querySelectorAll('.mermaid-block').forEach((b) => mmObserver!.observe(b));
+    if (opts.blinkMode === 'finite') {
+      blinkObserver = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) {
+            if (!e.isIntersecting) continue;
+            blinkObserver?.unobserve(e.target);
+            blink(e.target as HTMLElement);
+          }
+        },
+        { root, threshold: 0.2 },
+      );
+      changeEls.forEach((c) => blinkObserver!.observe(c));
+    }
+  }
+
+  function notice(r: MermaidRender): HTMLElement {
+    const box = el('details', 'mm-notice');
+    const sum = el('summary');
+    sum.textContent = `⚠ Mermaid の構文を自動修正して表示しています（${r.steps.length} 件・元ファイルは変更していません）`;
+    const ul = el('ul');
+    for (const st of r.steps) ul.append(Object.assign(el('li'), { textContent: st.message }));
+    const pre = el('pre', 'mm-fixed');
+    pre.textContent = r.code;
+    box.append(sum, ul, Object.assign(el('div', 'muted'), { textContent: '表示に使ったコード:' }), pre);
+    return box;
+  }
+
+  async function drawMermaid(block: HTMLElement) {
+    const src = block.querySelector('pre.mermaid-src')?.textContent ?? '';
+    block.classList.add('mm-loading');
+    const r = await renderMermaid(src, opts.mermaid);
+    if (!block.isConnected) return;
+    block.classList.remove('mm-loading');
+    block.querySelectorAll(':scope > :not(pre.mermaid-src)').forEach((n) => n.remove());
+    if (r.steps.length) block.append(notice(r));
+    if (r.svg) {
+      const holder = el('div', 'mm-svg');
+      holder.innerHTML = r.svg;
+      block.append(holder);
+      const d = mmDiff.get(block);
+      if (d) {
+        const n = highlightSvg(holder, d.terms, d.cls);
+        if (n === 0 && (d.terms.labels.size || d.terms.ids.size || d.terms.edges.size)) holder.classList.add(d.cls === 'emr-mm-add' ? 'mm-changed' : 'mm-changed-old');
+        const row = block.closest('.pv-row, .pblk') as HTMLElement | null;
+        if (row && opts.blinkMode !== 'off') blink(row);
+      }
+    } else {
+      const err = el('div', 'mm-error');
+      err.textContent = `Mermaid を表示できません: ${r.error ?? '不明なエラー'}`;
+      const pre = el('pre', 'mm-src-show');
+      pre.textContent = src;
+      block.append(err, pre);
+    }
+  }
+
+  // ---------------------------------------------------------------- 点滅・ナビゲーション
+  function blink(target: HTMLElement) {
+    if (opts.blinkMode === 'off') return;
+    const marks = target.querySelectorAll<HTMLElement>('.emr-ins, .emr-del, .emr-mm-add, .emr-mm-del, .mm-changed, .mm-changed-old');
+    const list: Element[] = marks.length ? Array.from(marks) : [target.matches('.pblk') ? target : (target.querySelector('.pblk[data-status="added"], .pblk[data-status="removed"]') ?? target)];
+    for (const m of list) {
+      m.classList.remove('emr-blink');
+      void (m as HTMLElement).offsetWidth;
+      m.classList.add('emr-blink');
+    }
+  }
+
+  function show(i: number) {
+    if (changeEls.length === 0) {
+      onCounts?.(0, -1);
+      return;
+    }
+    cur = Math.max(0, Math.min(changeEls.length - 1, i));
+    root.querySelectorAll('.pv-current').forEach((e) => e.classList.remove('pv-current'));
+    const t = changeEls[cur];
+    t.classList.add('pv-current');
+    t.scrollIntoView({ block: 'center' });
+    blink(t);
+    onCounts?.(changeEls.length, cur);
+  }
+
+  // ---------------------------------------------------------------- コメント
+  function applyComments() {
+    if (!root) return;
+    root.querySelectorAll('.pv-cbadge').forEach((b) => b.remove());
+    root.querySelectorAll('.pv-commented, .pv-csel').forEach((b) => b.classList.remove('pv-commented', 'pv-csel'));
+    const blocks = Array.from(root.querySelectorAll<HTMLElement>('.pblk'));
+    const groups = new Map<HTMLElement, ReviewComment[]>();
+    for (const c of comments) {
+      const blk = blocks.find((b) => {
+        const side = b.dataset.side;
+        const ok = c.side === 'single' ? true : side === c.side || side === 'single';
+        return ok && Number(b.dataset.ls) <= c.lineStart && c.lineStart <= Number(b.dataset.le);
+      });
+      if (!blk) continue;
+      const list = groups.get(blk) ?? [];
+      list.push(c);
+      groups.set(blk, list);
+    }
+    for (const [blk, list] of groups) {
+      blk.classList.add('pv-commented');
+      if (list.some((c) => c.id === selectedCommentId)) blk.classList.add('pv-csel');
+      const badge = el('button', 'pv-cbadge');
+      badge.title = list.map((c) => `[${c.categoryName}] ${c.body}`).join('\n');
+      badge.textContent = String(list.length);
+      badge.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onSelectComment?.(list[0].id);
+      });
+      blk.append(badge);
+    }
+  }
+
+  function reveal(c: ReviewComment) {
+    const blk = Array.from(root.querySelectorAll<HTMLElement>('.pblk')).find(
+      (b) => (c.side === 'single' || b.dataset.side === c.side || b.dataset.side === 'single') && Number(b.dataset.ls) <= c.lineStart && c.lineStart <= Number(b.dataset.le),
+    );
+    if (blk) {
+      blk.scrollIntoView({ block: 'center' });
+      blk.classList.remove('pv-flash');
+      void blk.offsetWidth;
+      blk.classList.add('pv-flash');
+    }
+  }
+
+  function anchorAt(target: Element): CommentAnchor | null {
+    const blk = target.closest<HTMLElement>('.pblk');
+    if (!blk) return null;
+    const inner = target.closest<HTMLElement>('[data-ls]') ?? blk;
+    const sel = window.getSelection();
+    const selText = sel && !sel.isCollapsed && root.contains(sel.anchorNode) ? sel.toString().trim() : '';
+    const ls = Number(inner.dataset.ls ?? blk.dataset.ls);
+    const le = Number(inner.dataset.le ?? blk.dataset.le);
+    const quote = (selText || (inner.closest('.mermaid-block') ? `[Mermaid 図] ${inner.querySelector('pre.mermaid-src')?.textContent?.split('\n')[0] ?? ''}` : inner.textContent ?? '')).replace(/\s+/g, ' ').trim();
+    return { side: (blk.dataset.side as Side) ?? 'single', lineStart: ls, lineEnd: Math.max(ls, le), quote: quote.slice(0, 400), origin: 'preview' };
+  }
+
+  function onContextMenu(e: MouseEvent) {
+    e.preventDefault();
+    const anchor = anchorAt(e.target as Element);
+    const sel = window.getSelection()?.toString() ?? '';
+    const items: MenuItem[] = [];
+    if (anchor && onAddComment) {
+      const sideLabel = anchor.side === 'left' ? '左' : anchor.side === 'right' ? '右' : '';
+      items.push({ label: `コメントを追加（${sideLabel}${sideLabel ? ' ' : ''}L${anchor.lineStart}${anchor.lineEnd !== anchor.lineStart ? `-${anchor.lineEnd}` : ''}）`, icon: 'commentAdd', shortcut: 'Ctrl+M', action: () => onAddComment!(anchor) });
+      items.push({ separator: true });
+    }
+    items.push({ label: 'コピー', icon: 'copy', shortcut: 'Ctrl+C', disabled: !sel, action: () => navigator.clipboard.writeText(sel) });
+    if (changeEls.length) {
+      items.push({ separator: true });
+      items.push({ label: '次の変更', icon: 'down', shortcut: 'Alt+↓', action: () => show(cur + 1) });
+      items.push({ label: '前の変更', icon: 'up', shortcut: 'Alt+↑', action: () => show(cur - 1) });
+    }
+    if (headings.length) items.push({ separator: true }, { label: '目次を表示', icon: 'toc', action: () => (tocOpen = true) });
+    onMenu?.(e.clientX, e.clientY, items);
+  }
+
+  function slug(s: string) {
+    return s.trim().toLowerCase().replace(/[\s]+/g, '-').replace(/[^\p{L}\p{N}_-]/gu, '');
+  }
+
+  function onClick(e: MouseEvent) {
+    const a = (e.target as Element).closest('a');
+    if (!a) return;
+    e.preventDefault();
+    const href = a.getAttribute('data-href') ?? a.getAttribute('href') ?? '';
+    if (!href) return;
+    if (href.startsWith('#')) {
+      const target = decodeURIComponent(href.slice(1));
+      const h = headings.find((x) => slug(x.text) === slug(target) || x.id === target);
+      if (h) root.querySelector(`#${CSS.escape(h.id)}`)?.scrollIntoView({ block: 'start' });
+      return;
+    }
+    if (/^(https?:|mailto:)/i.test(href)) {
+      // 外部リンクは Rust 側の確認ダイアログで承認された場合のみ既定ブラウザで開く
+      void api.openExternal(href).catch(() => undefined);
+      return;
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^[a-z]:[\\/]/i.test(href)) return;
+    const blk = a.closest<HTMLElement>('.pblk');
+    const side = blk?.dataset.side;
+    const doc = side === 'left' ? left : side === 'right' ? right : (single ?? right ?? left);
+    if (!doc) return;
+    const p = resolvePath(dirname(doc.path), href.split('#')[0]);
+    if (/\.(md|markdown|mdown|mkd|mdx)$/i.test(p)) onOpenLocal?.(p);
+  }
+
+  function gotoHeading(h: Heading) {
+    root.querySelector(`#${CSS.escape(h.id)}`)?.scrollIntoView({ block: 'start' });
+    tocOpen = false;
+  }
+
+  // ---------------------------------------------------------------- 検索（CSS Custom Highlight API：DOM を変更しない）
+  let findRanges: Range[] = [];
+  let findIdx = -1;
+  let findKey = '';
+
+  function clearFind() {
+    findRanges = [];
+    findIdx = -1;
+    findKey = '';
+    if (typeof CSS !== 'undefined' && 'highlights' in CSS) {
+      CSS.highlights.delete('emr-find');
+      CSS.highlights.delete('emr-find-current');
+    }
+  }
+
+  function find(q: FindQuery, dir: 1 | -1) {
+    if (!q.text || typeof CSS === 'undefined' || !('highlights' in CSS)) {
+      clearFind();
+      return { index: 0, total: 0 };
+    }
+    const key = JSON.stringify(q);
+    if (key !== findKey) {
+      findKey = key;
+      findRanges = [];
+      findIdx = -1;
+      let re: RegExp;
+      try {
+        const src = q.regexp ? q.text : q.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        re = new RegExp(q.wholeWord ? `\\b${src}\\b` : src, q.caseSensitive ? 'g' : 'gi');
+      } catch {
+        return { index: 0, total: 0 };
+      }
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode: (n) => (n.parentElement?.closest('pre.mermaid-src, .pv-cbadge, .pv-head') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+      });
+      let n: Node | null;
+      while ((n = walker.nextNode()) && findRanges.length < 5000) {
+        const text = (n as Text).data;
+        re.lastIndex = 0;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(text)) && findRanges.length < 5000) {
+          if (m[0].length === 0) {
+            re.lastIndex++;
+            continue;
+          }
+          const r = document.createRange();
+          r.setStart(n, m.index);
+          r.setEnd(n, m.index + m[0].length);
+          findRanges.push(r);
+        }
+      }
+      CSS.highlights.set('emr-find', new Highlight(...findRanges));
+    }
+    if (findRanges.length === 0) {
+      CSS.highlights.delete('emr-find-current');
+      return { index: 0, total: 0 };
+    }
+    findIdx = findIdx < 0 ? (dir > 0 ? 0 : findRanges.length - 1) : (findIdx + dir + findRanges.length) % findRanges.length;
+    const r = findRanges[findIdx];
+    CSS.highlights.set('emr-find-current', new Highlight(r));
+    (r.startContainer.parentElement as HTMLElement | null)?.scrollIntoView({ block: 'center' });
+    return { index: findIdx + 1, total: findRanges.length };
+  }
+
+  // ---------------------------------------------------------------- ライフサイクル
+  onMount(() => {
+    register?.({
+      next: () => show(cur + 1),
+      prev: () => show(cur < 0 ? changeEls.length - 1 : cur - 1),
+      first: () => show(0),
+      last: () => show(changeEls.length - 1),
+      current: () => show(cur < 0 ? 0 : cur),
+      find,
+      clearFind,
+      revealComment: reveal,
+      commentAtCursor: () => {
+        const sel = window.getSelection();
+        const node = sel?.anchorNode;
+        const target = node ? (node.nodeType === 1 ? (node as Element) : node.parentElement) : null;
+        if (target && root.contains(target)) return anchorAt(target);
+        const first = changeEls[Math.max(0, cur)] ?? root.querySelector('.pblk');
+        return first ? anchorAt(first.querySelector('.pblk') ?? first) : null;
+      },
+    });
+  });
+
+  onDestroy(() => {
+    register?.(null);
+    clearTimeout(renderTimer);
+    mmObserver?.disconnect();
+    blinkObserver?.disconnect();
+    clearFind();
+  });
+
+  $effect(() => {
+    void [mode, left?.text, right?.text, single?.text, left?.path, right?.path, single?.path, opts.breaks, opts.blinkMode];
+    void [opts.mermaid.dark, opts.mermaid.look, opts.mermaid.layout, opts.mermaid.fontFamily, opts.mermaid.autoFix];
+    untrack(scheduleRender);
+  });
+
+  $effect(() => {
+    void JSON.stringify(comments.map((c) => [c.id, c.side, c.lineStart, c.lineEnd, c.body, c.categoryName]));
+    void selectedCommentId;
+    untrack(applyComments);
+  });
+</script>
+
+<div class="pv-wrap">
+  {#if renderedMode !== 'single'}
+    <div class="pv-legend">
+      <span class="lg"><span class="sw ins">追加</span>赤下線・赤字</span>
+      <span class="lg"><span class="sw del">削除</span>赤取消線</span>
+      <span class="lg"><span class="bar"></span>変更のある段落</span>
+      <span class="muted">変更 {stats.modified} / 追加 {stats.added} / 削除 {stats.removed} ブロック</span>
+    </div>
+  {/if}
+  {#if headings.length}
+    <button class="btn subtle small toc-btn" class:on={tocOpen} onclick={() => (tocOpen = !tocOpen)} title="目次"><Icon name="toc" size={16} />目次</button>
+    {#if tocOpen}
+      <nav class="toc card">
+        {#each headings as h}
+          <button class="toc-item" style="padding-left:{(h.level - 1) * 12 + 10}px" onclick={() => gotoHeading(h)}>{h.text}</button>
+        {/each}
+      </nav>
+    {/if}
+  {/if}
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="pv-root"
+    class:mode-side={renderedMode === 'side'}
+    style="--pv-size:{opts.fontSize}px"
+    bind:this={root}
+    oncontextmenu={onContextMenu}
+    onclick={onClick}
+  ></div>
+</div>
+
+<style>
+  .pv-wrap {
+    position: relative;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg1);
+  }
+  .pv-legend {
+    flex: none;
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    padding: 4px 14px;
+    font-size: 12px;
+    border-bottom: 1px solid var(--stroke2);
+    background: var(--bg2);
+    color: var(--fg2);
+    padding-right: 110px;
+  }
+  .lg {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sw {
+    padding: 0 4px;
+    border-radius: 2px;
+    font-weight: 600;
+  }
+  .sw.ins {
+    color: var(--ins);
+    text-decoration: underline 2px;
+    background: var(--ins-bg);
+  }
+  .sw.del {
+    color: var(--del);
+    text-decoration: line-through 2px;
+    background: var(--del-bg);
+  }
+  .bar {
+    width: 4px;
+    height: 14px;
+    background: var(--chg);
+    border-radius: 2px;
+  }
+  .toc-btn {
+    position: absolute;
+    top: 2px;
+    right: 14px;
+    z-index: 4;
+  }
+  .toc {
+    position: absolute;
+    top: 34px;
+    right: 14px;
+    z-index: 6;
+    width: 300px;
+    max-height: 60%;
+    overflow: auto;
+    padding: 6px 0;
+    box-shadow: var(--shadow16);
+  }
+  .toc-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+    padding: 5px 10px;
+    color: var(--fg1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .toc-item:hover {
+    background: var(--bg-hover);
+  }
+  .pv-root {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    user-select: text;
+  }
+</style>
