@@ -9,7 +9,9 @@
   const steps = [
     { sel: '[data-tour="open"]', title: 'ファイルを開く', text: 'ここから、ファイルをプレビューで開く・2 つのファイルを比較・フォルダーを比較できます。ファイルをウィンドウへドラッグ＆ドロップしても開けます。' },
     { sel: '[data-tour="tree"]', title: 'フォルダーツリー', text: '資料のフォルダーを表示します。ダブルクリックでプレビュー、右クリックで「左側として選択」→ 別ファイルで「比較」ができます（WinMerge と同じ）。' },
-    { sel: '[data-tour="views"]', title: '表示の切り替え', text: '上はテキスト比較（WinMerge 形式）。並列・見え消しを選ぶと、下にプレビュー差分ペインが開き、テキストのスクロールに追従します。テキストを選ぶとペインを閉じます。Ctrl+1/2/3 でも切り替えられます。', need: true },
+    { sel: '[data-tour="bottompane"]', title: 'プレビュー差分ペイン（下に表示）', text: '比較では、上にテキスト比較（WinMerge 形式）が常に表示されます。このボタン（Ctrl+J）で、下のプレビュー差分ペインを開いたり閉じたりします。左のボタンはフォルダーツリー、右のボタンはコメント一覧の表示切替です。', need: true },
+    { sel: '[data-tour="diffpane"]', title: 'プレビュー差分の表示方法', text: 'ペインの見出しで「並列／見え消し」「差分箇所のみ」「スクロールを連動」を切り替えます。境目をドラッグすると高さを変えられます。テキスト側をスクロールすると、この中も対応する箇所へ追従します。', need: true, note: 'この部品は、2 つのファイルを比較すると表示されます。' },
+    { sel: '.cmdbar [data-tour="views"]', title: '表示の切り替え（プレビュー）', text: '1 つのファイルをプレビューで開いたときは、プレビュー・ソース・分割をここで切り替えます。Ctrl+1/2/3 でも切り替えられます。', need: true, note: 'この部品は、1 つのファイルをプレビューで開くと表示されます。' },
     { sel: '[data-tour="nav"]', title: '差分へ移動', text: '前後の変更箇所へ移動します。Alt+↓ で次、Alt+↑ で前の差分（WinMerge と同じキー）です。', need: true },
     { sel: '[data-tour="comment"]', title: 'コメントを追加', text: '本文を右クリック →「コメントを追加」でも追加できます。分類を選んで書き込みます。', need: true },
     { sel: '[data-tour="comments"]', title: 'コメント一覧', text: '付けたコメントがここに並びます。クリックで該当箇所へ移動、「Markdown で書き出し」でレビュー結果をファイルにできます。' },
@@ -27,6 +29,9 @@
     // ツアー中はパネルを表示しておく
     if (!app.settings.showLeftPanel) app.settings.showLeftPanel = true;
     if (!app.settings.showRightPanel) app.settings.showRightPanel = true;
+    // プレビュー差分ペインの説明では、閉じていれば開いて見せる
+    const t = app.active;
+    if (steps[i].sel.includes('diffpane') && t?.kind === 'compare' && t.view === 'text' && t.left && t.right) app.toggleDiffPane(t);
     requestAnimationFrame(() => {
       const el = document.querySelector(steps[i].sel) as HTMLElement | null;
       if (!el) {
@@ -90,7 +95,7 @@
         <span class="muted">{app.tourStep + 1} / {steps.length}</span>
       </div>
       <p>{step.text}</p>
-      {#if !rect && step.need}<p class="muted small">※ この部品は、比較またはプレビューを開くと表示されます。</p>{/if}
+      {#if !rect && step.need}<p class="muted small">※ {'note' in step ? step.note : 'この部品は、比較またはプレビューを開くと表示されます。'}</p>{/if}
       <div class="ft">
         <button class="btn subtle small" onclick={finish}>終了</button>
         <span class="sp"></span>

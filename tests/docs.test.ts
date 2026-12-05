@@ -1,0 +1,103 @@
+/**
+ * README（GitHub 用・リリース同梱用）の画像やリンク先が存在し、
+ * インストーラーに同梱するファイル（tauri.conf.json の resources）がそろっていることを確認する。
+ */
+import { describe, it, expect } from 'vitest';
+import tauriConf from '../src-tauri/tauri.conf.json';
+
+const DOCS = import.meta.glob(['../README.md', '../release/README.md', '../samples/README.md'], {
+  query: '?raw', import: 'default', eager: true,
+}) as Record<string, string>;
+
+/** a/b/../c → a/c（先頭の .. は残す） */
+function normalize(p: string): string {
+  const out: string[] = [];
+  for (const s of p.split('/')) {
+    if (s === '' || s === '.') continue;
+    if (s === '..' && out.length && out[out.length - 1] !== '..') out.pop();
+    else out.push(s);
+  }
+  return out.join('/');
+}
+
+/** リポジトリ内のファイル一覧（中身は読まない）。tests/ から見た相対パスに正規化する */
+const FILES = new Set(
+  Object.keys(import.meta.glob([
+    '../*', '../release/**/*', '../samples/**/*', '../scripts/**/*', '../tests/**/*',
+    '../src/**/*', '../src-tauri/*', '../src-tauri/icons/**/*', '../src-tauri/src/**/*', '../src-tauri/tests/**/*',
+  ])).map((k) => normalize('../tests/' + k)),
+);
+FILES.add('../tests/docs.test.ts');
+
+/** ファイル、またはファイルを含むフォルダが存在するか（p は tests/ から見た相対パス） */
+function exists(p: string): boolean {
+  const n = normalize(p);
+  if (FILES.has(n)) return true;
+  for (const f of FILES) if (f.startsWith(n.replace(/\/$/, '') + '/')) return true;
+  return false;
+}
+
+/** Markdown 内のローカルな画像・リンク先（http や # で始まるもの、コード中の例を除く） */
+function localTargets(md: string): string[] {
+  const out: string[] = [];
+  for (const m of md.replace(/```[\s\S]*?```/g, '').replace(/`[^`]*`/g, '').matchAll(/!?\[[^\]]*\]\(([^)\s]+)\)/g)) {
+    const t = m[1];
+    if (/^(https?:|mailto:|#)/.test(t)) continue;
+    out.push(decodeURIComponent(t.split('#')[0]));
+  }
+  return out;
+}
+
+describe.each(['README.md', 'release/README.md', 'samples/README.md'])('%s', (file) => {
+  const md = DOCS['../' + file];
+  const dir = '../' + file.split('/').slice(0, -1).join('/');
+
+  it('参照している画像・ファイルがすべて存在する', () => {
+    expect(md).toBeTruthy();
+    const missing = localTargets(md).filter((t) => !exists(`${dir}/${t}`));
+    expect(missing).toEqual([]);
+  });
+
+  it('画面の絵はアスキーアートではなく画像で示す', () => {
+    expect(md).not.toMatch(/[┌└├┬┴│].*[┐┘┤]/);
+  });
+});
+
+describe('リリース用 README', () => {
+  const md = DOCS['../release/README.md'];
+
+  it('主要な使い方と今回の機能を説明している', () => {
+    for (const k of ['インストール', 'Ctrl+O', 'プレビュー差分', '差分箇所のみ', 'スクロールを連動', 'メインと連動', '記入者', 'Markdown で書き出し', '外部通信', 'Mermaid', 'ショートカット']) {
+      expect(md, k).toContain(k);
+    }
+  });
+
+  it('インストーラーに README と画像を同梱する', () => {
+    const res = (tauriConf.bundle as { resources?: Record<string, string> }).resources ?? {};
+    expect(Object.values(res)).toContain('README.md');
+    for (const src of Object.keys(res)) expect(exists('../src-tauri/' + src), src).toBe(true); // src は src-tauri からの相対パス
+    // README が参照する画像は同梱先にもある
+    for (const t of localTargets(md)) expect(Object.values(res), t).toContain(t);
+  });
+});
+
+describe('はじめてのツアー', () => {
+  const SRC = import.meta.glob('../src/**/*.svelte', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+  const tour = SRC['../src/components/Tour.svelte'];
+  const others = Object.entries(SRC).filter(([k]) => !k.endsWith('Tour.svelte')).map(([, v]) => v).join('\n');
+
+  it('ツアーが指す部品（data-tour）がすべて画面に存在する', () => {
+    const names = [...tour.matchAll(/data-tour="([^"]+)"/g)].map((m) => m[1]);
+    expect(names.length).toBeGreaterThan(5);
+    expect(names.filter((n) => !others.includes(`data-tour="${n}"`))).toEqual([]);
+  });
+
+  it('比較の表示切替は下表示ボタン（Ctrl+J）で案内する', () => {
+    const toolbar = SRC['../src/components/Toolbar.svelte'];
+    expect(toolbar).toContain('data-tour="bottompane"');
+    expect(toolbar).not.toMatch(/t\.view === 'side'/); // 比較用の［テキスト／並列／見え消し］は置かない
+    expect(tour).toContain('Ctrl+J');
+    expect(DOCS['../release/README.md']).toContain('Ctrl+J');
+    expect(DOCS['../README.md']).toContain('Ctrl+J');
+  });
+});

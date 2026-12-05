@@ -249,7 +249,7 @@
       <section id="set-compare">
         <h3>比較</h3>
         <div class="row">
-          <div class="lbl"><strong>比較を開いたときの表示</strong><span>表示はツールバーや Ctrl+1/2/3 でいつでも切り替えられます。</span></div>
+          <div class="lbl"><strong>比較を開いたときの表示</strong><span>下のペインはツール バーの「下表示」ボタン（Ctrl+J）やペインの見出しでいつでも切り替えられます。</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.defaultCompareView} onchange={save}>
               <option value="text">テキスト比較のみ（WinMerge 形式）</option>
