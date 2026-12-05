@@ -29,7 +29,10 @@ export interface PopupState {
     blinkMode: 'off' | 'finite' | 'infinite';
   };
   categories: Category[];
+  /** コメントの既定の記入者 */
   userName: string;
+  authors: string[];
+  extraCategories: string[];
 }
 
 export type ToPopup = { type: 'state'; state: PopupState } | { type: 'select'; id: string | null };
@@ -37,6 +40,8 @@ export type ToPopup = { type: 'state'; state: PopupState } | { type: 'select'; i
 export type FromPopup =
   | { type: 'hello' }
   | { type: 'bye' }
-  | { type: 'addComment'; tabId: string; anchor: CommentAnchor; categoryId: string; body: string }
+  | { type: 'addComment'; tabId: string; anchor: CommentAnchor; category: string; author: string; body: string }
   | { type: 'selectComment'; tabId: string; id: string }
-  | { type: 'openLocal'; path: string };
+  | { type: 'openLocal'; path: string }
+  /** ポップアップで画面中央に表示している行（メインの差分ビューが追従する） */
+  | { type: 'scroll'; tabId: string; side: 'left' | 'right' | 'single'; line: number };

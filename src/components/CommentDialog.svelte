@@ -1,4 +1,17 @@
+<script lang="ts" module>
+  export interface CommentInput {
+    /** 分類名（既存の分類名なら その分類、それ以外は新しい分類として記録） */
+    category: string;
+    author: string;
+    body: string;
+  }
+</script>
+
 <script lang="ts">
+  /**
+   * コメントの追加・編集。分類と記入者は「プルダウンから選ぶ」か「直接入力」できる
+   * （レビュー会議で書記が他の人の発言を記録するときなど）。
+   */
   import type { Category } from '../lib/settings';
   import type { CommentAnchor, ReviewComment } from '../lib/types';
   import Icon from './Icon.svelte';
@@ -7,18 +20,25 @@
     anchor: CommentAnchor;
     editing: ReviewComment | null;
     categories: Category[];
+    /** 既定の記入者（直前に使った記入者、なければユーザー名） */
     author: string;
+    /** 記入者の候補（ユーザー名・最近使った名前・この文書のコメントの記入者） */
+    authors?: string[];
+    /** 分類の候補に追加する名前（設定にない、既存コメントで使われた分類） */
+    extraCategories?: string[];
     fileLabel: string;
-    onSave: (categoryId: string, body: string) => void;
+    onSave: (input: CommentInput) => void;
     onClose: () => void;
   }
-  let { anchor, editing, categories, author, fileLabel, onSave, onClose }: Props = $props();
-  let categoryId = $state('');
+  let { anchor, editing, categories, author, authors = [], extraCategories = [], fileLabel, onSave, onClose }: Props = $props();
+  let category = $state('');
+  let who = $state('');
   let body = $state('');
   let area: HTMLTextAreaElement;
 
   $effect.pre(() => {
-    categoryId = editing?.categoryId ?? categories[0]?.id ?? '';
+    category = editing?.categoryName ?? categories[0]?.name ?? '';
+    who = editing?.author ?? author;
     body = editing?.body ?? '';
   });
 
@@ -26,12 +46,17 @@
     area?.focus();
   });
 
+  const catNames = $derived([...new Set([...categories.map((c) => c.name), ...extraCategories])]);
+  const authorList = $derived([...new Set([author, ...authors].map((a) => a.trim()).filter(Boolean))]);
+  const colorOf = (name: string) => categories.find((c) => c.name === name.trim())?.color ?? '#707070';
+  const valid = $derived(!!body.trim() && !!category.trim() && !!who.trim());
+
   function save() {
-    if (!body.trim()) {
-      area.focus();
+    if (!valid) {
+      (!body.trim() ? area : document.querySelector<HTMLInputElement>(!category.trim() ? '#cd-cat' : '#cd-author'))?.focus();
       return;
     }
-    onSave(categoryId, body.trim());
+    onSave({ category: category.trim(), author: who.trim(), body: body.trim() });
     onClose();
   }
 
@@ -46,7 +71,7 @@
       const c = categories[Number(e.key) - 1];
       if (c) {
         e.preventDefault();
-        categoryId = c.id;
+        category = c.name;
       }
     }
   }
@@ -70,20 +95,32 @@
     {#if anchor.quote}
       <blockquote class="quote">{anchor.quote}</blockquote>
     {/if}
-    <div class="cats" role="radiogroup" aria-label="分類">
+    <div class="cats" role="radiogroup" aria-label="分類（クイック選択）">
       {#each categories as c, i}
-        <button class="cat" class:on={categoryId === c.id} style="--c:{c.color}" role="radio" aria-checked={categoryId === c.id} title="Alt+{i + 1}" onclick={() => (categoryId = c.id)}>
+        <button class="cat" class:on={category.trim() === c.name} style="--c:{c.color}" role="radio" aria-checked={category.trim() === c.name} title="Alt+{i + 1}" onclick={() => (category = c.name)}>
           <span class="dot"></span>{c.name}
         </button>
       {/each}
     </div>
+    <div class="meta">
+      <label class="fld">
+        <span>分類</span>
+        <span class="combo"><span class="dot" style="--c:{colorOf(category)}"></span><input id="cd-cat" class="input" list="cd-cat-list" bind:value={category} placeholder="選択または入力" autocomplete="off" /></span>
+      </label>
+      <label class="fld">
+        <span>記入者（発言者）</span>
+        <span class="combo"><Icon name="user" size={14} /><input id="cd-author" class="input" list="cd-author-list" bind:value={who} placeholder="選択または入力" autocomplete="off" /></span>
+      </label>
+      <datalist id="cd-cat-list">{#each catNames as n}<option value={n}></option>{/each}</datalist>
+      <datalist id="cd-author-list">{#each authorList as n}<option value={n}></option>{/each}</datalist>
+    </div>
     <textarea class="textarea" rows="6" placeholder="コメントを入力（Markdown 可）" bind:value={body} bind:this={area}></textarea>
     <footer>
-      <span class="muted"><Icon name="user" size={14} /> {author}</span>
+      <span class="muted hint">分類・記入者は一覧から選ぶか、直接入力できます</span>
       <span class="spacer"></span>
       <span class="muted hint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> で保存</span>
       <button class="btn" onclick={onClose}>キャンセル</button>
-      <button class="btn primary" onclick={save} disabled={!body.trim()}>保存</button>
+      <button class="btn primary" onclick={save} disabled={!valid}>保存</button>
     </footer>
   </div>
 </div>
@@ -170,6 +207,30 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
+    background: var(--c);
+  }
+  .meta {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .fld {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--fg2);
+  }
+  .combo {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .combo .input {
+    flex: 1;
+    min-width: 0;
+  }
+  .combo .dot {
     background: var(--c);
   }
   .textarea {

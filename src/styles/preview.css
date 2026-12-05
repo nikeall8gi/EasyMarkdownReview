@@ -431,3 +431,24 @@
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* ---- 差分のみ表示（変更のない部分を畳む） */
+.pv-gap {
+  display: none;
+}
+.diff-only .pv-gap {
+  display: block;
+  margin: 6px 0;
+  padding: 3px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--fg3);
+  background: var(--bg3);
+  border-top: 1px dashed var(--stroke1);
+  border-bottom: 1px dashed var(--stroke1);
+  user-select: none;
+}
+.diff-only .pv-row[data-status='same'],
+.diff-only .pv-inline > .pblk[data-status='same'] {
+  display: none;
+}

@@ -42,26 +42,10 @@
     api.defaultUserName().then((v) => (defaultUser = v)).catch(() => {});
   });
 
-  let spyLockUntil = 0;
+  /** 分類のページを切り替える（1 ページに 1 分類だけを表示） */
   function scrollTo(id: string) {
     current = id;
-    spyLockUntil = Date.now() + 800;
-    content?.querySelector(`#set-${id}`)?.scrollIntoView({ block: 'start' });
-  }
-
-  function onScroll() {
-    if (Date.now() < spyLockUntil) return;
-    if (content.scrollTop + content.clientHeight >= content.scrollHeight - 4) {
-      current = sections[sections.length - 1].id;
-      return;
-    }
-    const top = content.scrollTop + 40;
-    let cur = sections[0].id as string;
-    for (const sec of sections) {
-      const el = content.querySelector(`#set-${sec.id}`) as HTMLElement | null;
-      if (el && el.offsetTop <= top) cur = sec.id;
-    }
-    current = cur;
+    if (content) content.scrollTop = 0;
   }
 
   const save = () => app.saveSettingsSoon();
@@ -151,10 +135,11 @@
       <div class="ver muted">Version {info?.appVersion ?? __APP_VERSION__}</div>
     </aside>
 
-    <div class="content" bind:this={content} onscroll={onScroll}>
+    <div class="content" bind:this={content}>
       <button class="btn subtle icon closebtn" title="閉じる (Esc)" onclick={() => (app.overlay = 'none')}><Icon name="close" /></button>
 
       <!-- 一般 -->
+      {#if current === 'general'}
       <section id="set-general">
         <h3>一般</h3>
         <div class="row">
@@ -184,8 +169,10 @@
           </div>
         </div>
       </section>
+      {/if}
 
       <!-- コメント分類 -->
+      {#if current === 'categories'}
       <section id="set-categories">
         <h3>コメント分類</h3>
         <p class="desc">コメントを付けるときに選ぶ分類です。名前と色は自由に変更できます（Alt+1〜9 で選択）。書き出す Markdown にも分類ごとの件数が出力されます。</p>
@@ -206,8 +193,10 @@
           <button class="btn subtle" onclick={() => app.update('categories', DEFAULT_CATEGORIES.map((c) => ({ ...c })))}>既定に戻す</button>
         </div>
       </section>
+      {/if}
 
       <!-- 表示 -->
+      {#if current === 'display'}
       <section id="set-display">
         <h3>表示・フォント</h3>
         <p class="desc">既定値は WQHD（2560×1440）で読みやすいサイズです。作業中は <kbd>Ctrl</kbd>+ホイール、<kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> でも拡大縮小できます。</p>
@@ -231,19 +220,41 @@
           <div class="lbl"><strong>改行をそのまま表示</strong><span>Markdown の 1 行改行をプレビューでも改行として表示します（GitLab 風）。</span></div>
           <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.markdownBreaks} onchange={save} /><span>{s.markdownBreaks ? 'オン' : 'オフ'}</span></label></div>
         </div>
+        <div class="row">
+          <div class="lbl"><strong>テキスト比較の表示</strong><span>メニューの［表示］からも切り替えられます。</span></div>
+          <div class="ctl col">
+            <label class="chk"><input type="checkbox" bind:checked={s.showLineNumbers} onchange={save} />行番号を表示</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.showWhitespace} onchange={save} />空白（スペース・タブ）を表示</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.showEol} onchange={save} />改行（CR / LF）を表示</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.inlineDiff} onchange={save} />行内差異（変わった文字）を表示</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.syntaxHighlight} onchange={save} />シンタックス ハイライト（Markdown）</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.showLocationPane} onchange={save} />ロケーション ペイン（差分の位置）を表示</label>
+          </div>
+        </div>
+        <div class="row">
+          <div class="lbl"><strong>画面の構成</strong><span>非表示にしたメニュー バーは Alt+F などで再表示できます。</span></div>
+          <div class="ctl col">
+            <label class="chk"><input type="checkbox" bind:checked={s.showMenuBar} onchange={save} />メニュー バー</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.showToolbar} onchange={save} />ツール バー</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.showTabBar} onchange={save} />タブ バー</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.showStatusBar} onchange={save} />ステータス バー</label>
+          </div>
+        </div>
         <div class="acts"><button class="btn subtle" onclick={resetFonts}>フォント設定を既定に戻す</button></div>
       </section>
+      {/if}
 
       <!-- 比較 -->
+      {#if current === 'compare'}
       <section id="set-compare">
         <h3>比較</h3>
         <div class="row">
           <div class="lbl"><strong>比較を開いたときの表示</strong><span>表示はツールバーや Ctrl+1/2/3 でいつでも切り替えられます。</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.defaultCompareView} onchange={save}>
-              <option value="text">テキスト比較（WinMerge 形式）</option>
-              <option value="side">プレビュー並列</option>
-              <option value="inline">プレビュー見え消し</option>
+              <option value="text">テキスト比較のみ（WinMerge 形式）</option>
+              <option value="side">テキスト比較＋プレビュー差分（並列）</option>
+              <option value="inline">テキスト比較＋プレビュー差分（見え消し）</option>
             </select>
           </div>
         </div>
@@ -251,8 +262,8 @@
           <div class="lbl"><strong>変化点の点滅</strong><span>プレビュー差分で、変わった文字や図形を点滅させて目立たせます。</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.blinkMode} onchange={save}>
-              <option value="off">点滅しない</option>
-              <option value="finite">表示したときに数回点滅（推奨）</option>
+              <option value="off">点滅しない（既定）</option>
+              <option value="finite">表示したときに数回点滅</option>
               <option value="infinite">点滅し続ける</option>
             </select>
           </div>
@@ -285,6 +296,10 @@
           </div>
         </div>
         <div class="row">
+          <div class="lbl"><strong>Diff コンテキスト</strong><span>「同じ行を折りたたむ」がオンのとき、差分の前後に残す行数（0〜20）。</span></div>
+          <div class="ctl"><input class="input num" type="number" min="0" max="20" bind:value={s.diffContext} onchange={save} disabled={!s.collapseUnchanged} aria-label="Diff コンテキストの行数" /><span class="muted">行</span></div>
+        </div>
+        <div class="row">
           <div class="lbl"><strong>フォルダー比較</strong><span>比較するファイルの種類と改行コードの扱い。</span></div>
           <div class="ctl col">
             <label class="chk"><input type="checkbox" bind:checked={s.folderMarkdownOnly} onchange={save} />Markdown（.md など）のみ比較</label>
@@ -292,8 +307,10 @@
           </div>
         </div>
       </section>
+      {/if}
 
       <!-- Mermaid -->
+      {#if current === 'mermaid'}
       <section id="set-mermaid">
         <h3>Mermaid 図</h3>
         <p class="desc">
@@ -313,8 +330,10 @@
           </div>
         </div>
       </section>
+      {/if}
 
       <!-- Windows -->
+      {#if current === 'windows'}
       <section id="set-windows">
         <h3>Windows 連携</h3>
         {#if !app.isTauri}<p class="desc warnline">ブラウザーでの動作確認中のため、この項目は実際には反映されません。</p>{/if}
@@ -345,8 +364,10 @@
         </div>
         {#if pinNote}<p class="note card"><Icon name="info" size={16} />{pinNote}</p>{/if}
       </section>
+      {/if}
 
       <!-- セキュリティ -->
+      {#if current === 'security'}
       <section id="set-security">
         <h3>セキュリティ（外部通信）</h3>
         <div class="secbox card">
@@ -373,8 +394,10 @@
           </table>
         {/if}
       </section>
+      {/if}
 
       <!-- バージョン -->
+      {#if current === 'about'}
       <section id="set-about">
         <h3>バージョン情報</h3>
         <div class="about">
@@ -396,6 +419,7 @@
           </tbody>
         </table>
       </section>
+      {/if}
     </div>
   </div>
 </div>
@@ -480,8 +504,7 @@
   .content {
     flex: 1;
     overflow: auto;
-    padding: 8px 36px 120px;
-    scroll-behavior: smooth;
+    padding: 8px 36px 32px;
   }
   .closebtn {
     position: sticky;
@@ -491,7 +514,6 @@
   }
   section {
     padding: 18px 0 8px;
-    border-bottom: 1px solid var(--stroke3);
   }
   h3 {
     margin: 4px 0 10px;

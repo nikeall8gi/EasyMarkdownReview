@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildCommentsMarkdown, escapeCell, exportFileName, lineLabel, sortComments } from '../src/lib/exportMd';
-import { DEFAULT_CATEGORIES, defaultSettings, mergeSettings } from '../src/lib/settings';
+import { DEFAULT_CATEGORIES, defaultSettings, mergeSettings, resolveCategory } from '../src/lib/settings';
 import { applyLook, isTextInput, zoomDelta } from '../src/lib/ui';
 import type { ReviewComment } from '../src/lib/types';
 
@@ -110,6 +110,42 @@ describe('設定', () => {
   it('ユーザー定義の分類を保持する', () => {
     const cats = [{ id: 'c1', name: '要修正', color: '#ff0000' }];
     expect(mergeSettings({ categories: cats }, 'u').categories).toEqual(cats);
+  });
+});
+
+describe('コメントの分類・記入者（プルダウン選択または直接入力）', () => {
+  it('既存の分類名・ID はその分類になる', () => {
+    expect(resolveCategory(DEFAULT_CATEGORIES, DEFAULT_CATEGORIES[1].name)).toEqual({ id: DEFAULT_CATEGORIES[1].id, name: DEFAULT_CATEGORIES[1].name });
+    expect(resolveCategory(DEFAULT_CATEGORIES, '  ' + DEFAULT_CATEGORIES[0].name + ' ')).toEqual({ id: DEFAULT_CATEGORIES[0].id, name: DEFAULT_CATEGORIES[0].name });
+    expect(resolveCategory(DEFAULT_CATEGORIES, DEFAULT_CATEGORIES[2].id).id).toBe(DEFAULT_CATEGORIES[2].id);
+  });
+  it('設定にない名前は、その名前の分類として記録する', () => {
+    expect(resolveCategory(DEFAULT_CATEGORIES, '要望')).toEqual({ id: 'custom:要望', name: '要望' });
+  });
+  it('空欄なら先頭の分類', () => {
+    expect(resolveCategory(DEFAULT_CATEGORIES, '  ').id).toBe(DEFAULT_CATEGORIES[0].id);
+  });
+  it('最近使った記入者は文字列だけ・20 件まで保存する', () => {
+    const many = Array.from({ length: 30 }, (_, i) => '発言者' + i);
+    const s = mergeSettings({ recentAuthors: [...many, '', 3] }, 'me');
+    expect(s.recentAuthors).toEqual(many.slice(0, 20));
+  });
+});
+
+describe('既定値（今回の変更）', () => {
+  it('変化点の点滅は既定でオフ', () => {
+    expect(defaultSettings('a').blinkMode).toBe('off');
+  });
+  it('比較はテキスト＋下にプレビュー差分（並列）で開き、スクロールは連動する', () => {
+    const d = defaultSettings('a');
+    expect(d.defaultCompareView).toBe('side');
+    expect(d.diffPaneFollow).toBe(true);
+    expect(d.diffPaneDiffOnly).toBe(false);
+  });
+  it('プレビュー差分ペインの高さは 15〜85% に収める', () => {
+    expect(mergeSettings({ diffPaneRatio: 2 }, 'a').diffPaneRatio).toBe(0.85);
+    expect(mergeSettings({ diffPaneRatio: 0 }, 'a').diffPaneRatio).toBe(0.15);
+    expect(mergeSettings({ diffPaneRatio: 0.5 }, 'a').diffPaneRatio).toBe(0.5);
   });
 });
 

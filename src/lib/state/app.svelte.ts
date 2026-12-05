@@ -3,9 +3,9 @@
  * CodeMirror などの重いオブジェクトはリアクティブにせず controllers に保持する。
  */
 import { api, basename, dirname, isTauri } from '../api';
-import { defaultSettings, mergeSettings, type Settings } from '../settings';
+import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
-import type { CommentAnchor, FolderCompareResult, LaunchRequest, ReviewComment, ReviewData, TextDoc } from '../types';
+import type { CommentAnchor, FolderCompareResult, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
 import type { IconName } from '../icons';
 import type { PreviewOptions } from '../../components/PreviewPane.svelte';
 
@@ -39,6 +39,10 @@ export interface CompareTab extends TabBase {
   left: DocState | null;
   right: DocState | null;
   view: CompareView;
+  /** 側ごとの読み取り専用（「ファイルまたはフォルダーの選択」で指定） */
+  readonly?: { left: boolean; right: boolean };
+  /** テキスト比較の画面中央の行（下のプレビュー差分ペインを追従させる） */
+  sync?: { left: number; right: number };
 }
 
 export interface PreviewTab extends TabBase {
@@ -62,9 +66,29 @@ export interface FolderTab {
   version: number;
   diffIndex: number;
   diffCount: number;
+  /** フォルダー比較の条件（未指定は設定の値） */
+  markdownOnly?: boolean;
+  recursive?: boolean;
 }
 
-export type Tab = CompareTab | PreviewTab | FolderTab;
+/** WinMerge の「ファイルまたはフォルダーの選択」に相当する画面 */
+export interface SelectTab {
+  id: string;
+  kind: 'select';
+  title: string;
+  left: string;
+  right: string;
+  leftReadonly: boolean;
+  rightReadonly: boolean;
+  /** フォルダー比較のフィルター：md = Markdown のみ / all = すべてのファイル */
+  filter: 'md' | 'all';
+  recursive: boolean;
+  version: number;
+  diffIndex: number;
+  diffCount: number;
+}
+
+export type Tab = CompareTab | PreviewTab | FolderTab | SelectTab;
 export type DocTab = CompareTab | PreviewTab;
 
 export interface FindQuery {
@@ -87,8 +111,21 @@ export interface ViewController {
   replace?(q: FindQuery, replacement: string, all: boolean): number;
   goToLine?(line: number): void;
   revealComment?(c: ReviewComment): void;
+  /** 指定した側の行が画面中央に来るようにスクロールする（ポップアップ・下ペインとの連動） */
+  scrollToLine?(side: Side, line: number): void;
   commentAtCursor?(): CommentAnchor | null;
   selectAll?(): void;
+  // ---- 編集メニュー（WinMerge 互換）
+  undo?(): void;
+  redo?(): void;
+  cut?(): void;
+  copy?(): void;
+  paste?(): void;
+  /** 現在の差分（行内差異）を選択する（F4） */
+  selectDiff?(): void;
+  toggleBookmark?(): void;
+  nextBookmark?(dir: 1 | -1): void;
+  clearBookmarks?(): void;
 }
 
 export interface MenuItem {
@@ -115,6 +152,7 @@ function toDocState(d: TextDoc): DocState {
   return { path: d.path, name: d.name, text, saved: text, encoding: d.encoding, bom: d.bom, eol: d.eol, modified: d.modified, dirty: false };
 }
 
+
 export function isDocTab(t: Tab | undefined | null): t is DocTab {
   return !!t && (t.kind === 'compare' || t.kind === 'preview');
 }
@@ -128,6 +166,8 @@ class AppState {
   overlay = $state<'none' | 'settings' | 'help'>('none');
   tourStep = $state(-1);
   findMode = $state<'none' | 'find' | 'replace'>('none');
+  /** 最後に検索した条件（検索ダイアログを閉じた後の F3 / Shift+F3 で使う） */
+  lastFind = $state<(FindQuery & { noWrap?: boolean }) | null>(null);
   goToLineOpen = $state(false);
   commentDialog = $state<{ tabId: string; anchor: CommentAnchor; editing: ReviewComment | null } | null>(null);
   contextMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -298,7 +338,57 @@ class AppState {
     if (!this.settings.treeRoot) this.update('treeRoot', dirname(doc.path));
   }
 
-  async openFolderCompare(left: string, right: string) {
+  /** 「ファイルまたはフォルダーの選択」タブを開く（既にあればそこへ値を入れる） */
+  openSelect(left = '', right = '') {
+    const existing = this.tabs.find((t) => t.kind === 'select') as SelectTab | undefined;
+    if (existing) {
+      if (left) existing.left = left;
+      if (right) existing.right = right;
+      existing.version++;
+      return this.activate(existing.id);
+    }
+    this.pushTab({
+      id: newId('sel'),
+      kind: 'select',
+      title: 'ファイルまたはフォルダーの選択',
+      left: left || (this.selectedLeft ?? ''),
+      right,
+      leftReadonly: false,
+      rightReadonly: false,
+      filter: this.settings.folderMarkdownOnly ? 'md' : 'all',
+      recursive: true,
+      version: 0,
+      diffIndex: -1,
+      diffCount: 0,
+    });
+  }
+
+  /** 選択タブの内容で比較を開始する。開始できたら選択タブを閉じる（WinMerge と同じ） */
+  async runSelect(tab: SelectTab, view?: CompareView): Promise<string | null> {
+    const l = tab.left.trim().replace(/^"|"$/g, '');
+    const r = tab.right.trim().replace(/^"|"$/g, '');
+    if (!l) return '左側（1 番目）のファイルまたはフォルダーを指定してください';
+    const [kl, kr] = await Promise.all([api.pathKind(l), r ? api.pathKind(r) : Promise.resolve('none' as const)]);
+    if (kl === 'none') return '左側（1 番目）のパスが無効です！';
+    if (r && kr === 'none') return '右側（2 番目）のパスが無効です！';
+    if (r && kl !== kr) return 'ファイルとフォルダーは比較できません';
+    const id = tab.id;
+    if (kl === 'dir') {
+      if (!r) return '右側（2 番目）のフォルダーを指定してください';
+      await this.openFolderCompare(l, r, { markdownOnly: tab.filter === 'md', recursive: tab.recursive });
+    } else if (!r) {
+      await this.openPreview(l);
+    } else {
+      await this.openCompare(l, r, view);
+      const c = this.active;
+      if (c?.kind === 'compare') c.readonly = { left: tab.leftReadonly, right: tab.rightReadonly };
+    }
+    const idx = this.tabs.findIndex((t) => t.id === id);
+    if (idx >= 0) this.tabs.splice(idx, 1);
+    return null;
+  }
+
+  async openFolderCompare(left: string, right: string, opts: { markdownOnly?: boolean; recursive?: boolean } = {}) {
     const tab: FolderTab = {
       id: newId('fld'),
       kind: 'folder',
@@ -313,6 +403,8 @@ class AppState {
       version: 0,
       diffIndex: -1,
       diffCount: 0,
+      markdownOnly: opts.markdownOnly,
+      recursive: opts.recursive,
     };
     this.pushTab(tab);
     this.remember('folder', [left, right]);
@@ -326,11 +418,11 @@ class AppState {
     t.error = '';
     try {
       t.result = await api.compareFolders(t.left, t.right, {
-        markdownOnly: this.settings.folderMarkdownOnly,
+        markdownOnly: t.markdownOnly ?? this.settings.folderMarkdownOnly,
         ignoreEol: this.settings.folderIgnoreEol,
         ignoreWhitespace: this.settings.ignoreWhitespace !== 'none',
         ignoreCase: this.settings.ignoreCase,
-        recursive: true,
+        recursive: t.recursive ?? true,
       });
     } catch (e) {
       t.error = String(e);
@@ -355,6 +447,7 @@ class AppState {
     const t = this.active;
     if (!t) return;
     if (t.kind === 'folder') return this.runFolderCompare(t.id);
+    if (t.kind === 'select') return;
     if (tabDirty(t) && !window.confirm('保存していない変更を破棄して再読み込みしますか？')) return;
     if (t.kind === 'compare') {
       if (t.left) t.left = (await this.loadDoc(t.left.path)) ?? t.left;
@@ -445,6 +538,14 @@ class AppState {
     if (paths.length === 0) return;
     const kinds = await Promise.all(paths.slice(0, 2).map((p) => api.pathKind(p)));
     const t = this.active;
+    // 「ファイルまたはフォルダーの選択」画面：ドロップした欄（または空いている欄）へ入れる
+    if (t?.kind === 'select') {
+      if (paths.length >= 2) [t.left, t.right] = [paths[0], paths[1]];
+      else if (targetSide === 'right' || (!targetSide && t.left && !t.right)) t.right = paths[0];
+      else t.left = paths[0];
+      t.version++;
+      return;
+    }
     if (targetSide && t?.kind === 'compare' && kinds[0] === 'file') {
       return this.setCompareSide(t, targetSide, paths[0]);
     }
@@ -497,15 +598,38 @@ class AppState {
     this.commentDialog = { tabId, anchor, editing };
   }
 
-  saveComment(tabId: string, anchor: CommentAnchor, categoryId: string, body: string, editing: ReviewComment | null) {
+  /** 直前に使った記入者（書記が同じ人の発言を続けて記録しやすいように。アプリ起動中のみ） */
+  lastAuthor = $state('');
+
+  /** コメント入力の記入者候補 */
+  authorCandidates(t?: Tab | null): string[] {
+    const fromDoc = isDocTab(t) ? t.comments.map((c) => c.author) : [];
+    return [...new Set([this.settings.userName, ...this.settings.recentAuthors, ...fromDoc].map((a) => a?.trim()).filter(Boolean))];
+  }
+
+  /** 設定にない分類名のうち、この文書のコメントで使われているもの */
+  extraCategoryNames(t?: Tab | null): string[] {
+    if (!isDocTab(t)) return [];
+    const known = new Set(this.settings.categories.map((c) => c.name));
+    return [...new Set(t.comments.map((c) => c.categoryName).filter((n) => n && !known.has(n)))];
+  }
+
+  saveComment(tabId: string, anchor: CommentAnchor, input: { category: string; author?: string; body: string }, editing: ReviewComment | null) {
     const t = this.tabs.find((x) => x.id === tabId);
     if (!isDocTab(t)) return;
-    const cat = this.settings.categories.find((c) => c.id === categoryId) ?? this.settings.categories[0];
+    const body = input.body;
+    const cat = resolveCategory(this.settings.categories, input.category);
+    const author = input.author?.trim() || this.settings.userName;
+    this.lastAuthor = author;
+    if (author !== this.settings.userName && !this.settings.recentAuthors.includes(author)) {
+      this.update('recentAuthors', [author, ...this.settings.recentAuthors].slice(0, 20));
+    }
     if (editing) {
       const c = t.comments.find((x) => x.id === editing.id);
       if (c) {
         c.categoryId = cat.id;
         c.categoryName = cat.name;
+        c.author = author;
         c.body = body;
         c.updatedAt = new Date().toISOString();
       }
@@ -521,7 +645,7 @@ class AppState {
         quote: anchor.quote,
         categoryId: cat.id,
         categoryName: cat.name,
-        author: this.settings.userName,
+        author,
         body,
         createdAt: new Date().toISOString(),
         status: 'open',

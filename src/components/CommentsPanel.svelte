@@ -21,6 +21,8 @@
   function catColor(c: ReviewComment) {
     return app.settings.categories.find((x) => x.id === c.categoryId)?.color ?? '#707070';
   }
+  /** 設定にない（直接入力された）分類 */
+  const extraCats = $derived(tab ? [...new Map(tab.comments.filter((c) => !app.settings.categories.some((x) => x.id === c.categoryId)).map((c) => [c.categoryId, c.categoryName])).entries()] : []);
 
   function select(c: ReviewComment) {
     app.selectedCommentId = c.id;
@@ -80,6 +82,9 @@
         <button class="chip" class:on={filterCat === 'all'} onclick={() => (filterCat = 'all')}>すべて</button>
         {#each app.settings.categories as c}
           <button class="chip" class:on={filterCat === c.id} style="--c:{c.color}" onclick={() => (filterCat = c.id)}><span class="dot"></span>{c.name}</button>
+        {/each}
+        {#each extraCats as [id, name]}
+          <button class="chip" class:on={filterCat === id} style="--c:#707070" onclick={() => (filterCat = id)}><span class="dot"></span>{name}</button>
         {/each}
       </div>
       <select class="select small" bind:value={filterStatus} aria-label="状態で絞り込み">

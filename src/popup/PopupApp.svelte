@@ -8,7 +8,7 @@
   import PreviewPane from '../components/PreviewPane.svelte';
   import CommentDialog from '../components/CommentDialog.svelte';
   import ContextMenu from '../components/ContextMenu.svelte';
-  import FindBar from '../components/FindBar.svelte';
+  import FindDialog from '../components/FindDialog.svelte';
   import Icon from '../components/Icon.svelte';
   import { app, type MenuItem } from '../lib/state/app.svelte';
   import { api, basename } from '../lib/api';
@@ -23,14 +23,22 @@
   let dialog = $state<CommentAnchor | null>(null);
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   let findOpen = $state(false);
-  let findbar = $state<FindBar | null>(null);
+  let findbar = $state<FindDialog | null>(null);
   let counts = $state({ total: 0, index: -1 });
+  /** 差分箇所のみ表示するか（このウィンドウの設定。ローカルストレージに保存） */
+  let diffOnly = $state(localStorage.getItem('emr-popup-diff-only') === '1');
+  /** スクロールをメインの差分ビューに連動させるか */
+  let syncScroll = $state(localStorage.getItem('emr-popup-sync') !== '0');
+  $effect(() => {
+    localStorage.setItem('emr-popup-diff-only', diffOnly ? '1' : '0');
+    localStorage.setItem('emr-popup-sync', syncScroll ? '1' : '0');
+  });
   let bc: BroadcastChannel;
 
   const mode = $derived(st ? (st.compare ? (localMode ?? (st.mode === 'single' ? 'side' : st.mode)) : 'single') : 'single');
   const opts = $derived(st ? { ...st.opts, fontSize: Math.round((st.opts.fontSize * zoom) / 100) } : null);
 
-  // FindBar などはアクティブタブのコントローラーを使うので、ポップアップ用の ID を割り当てる
+  // FindDialog などはアクティブタブのコントローラーを使うので、ポップアップ用の ID を割り当てる
   app.activeId = 'popup';
 
   function send(m: FromPopup) {
@@ -125,6 +133,9 @@
         <button class:on={mode === 'side'} role="radio" aria-checked={mode === 'side'} onclick={() => (localMode = 'side')}><Icon name="columns" size={16} />並列</button>
         <button class:on={mode === 'inline'} role="radio" aria-checked={mode === 'inline'} onclick={() => (localMode = 'inline')}><Icon name="strike" size={16} />見え消し</button>
       </div>
+      <label class="chk" title="変更のないブロックを畳み、差分のある箇所だけを表示します">
+        <input type="checkbox" bind:checked={diffOnly} />差分箇所のみ
+      </label>
       <div class="nav">
         <button class="btn subtle icon small" title="前の変更 (Alt+↑)" onclick={() => app.controller()?.prev()}><Icon name="up" size={16} /></button>
         <span class="cnt">{counts.total ? `${counts.index >= 0 ? counts.index + 1 : '-'} / ${counts.total}` : '変更なし'}</span>
@@ -132,6 +143,9 @@
       </div>
     {/if}
     <span class="sp"></span>
+    <label class="chk" title="このウィンドウでスクロールすると、メインウィンドウの差分ビューも同じ箇所を表示します">
+      <input type="checkbox" bind:checked={syncScroll} />メインと連動
+    </label>
     <button class="btn subtle icon small" title="検索 (Ctrl+F)" onclick={openFind}><Icon name="search" size={16} /></button>
     <button class="btn subtle small" title="文字サイズを元に戻す (Ctrl+0)" onclick={() => (zoom = 100)}>{zoom}%</button>
   </header>
@@ -139,6 +153,8 @@
     {#if st && opts && (st.single || (st.left && st.right))}
       {#key st.tabId}
         <PreviewPane
+          diffOnly={!!st.compare && diffOnly}
+          onViewLine={(side, line) => syncScroll && st?.tabId && send({ type: 'scroll', tabId: st.tabId, side, line })}
           {mode}
           left={st.left}
           right={st.right}
@@ -164,7 +180,7 @@
       </div>
     {/if}
     {#if findOpen}
-      <FindBar bind:this={findbar} replaceMode={false} canReplace={false} onClose={() => (findOpen = false)} />
+      <FindDialog bind:this={findbar} replaceMode={false} canReplace={false} onClose={() => (findOpen = false)} />
     {/if}
   </main>
 </div>
@@ -176,8 +192,10 @@
     editing={null}
     categories={st.categories}
     author={st.userName}
+    authors={st.authors}
+    extraCategories={st.extraCategories}
     fileLabel={basename(fileOf(a))}
-    onSave={(categoryId, body) => st?.tabId && send({ type: 'addComment', tabId: st.tabId, anchor: $state.snapshot(a), categoryId, body })}
+    onSave={(input) => st?.tabId && send({ type: 'addComment', tabId: st.tabId, anchor: $state.snapshot(a), ...input })}
     onClose={() => (dialog = null)}
   />
 {/if}
@@ -249,6 +267,14 @@
     min-width: 60px;
     text-align: center;
     font-size: 12px;
+  }
+  .chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    user-select: none;
+    white-space: nowrap;
   }
   .sp {
     flex: 1;

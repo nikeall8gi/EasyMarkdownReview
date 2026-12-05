@@ -15,10 +15,14 @@
     Decoration,
     gutter,
     GutterMarker,
+    highlightWhitespace,
+    ViewPlugin,
+    WidgetType,
     type DecorationSet,
+    type ViewUpdate,
   } from '@codemirror/view';
-  import { EditorState, Compartment, StateField, StateEffect, RangeSetBuilder, type Extension } from '@codemirror/state';
-  import { history, historyKeymap, defaultKeymap } from '@codemirror/commands';
+  import { EditorState, Compartment, StateField, StateEffect, RangeSet, RangeSetBuilder, type Extension } from '@codemirror/state';
+  import { history, historyKeymap, defaultKeymap, undo, redo } from '@codemirror/commands';
   import {
     search,
     SearchQuery,
@@ -32,7 +36,7 @@
     searchPanelOpen,
   } from '@codemirror/search';
   import { app, type CompareTab, type FindQuery, type ViewController } from '../lib/state/app.svelte';
-  import { makeLineDiff, needsOverride } from '../lib/diff/lineDiff';
+  import { chooseDiffConfig } from '../lib/diff/lineDiff';
   import { mdLanguage, mdHighlight } from '../lib/editor/mdmode';
   import type { CommentAnchor, ReviewComment } from '../lib/types';
   import Icon from './Icon.svelte';
@@ -50,6 +54,128 @@
 
   const roComp = new Compartment();
   const wrapComp = new Compartment();
+  const wsComp = new Compartment();
+  const eolComp = new Compartment();
+  const lnComp = new Compartment();
+  const hlComp = new Compartment();
+
+  // ---------------------------------------------------------------- 改行の表示（表示 → 改行を表示）
+  class EolWidget extends WidgetType {
+    readonly label: string;
+    constructor(label: string) {
+      super();
+      this.label = label;
+    }
+    eq(o: EolWidget) {
+      return o.label === this.label;
+    }
+    toDOM() {
+      const s = document.createElement('span');
+      s.className = 'cm-emr-eol';
+      s.textContent = this.label;
+      s.setAttribute('aria-hidden', 'true');
+      return s;
+    }
+    ignoreEvent() {
+      return true;
+    }
+  }
+  function eolMarks(eol: string): Extension {
+    const widget = new EolWidget(eol === 'CRLF' ? '␍␊' : eol === 'CR' ? '␍' : '␊');
+    const build = (v: EditorView) => {
+      const b = new RangeSetBuilder<Decoration>();
+      const doc = v.state.doc;
+      for (const { from, to } of v.visibleRanges) {
+        let pos = from;
+        while (pos <= to) {
+          const line = doc.lineAt(pos);
+          if (line.number < doc.lines) b.add(line.to, line.to, Decoration.widget({ widget, side: 1 }));
+          pos = line.to + 1;
+        }
+      }
+      return b.finish();
+    };
+    return ViewPlugin.fromClass(
+      class {
+        decorations: DecorationSet;
+        constructor(v: EditorView) {
+          this.decorations = build(v);
+        }
+        update(u: ViewUpdate) {
+          if (u.docChanged || u.viewportChanged) this.decorations = build(u.view);
+        }
+      },
+      { decorations: (p) => p.decorations },
+    );
+  }
+  const eolExt = (side: 'left' | 'right'): Extension => (app.settings.showEol ? eolMarks((side === 'left' ? tab.left?.eol : tab.right?.eol) ?? 'LF') : []);
+
+  // ---------------------------------------------------------------- ブックマーク（Ctrl+F2 / F2 / Shift+F2）
+  const toggleBm = StateEffect.define<number>();
+  const clearBm = StateEffect.define<null>();
+  class BmMarker extends GutterMarker {
+    toDOM() {
+      const s = document.createElement('span');
+      s.className = 'cm-emr-bm';
+      s.title = 'ブックマーク（クリックで解除）';
+      return s;
+    }
+  }
+  const bmMarker = new BmMarker();
+  const bmField = StateField.define<RangeSet<GutterMarker>>({
+    create: () => RangeSet.empty,
+    update(set, tr) {
+      set = set.map(tr.changes);
+      for (const e of tr.effects) {
+        if (e.is(toggleBm)) {
+          const pos = e.value;
+          let has = false;
+          set.between(pos, pos, (from) => {
+            if (from === pos) has = true;
+          });
+          set = has ? set.update({ filter: (from) => from !== pos }) : set.update({ add: [bmMarker.range(pos)], sort: true });
+        } else if (e.is(clearBm)) set = RangeSet.empty;
+      }
+      return set;
+    },
+  });
+  const bmGutter = gutter({
+    class: 'cm-emr-bmgutter',
+    markers: (v) => v.state.field(bmField),
+    initialSpacer: () => bmMarker,
+    domEventHandlers: {
+      mousedown(view, line) {
+        view.dispatch({ effects: toggleBm.of(line.from) });
+        return true;
+      },
+    },
+  });
+  const bmLineDeco = EditorView.decorations.compute([bmField], (state) => {
+    const b = new RangeSetBuilder<Decoration>();
+    for (const it = state.field(bmField).iter(); it.value; it.next()) b.add(it.from, it.from, Decoration.line({ class: 'cm-emr-bmline' }));
+    return b.finish();
+  });
+  function bookmarkLines(v: EditorView): number[] {
+    const out: number[] = [];
+    for (const it = v.state.field(bmField).iter(); it.value; it.next()) out.push(v.state.doc.lineAt(it.from).number);
+    return out;
+  }
+  function toggleBookmark() {
+    const v = lastFocused ?? mv?.b;
+    if (!v) return;
+    v.dispatch({ effects: toggleBm.of(v.state.doc.lineAt(v.state.selection.main.head).from) });
+  }
+  function nextBookmark(dir: 1 | -1) {
+    const v = lastFocused ?? mv?.b;
+    if (!v) return;
+    const lines = bookmarkLines(v);
+    if (!lines.length) return app.toast('ブックマークはありません（Ctrl+F2 で設定）', 'info', 2000);
+    const cur = v.state.doc.lineAt(v.state.selection.main.head).number;
+    const n = dir > 0 ? (lines.find((l) => l > cur) ?? lines[0]) : ([...lines].reverse().find((l) => l < cur) ?? lines[lines.length - 1]);
+    const pos = v.state.doc.line(n).from;
+    v.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
+    v.focus();
+  }
 
   // ---------------------------------------------------------------- 選択中の差分（赤）
   const setCurrent = StateEffect.define<{ from: number; to: number } | null>();
@@ -127,22 +253,32 @@
     return { dom, top: true };
   };
 
+  /** 編集モードでない、またはその側が読み取り専用に指定されている */
+  function isReadOnly(side: 'left' | 'right'): boolean {
+    return !app.settings.editMode || !!tab.readonly?.[side];
+  }
+
   function sideOf(view: EditorView): 'left' | 'right' {
     return view === mv?.a ? 'left' : 'right';
   }
 
   function extensions(side: 'left' | 'right'): Extension[] {
     return [
-      lineNumbers(),
+      lnComp.of(app.settings.showLineNumbers ? lineNumbers() : []),
+      bmGutter,
+      bmField,
+      bmLineDeco,
       commentGutter,
       highlightActiveLineGutter(),
       highlightActiveLine(),
       drawSelection(),
       history(),
-      roComp.of(EditorState.readOnly.of(!app.settings.editMode)),
+      roComp.of(EditorState.readOnly.of(isReadOnly(side))),
       wrapComp.of(app.settings.wordWrap ? EditorView.lineWrapping : []),
+      wsComp.of(app.settings.showWhitespace ? highlightWhitespace() : []),
+      eolComp.of(eolExt(side)),
       mdLanguage,
-      mdHighlight,
+      hlComp.of(app.settings.syntaxHighlight ? mdHighlight : []),
       search({ top: true, createPanel: hiddenPanel }),
       currentField,
       commentField,
@@ -171,7 +307,7 @@
 
   function diffConfig() {
     const o = { ignoreWhitespace: app.settings.ignoreWhitespace, ignoreCase: app.settings.ignoreCase, ignoreBlankLines: app.settings.ignoreBlankLines };
-    return needsOverride(o) ? { override: makeLineDiff(o) } : { scanLimit: 5000, timeout: 1500 };
+    return chooseDiffConfig(o, tab.left?.text.length ?? 0, tab.right?.text.length ?? 0);
   }
 
   let builtWidth = 0;
@@ -180,6 +316,8 @@
 
   function build() {
     const scroll = mv?.dom.scrollTop ?? 0;
+    // 作り直してもブックマークを保つ
+    const keepBm = mv ? { left: bookmarkLines(mv.a), right: bookmarkLines(mv.b) } : null;
     // 編集中の内容を失わないよう、作り直す前に状態へ反映
     if (mv && app.settings.editMode) {
       for (const k of Object.keys(syncTimer)) clearTimeout(syncTimer[k]);
@@ -200,9 +338,9 @@
       a: { doc: tab.left.text, extensions: extensions('left') },
       b: { doc: tab.right.text, extensions: extensions('right') },
       parent: host,
-      highlightChanges: true,
+      highlightChanges: app.settings.inlineDiff,
       gutter: true,
-      collapseUnchanged: app.settings.collapseUnchanged ? { margin: 3, minSize: 6 } : undefined,
+      collapseUnchanged: app.settings.collapseUnchanged ? { margin: app.settings.diffContext, minSize: Math.max(4, app.settings.diffContext * 2 + 1) } : undefined,
       diffConfig: diffConfig(),
     });
     mv.a.dom.dataset.dropSide = 'left';
@@ -210,6 +348,12 @@
     mv.dom.addEventListener('scroll', scheduleMeasure, { passive: true });
     mv.dom.scrollTop = scroll;
     lastFocused = mv.b;
+    if (keepBm) {
+      for (const [v, lines] of [[mv.a, keepBm.left], [mv.b, keepBm.right]] as const) {
+        const effects = lines.filter((n) => n <= v.state.doc.lines).map((n) => toggleBm.of(v.state.doc.line(n).from));
+        if (effects.length) v.dispatch({ effects });
+      }
+    }
     applyComments();
     updateCounts();
     scheduleMeasure();
@@ -295,6 +439,10 @@
     const list = chunks();
     const c = list[current] ?? list[cursorChunkIndex(lastFocused ?? mv.b, true)];
     if (!c) return;
+    if (isReadOnly(toRight ? 'right' : 'left')) {
+      app.toast(`${toRight ? '右' : '左'}側は読み取り専用です`, 'warning');
+      return;
+    }
     const [src, dst, sFrom, sTo, dFrom, dTo] = toRight ? [mv.a, mv.b, c.fromA, c.toA, c.fromB, c.toB] : [mv.b, mv.a, c.fromB, c.toB, c.fromA, c.toA];
     let insert = src.state.sliceDoc(sFrom, Math.max(sFrom, sTo - 1));
     if (sFrom !== sTo && dTo <= dst.state.doc.length) insert += src.state.lineBreak;
@@ -420,6 +568,34 @@
       return { top: (top / H) * 100, h: Math.max(0.35, ((bottom - top) / H) * 100), cur: i === current };
     });
     viewport = { top: (sc.scrollTop / H) * 100, h: (sc.clientHeight / H) * 100 };
+    reportCenter();
+  }
+
+  // ---------------------------------------------------------------- 下のプレビュー差分ペイン・ポップアップとの連動
+  /** 画面中央に表示している左右の行番号を状態へ書き出す（プレビュー差分ペインが追従する） */
+  function reportCenter() {
+    if (!mv) return;
+    const sc = mv.dom;
+    const r = sc.getBoundingClientRect();
+    const y = r.top + sc.clientHeight / 2;
+    const lineAt = (v: EditorView) => {
+      const h = Math.max(0, Math.min(v.contentHeight - 1, y - v.documentTop));
+      return v.state.doc.lineAt(v.lineBlockAtHeight(h).from).number;
+    };
+    const next = { left: lineAt(mv.a), right: lineAt(mv.b) };
+    if (tab.sync?.left !== next.left || tab.sync?.right !== next.right) tab.sync = next;
+  }
+
+  /** 指定した側の行が画面中央に来るようにスクロールする */
+  function scrollToLine(side: 'left' | 'right' | 'single', line: number) {
+    if (!mv) return;
+    const v = side === 'left' ? mv.a : mv.b;
+    const n = Math.min(Math.max(1, line), v.state.doc.lines);
+    const blk = v.lineBlockAt(v.state.doc.line(n).from);
+    const sc = mv.dom;
+    const top = blk.top + v.documentTop - sc.getBoundingClientRect().top + sc.scrollTop;
+    sc.scrollTop = Math.max(0, top + blk.height / 2 - sc.clientHeight / 2);
+    scheduleMeasure();
   }
 
   function onMapClick(e: MouseEvent) {
@@ -474,7 +650,60 @@
         v.focus();
       },
       revealComment: reveal,
+      scrollToLine,
       commentAtCursor: () => (mv ? anchorOf(lastFocused ?? mv.b) : null),
+      selectAll() {
+        const v = lastFocused ?? mv?.b;
+        if (!v) return;
+        v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } });
+        v.focus();
+      },
+      undo() {
+        const v = lastFocused ?? mv?.b;
+        if (v && !isReadOnly(sideOf(v))) undo(v);
+      },
+      redo() {
+        const v = lastFocused ?? mv?.b;
+        if (v && !isReadOnly(sideOf(v))) redo(v);
+      },
+      copy() {
+        const v = lastFocused ?? mv?.b;
+        const s = v?.state.selection.main;
+        if (v && s && !s.empty) navigator.clipboard.writeText(v.state.sliceDoc(s.from, s.to)).catch(() => {});
+      },
+      cut() {
+        const v = lastFocused ?? mv?.b;
+        const s = v?.state.selection.main;
+        if (!v || !s || s.empty || isReadOnly(sideOf(v))) return;
+        navigator.clipboard.writeText(v.state.sliceDoc(s.from, s.to)).catch(() => {});
+        v.dispatch({ changes: { from: s.from, to: s.to }, userEvent: 'delete.cut' });
+      },
+      paste() {
+        const v = lastFocused ?? mv?.b;
+        if (!v || isReadOnly(sideOf(v))) return;
+        navigator.clipboard
+          .readText()
+          .then((t) => v.dispatch(v.state.replaceSelection(t), { userEvent: 'input.paste' }))
+          .catch(() => app.toast('クリップボードを読み取れませんでした。本文をクリックして Ctrl+V を押してください', 'warning'));
+      },
+      selectDiff() {
+        if (!mv) return;
+        const v = lastFocused ?? mv.b;
+        const list = chunks();
+        const c = list[current] ?? list[cursorChunkIndex(v, true)];
+        if (!c) return app.toast('差分はありません', 'info', 1500);
+        const left = v === mv.a;
+        const from = left ? c.fromA : c.fromB;
+        const to = Math.max(from, (left ? c.toA : c.toB) - 1);
+        v.dispatch({ selection: { anchor: from, head: Math.min(to, v.state.doc.length) }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+        v.focus();
+      },
+      toggleBookmark,
+      nextBookmark,
+      clearBookmarks() {
+        mv?.a.dispatch({ effects: clearBm.of(null) });
+        mv?.b.dispatch({ effects: clearBm.of(null) });
+      },
     };
     app.controllers.set(tab.id, ctl);
   });
@@ -517,12 +746,38 @@
     void app.settings.ignoreCase;
     void app.settings.ignoreBlankLines;
     void app.settings.collapseUnchanged;
+    void app.settings.diffContext;
+    void app.settings.inlineDiff;
     untrack(build);
   });
 
   $effect(() => {
-    const ro = !app.settings.editMode;
-    untrack(() => mv && [mv.a, mv.b].forEach((v) => v.dispatch({ effects: roComp.reconfigure(EditorState.readOnly.of(ro)) })));
+    const ro = { left: isReadOnly('left'), right: isReadOnly('right') };
+    untrack(() => {
+      mv?.a.dispatch({ effects: roComp.reconfigure(EditorState.readOnly.of(ro.left)) });
+      mv?.b.dispatch({ effects: roComp.reconfigure(EditorState.readOnly.of(ro.right)) });
+    });
+  });
+
+  $effect(() => {
+    const ws = app.settings.showWhitespace;
+    const ln = app.settings.showLineNumbers;
+    const hl = app.settings.syntaxHighlight;
+    void app.settings.showEol;
+    untrack(() => {
+      if (!mv) return;
+      for (const [v, side] of [[mv.a, 'left'], [mv.b, 'right']] as const) {
+        v.dispatch({
+          effects: [
+            wsComp.reconfigure(ws ? highlightWhitespace() : []),
+            lnComp.reconfigure(ln ? lineNumbers() : []),
+            hlComp.reconfigure(hl ? mdHighlight : []),
+            eolComp.reconfigure(eolExt(side)),
+          ],
+        });
+      }
+      scheduleMeasure();
+    });
   });
 
   $effect(() => {
@@ -550,7 +805,7 @@
 <div class="tdv" style="--code-size: {(app.settings.codeFontSize * app.codeZoom) / 100}px">
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="locpane" title="差分の位置（クリックで移動）" onclick={onMapClick} data-tour="locpane">
+  <div class="locpane" class:hidden={!app.settings.showLocationPane} title="差分の位置（クリックで移動）" onclick={onMapClick} data-tour="locpane">
     {#each markers as m}
       <div class="mk" class:cur={m.cur} style="top:{m.top}%;height:{m.h}%"></div>
     {/each}
@@ -696,6 +951,45 @@
   }
   .host :global(.cm-line.cm-emr-commented) {
     box-shadow: inset 3px 0 0 #f2610c;
+  }
+  .locpane.hidden {
+    display: none;
+  }
+  /* ブックマーク */
+  .host :global(.cm-emr-bmgutter) {
+    width: 14px;
+    cursor: pointer;
+  }
+  .host :global(.cm-emr-bm) {
+    display: block;
+    width: 10px;
+    height: 12px;
+    margin: 0.3em 0 0 2px;
+    background: #0f6cbd;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+  }
+  .host :global(.cm-line.cm-emr-bmline) {
+    background-image: linear-gradient(rgba(15, 108, 189, 0.12), rgba(15, 108, 189, 0.12));
+  }
+  /* 空白・改行の表示 */
+  .host :global(.cm-emr-eol) {
+    color: var(--fg4);
+    font-size: 0.8em;
+    margin-left: 2px;
+    user-select: none;
+  }
+  .host :global(.cm-highlightSpace) {
+    background-image: radial-gradient(circle at 50% 55%, var(--fg4) 12%, transparent 15%);
+  }
+  .host :global(.cm-highlightTab) {
+    background-image: none;
+    position: relative;
+  }
+  .host :global(.cm-highlightTab::before) {
+    content: '→';
+    position: absolute;
+    left: 0;
+    color: var(--fg4);
   }
   .host :global(.cm-searchMatch) {
     background: #ffe17a;

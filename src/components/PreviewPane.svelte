@@ -5,6 +5,12 @@
     path: string;
   }
 
+  /** 追従先（テキスト比較の画面中央に表示されている行） */
+  export interface FollowLines {
+    left: number;
+    right: number;
+  }
+
   export interface PreviewOptions {
     breaks: boolean;
     blinkMode: 'off' | 'finite' | 'infinite';
@@ -23,6 +29,7 @@
   import { renderDoc, type Heading, type MdBlock } from '../lib/markdown/render';
   import { alignBlocks, type Row } from '../lib/markdown/align';
   import { markModified } from '../lib/markdown/inlineDiff';
+  import { blockIndexAtLine, lineFraction } from '../lib/markdown/lineMap';
   import { renderMermaid, type MermaidOptions, type MermaidRender } from '../lib/mermaid/engine';
   import { diffMermaidTerms, highlightSvg, type MermaidTerms } from '../lib/mermaid/highlight';
   import { api, dirname, localFileUrl, resolvePath } from '../lib/api';
@@ -44,6 +51,12 @@
     onCounts?: (total: number, index: number) => void;
     onMenu?: (x: number, y: number, items: MenuItem[]) => void;
     register?: (c: ViewController | null) => void;
+    /** 差分のあるブロックだけを表示する（変更のない部分は「⋯ 変更なし n ブロック」に畳む） */
+    diffOnly?: boolean;
+    /** この行が画面中央に来るようにスクロールする（テキスト比較・ポップアップとの連動） */
+    follow?: FollowLines | null;
+    /** 利用者がスクロールしたとき、画面中央に表示している行を通知する */
+    onViewLine?: (side: Side, line: number) => void;
   }
 
   let {
@@ -60,6 +73,9 @@
     onCounts,
     onMenu,
     register,
+    diffOnly = false,
+    follow = null,
+    onViewLine,
   }: Props = $props();
 
   let root: HTMLDivElement;
@@ -152,7 +168,17 @@
         const head = el('div', 'pv-row pv-head');
         head.append(Object.assign(el('div', 'pv-cell pv-l'), { textContent: `左（旧）: ${left!.path}` }), Object.assign(el('div', 'pv-cell pv-r'), { textContent: `右（新）: ${right!.path}` }));
         grid.append(head);
+        let gap: HTMLElement | null = null;
+        let gapN = 0;
         for (const row of rows) {
+          if (row.status === 'same') {
+            if (!gap) {
+              gap = el('div', 'pv-gap');
+              grid.append(gap);
+              gapN = 0;
+            }
+            gap.textContent = `⋯ 変更のないブロック ${++gapN} 個 ⋯`;
+          } else gap = null;
           const rowEl = el('div', 'pv-row');
           rowEl.dataset.status = row.status;
           if (row.status === 'modified') markRow(row, 'side');
@@ -172,7 +198,17 @@
         frag.append(grid);
       } else {
         const col = el('div', 'pv-col pv-inline');
+        let gap: HTMLElement | null = null;
+        let gapN = 0;
         for (const row of rows) {
+          if (row.status === 'same') {
+            if (!gap) {
+              gap = el('div', 'pv-gap');
+              col.append(gap);
+              gapN = 0;
+            }
+            gap.textContent = `⋯ 変更のないブロック ${++gapN} 個 ⋯`;
+          } else gap = null;
           let node: HTMLElement;
           if (row.status === 'same') node = wrap(row.right!, 'right', 'same');
           else if (row.status === 'added') node = wrap(row.right!, 'right', 'added');
@@ -196,17 +232,119 @@
       }
     }
     stats = s;
+    suppress();
     root.replaceChildren(frag);
+    buildIndex();
     if (rendered) root.scrollTop = ratio * root.scrollHeight;
     rendered = true;
     setupObservers();
     applyComments();
     onCounts?.(changeEls.length, cur);
+    if (follow) queueMicrotask(() => follow && followTo(follow));
+  }
+
+  // ---------------------------------------------------------------- 行位置の連動（テキスト比較・ポップアップ）
+  type Entry = { ls: number; le: number; el: HTMLElement };
+  let index: Record<string, Entry[]> = { left: [], right: [], single: [] };
+  let suppressUntil = 0;
+  let userScrollAt = 0;
+  let viewRaf = 0;
+
+  function buildIndex() {
+    index = { left: [], right: [], single: [] };
+    for (const b of root.querySelectorAll<HTMLElement>('.pblk')) {
+      if (b.parentElement?.closest('.pblk')) continue; // 「変更前の図」の中の入れ子は除く
+      const side = b.dataset.side ?? 'single';
+      (index[side] ??= []).push({ ls: Number(b.dataset.ls), le: Number(b.dataset.le), el: b });
+    }
+    for (const k of Object.keys(index)) index[k].sort((a, b) => a.ls - b.ls);
+  }
+
+  /** プログラムでスクロールした直後のスクロールイベントを「利用者の操作」と見なさない */
+  function suppress(ms = 120) {
+    suppressUntil = performance.now() + ms;
+  }
+
+  const visible = (e: HTMLElement) => e.offsetParent !== null || e.getClientRects().length > 0;
+
+  /** 行を含む（なければ直前の）ブロックを二分探索で探す */
+  function locate(side: string, line: number): { e: Entry; frac: number } | null {
+    const list = index[side] ?? [];
+    if (!list.length || !line) return null;
+    const at = blockIndexAtLine(list, line);
+    // 差分のみ表示で隠れているブロックは、近くの表示中のブロックへ
+    for (let d = 0; d < list.length; d++) {
+      for (const i of [at + d, at - d]) {
+        const e = list[i];
+        if (e && visible(e.el)) {
+          const frac = i === at ? lineFraction(e, line) : i > at ? 0 : 1;
+          return { e, frac };
+        }
+      }
+    }
+    return null;
+  }
+
+  function scrollToSideLine(side: string, line: number) {
+    if (!root) return;
+    const hit = locate(side, line);
+    if (!hit) return;
+    const rr = root.getBoundingClientRect();
+    const br = hit.e.el.getBoundingClientRect();
+    const y = br.top - rr.top + root.scrollTop + br.height * hit.frac;
+    suppress();
+    root.scrollTop = Math.max(0, y - root.clientHeight / 2);
+  }
+
+  function followTo(f: FollowLines) {
+    // 利用者がこのペインをスクロールしている間は追従しない（取り合いを防ぐ）
+    if (performance.now() - userScrollAt < 500) return;
+    if (renderedMode === 'single') return scrollToSideLine(single ? 'single' : right ? 'right' : 'left', right ? f.right : f.left);
+    const r = locate('right', f.right);
+    const l = locate('left', f.left);
+    // 右（新）を基準にし、削除だけの箇所など右に対応がなければ左で合わせる
+    if (r && (r.frac < 1 || !l)) scrollToSideLine('right', f.right);
+    else scrollToSideLine('left', f.left);
+  }
+
+  /** 画面中央に表示している行（side と行番号） */
+  function centerLine(): { side: Side; line: number } | null {
+    if (!root) return null;
+    const rr = root.getBoundingClientRect();
+    const cy = rr.top + rr.height / 2;
+    const xs = renderedMode === 'side' ? [rr.left + rr.width * 0.75, rr.left + rr.width * 0.25] : [rr.left + rr.width / 2];
+    for (const dy of [0, -24, 24, -64, 64, -140, 140]) {
+      for (const x of xs) {
+        const hit = document.elementFromPoint(x, cy + dy);
+        const blk = hit?.closest<HTMLElement>('.pblk');
+        if (!blk || !root.contains(blk)) continue;
+        const outer = (blk.parentElement?.closest<HTMLElement>('.pblk') ?? blk) as HTMLElement;
+        const r = outer.getBoundingClientRect();
+        const ls = Number(outer.dataset.ls);
+        const le = Number(outer.dataset.le);
+        const frac = Math.min(0.999, Math.max(0, (cy - r.top) / Math.max(1, r.height)));
+        return { side: (outer.dataset.side as Side) ?? 'single', line: ls + Math.floor(frac * (le - ls + 1)) };
+      }
+    }
+    return null;
+  }
+
+  function onScroll() {
+    if (performance.now() < suppressUntil) return;
+    userScrollAt = performance.now();
+    if (!onViewLine || viewRaf) return;
+    viewRaf = requestAnimationFrame(() => {
+      viewRaf = 0;
+      const c = centerLine();
+      if (c) onViewLine?.(c.side, c.line);
+    });
   }
 
   function scheduleRender() {
     clearTimeout(renderTimer);
-    renderTimer = setTimeout(render, rendered ? 220 : 0);
+    // 大きな文書（数千行）は編集中の再描画を間引く
+    const size = (left?.text.length ?? 0) + (right?.text.length ?? 0) + (single?.text.length ?? 0);
+    renderTimer = setTimeout(render, rendered ? (size > 300_000 ? 900 : size > 100_000 ? 500 : 220) : 0);
   }
 
   // ---------------------------------------------------------------- Mermaid（表示範囲に入ったら描画）
@@ -298,6 +436,7 @@
     root.querySelectorAll('.pv-current').forEach((e) => e.classList.remove('pv-current'));
     const t = changeEls[cur];
     t.classList.add('pv-current');
+    suppress(300);
     t.scrollIntoView({ block: 'center' });
     blink(t);
     onCounts?.(changeEls.length, cur);
@@ -489,6 +628,7 @@
       find,
       clearFind,
       revealComment: reveal,
+      scrollToLine: (side, line) => scrollToSideLine(renderedMode === 'single' ? (single ? 'single' : right ? 'right' : 'left') : side === 'single' ? 'right' : side, line),
       commentAtCursor: () => {
         const sel = window.getSelection();
         const node = sel?.anchorNode;
@@ -502,6 +642,7 @@
 
   onDestroy(() => {
     register?.(null);
+    cancelAnimationFrame(viewRaf);
     clearTimeout(renderTimer);
     mmObserver?.disconnect();
     blinkObserver?.disconnect();
@@ -512,6 +653,19 @@
     void [mode, left?.text, right?.text, single?.text, left?.path, right?.path, single?.path, opts.breaks, opts.blinkMode];
     void [opts.mermaid.dark, opts.mermaid.look, opts.mermaid.layout, opts.mermaid.fontFamily, opts.mermaid.autoFix];
     untrack(scheduleRender);
+  });
+
+  $effect(() => {
+    const f = follow;
+    void f?.left;
+    void f?.right;
+    if (f) untrack(() => rendered && followTo(f));
+  });
+
+  $effect(() => {
+    void diffOnly;
+    // 表示内容が変わったので、テキスト比較の位置に合わせ直す
+    untrack(() => rendered && follow && queueMicrotask(() => follow && ((userScrollAt = 0), followTo(follow))));
   });
 
   $effect(() => {
@@ -545,10 +699,12 @@
   <div
     class="pv-root"
     class:mode-side={renderedMode === 'side'}
+    class:diff-only={diffOnly && renderedMode !== 'single'}
     style="--pv-size:{opts.fontSize}px"
     bind:this={root}
     oncontextmenu={onContextMenu}
     onclick={onClick}
+    onscroll={onScroll}
   ></div>
 </div>
 

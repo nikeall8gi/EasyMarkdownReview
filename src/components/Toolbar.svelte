@@ -14,8 +14,7 @@
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     app.openMenu(r.left, r.bottom + 4, [
       { label: 'ファイルをプレビューで開く…', icon: 'book', shortcut: 'Ctrl+O', action: openFiles },
-      { label: '2 つのファイルを比較…', icon: 'compare', shortcut: 'Ctrl+N', action: compareFiles },
-      { label: '2 つのフォルダーを比較…', icon: 'folderCompare', action: compareFolders },
+      { label: 'ファイルまたはフォルダーを選択して比較…', icon: 'compare', shortcut: 'Ctrl+N', action: () => app.openSelect() },
       { separator: true },
       { label: 'フォルダーをツリーに開く…', icon: 'folderOpen', action: openFolder },
       ...(app.settings.recent.length ? [{ separator: true } as MenuItem] : []),
@@ -99,9 +98,9 @@
 
   {#if t?.kind === 'compare'}
     <div class="seg" role="radiogroup" aria-label="表示切替" data-tour="views">
-      <button class:on={t.view === 'text'} role="radio" aria-checked={t.view === 'text'} title="テキスト比較 (Ctrl+1)" onclick={() => setView('text')}><Icon name="code" size={16} />テキスト</button>
-      <button class:on={t.view === 'side'} role="radio" aria-checked={t.view === 'side'} title="プレビューを並べて比較 (Ctrl+2)" onclick={() => setView('side')}><Icon name="columns" size={16} />並列</button>
-      <button class:on={t.view === 'inline'} role="radio" aria-checked={t.view === 'inline'} title="見え消し（削除を取消線・追加を下線で 1 枚に表示） (Ctrl+3)" onclick={() => setView('inline')}><Icon name="strike" size={16} />見え消し</button>
+      <button class:on={t.view === 'text'} role="radio" aria-checked={t.view === 'text'} title="テキスト比較のみ（プレビュー差分ペインを閉じる） (Ctrl+1)" onclick={() => setView('text')}><Icon name="code" size={16} />テキスト</button>
+      <button class:on={t.view === 'side'} role="radio" aria-checked={t.view === 'side'} title="テキスト比較＋下にプレビュー差分（左右に並べる） (Ctrl+2)" onclick={() => setView('side')}><Icon name="columns" size={16} />並列</button>
+      <button class:on={t.view === 'inline'} role="radio" aria-checked={t.view === 'inline'} title="テキスト比較＋下にプレビュー差分（見え消し：削除を取消線・追加を下線で 1 枚に表示） (Ctrl+3)" onclick={() => setView('inline')}><Icon name="strike" size={16} />見え消し</button>
     </div>
   {:else if t?.kind === 'preview'}
     <div class="seg" role="radiogroup" aria-label="表示切替" data-tour="views">
@@ -127,7 +126,7 @@
     {/if}
   {/if}
 
-  {#if t && t.kind !== 'folder'}
+  {#if isDocTab(t)}
     <span class="div"></span>
     <button class="btn subtle" title="コメントを追加 (Ctrl+M)" onclick={commentHere} data-tour="comment"><Icon name="commentAdd" />コメント</button>
     <button class="btn subtle icon" title="検索 (Ctrl+F)" onclick={() => onFind(false)}><Icon name="search" /></button>
@@ -136,7 +135,7 @@
       <button class="btn subtle icon" title="保存 (Ctrl+S)" disabled={!tabDirty(t)} onclick={() => app.saveActive()}><Icon name="save" /></button>
     {/if}
   {/if}
-  {#if t}
+  {#if t && t.kind !== 'select'}
     <button class="btn subtle icon" title="再読み込み (F5)" onclick={() => app.reloadActive()}><Icon name="refresh" /></button>
   {/if}
   {#if t?.kind === 'compare' && t.left && t.right}

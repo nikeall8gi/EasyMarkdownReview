@@ -97,3 +97,16 @@ export function makeLineDiff(o: LineDiffOptions): (a: string, b: string) => read
     return changes;
   };
 }
+
+/** これより大きい文書は行単位で対応付けてから差分を取る（CodeMirror 標準の文字単位の差分は大きな文書で精度を諦めるため） */
+export const LARGE_DOC_CHARS = 60_000;
+
+/**
+ * テキスト比較（MergeView）の diffConfig を決める。
+ * - 無視設定があるとき、または大きな文書（数千行〜1 万行）では行単位の差分（makeLineDiff）
+ * - それ以外は CodeMirror 標準の文字単位の差分
+ */
+export function chooseDiffConfig(o: LineDiffOptions, aLength: number, bLength: number): { override: (a: string, b: string) => readonly Change[] } | { scanLimit: number; timeout: number } {
+  if (needsOverride(o) || aLength + bLength > LARGE_DOC_CHARS) return { override: makeLineDiff(o) };
+  return { scanLimit: 5000, timeout: 1500 };
+}

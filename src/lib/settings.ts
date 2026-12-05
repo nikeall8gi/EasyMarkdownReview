@@ -45,6 +45,28 @@ export interface Settings {
   showRightPanel: boolean;
   markdownBreaks: boolean;
   helpSeen: boolean;
+  // ---- 表示メニュー（WinMerge の「表示」メニュー相当）
+  /** 同じ行を折りたたむときに差分の前後へ残す行数（Diff コンテキスト） */
+  diffContext: number;
+  showWhitespace: boolean;
+  showEol: boolean;
+  /** 行内の差異（文字単位）を強調する */
+  inlineDiff: boolean;
+  showLineNumbers: boolean;
+  syntaxHighlight: boolean;
+  showMenuBar: boolean;
+  showToolbar: boolean;
+  showStatusBar: boolean;
+  showTabBar: boolean;
+  showLocationPane: boolean;
+  /** コメントの記入者として最近使った名前（ユーザー名以外） */
+  recentAuthors: string[];
+  /** 比較画面の下のプレビュー差分ペインの高さ（比較画面に対する割合 0.15〜0.85） */
+  diffPaneRatio: number;
+  /** プレビュー差分ペインで差分のあるブロックだけを表示する */
+  diffPaneDiffOnly: boolean;
+  /** テキスト比較のスクロールにプレビュー差分ペインを追従させる */
+  diffPaneFollow: boolean;
 }
 
 /** WQHD (2560x1440) で読みやすい既定フォント。いずれも Windows 10 (1809) 以降に標準搭載 */
@@ -97,7 +119,7 @@ export function defaultSettings(userName = ''): Settings {
     previewFontFamily: DEFAULT_FONTS.preview,
     previewFontSize: 16,
     wordWrap: true,
-    blinkMode: 'finite',
+    blinkMode: 'off',
     diffColors: 'red',
     mermaidAutoFix: true,
     mermaidLook: 'classic',
@@ -106,7 +128,7 @@ export function defaultSettings(userName = ''): Settings {
     ignoreCase: false,
     ignoreBlankLines: false,
     collapseUnchanged: false,
-    defaultCompareView: 'text',
+    defaultCompareView: 'side',
     folderMarkdownOnly: true,
     folderIgnoreEol: true,
     treeShowAll: false,
@@ -118,6 +140,21 @@ export function defaultSettings(userName = ''): Settings {
     showRightPanel: true,
     markdownBreaks: false,
     helpSeen: false,
+    diffContext: 3,
+    showWhitespace: false,
+    showEol: false,
+    inlineDiff: true,
+    showLineNumbers: true,
+    syntaxHighlight: true,
+    showMenuBar: true,
+    showToolbar: true,
+    showStatusBar: true,
+    showTabBar: true,
+    showLocationPane: true,
+    recentAuthors: [],
+    diffPaneRatio: 0.45,
+    diffPaneDiffOnly: false,
+    diffPaneFollow: true,
   };
 }
 
@@ -140,9 +177,21 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.leftPanelWidth = clamp(s.leftPanelWidth, 160, 600);
   s.rightPanelWidth = clamp(s.rightPanelWidth, 200, 700);
   s.recent = s.recent.slice(0, 12);
+  s.recentAuthors = s.recentAuthors.filter((x) => typeof x === 'string' && x.trim()).slice(0, 20);
+  s.diffPaneRatio = Number.isFinite(s.diffPaneRatio) ? Math.min(0.85, Math.max(0.15, s.diffPaneRatio)) : 0.45;
+  s.diffContext = Math.min(20, Math.max(0, Math.round(Number.isFinite(s.diffContext) ? s.diffContext : 3)));
   return s;
 }
 
 function clamp(v: number, min: number, max: number): number {
   return Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : min;
+}
+
+/** 分類名から分類を決める。設定にない名前は「その名前の分類」として記録する */
+export function resolveCategory(categories: { id: string; name: string }[], name: string): { id: string; name: string } {
+  const n = name.trim();
+  const hit = categories.find((c) => c.name === n) ?? categories.find((c) => c.id === n);
+  if (hit) return { id: hit.id, name: hit.name };
+  if (!n) return { id: categories[0]?.id ?? 'other', name: categories[0]?.name ?? 'その他' };
+  return { id: 'custom:' + n, name: n };
 }
