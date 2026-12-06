@@ -11,3 +11,6 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .claude/settings.local.json
+
+# release フォルダーに置く配布用の exe（Git には含めない）
+release/*.exe
