@@ -76,6 +76,8 @@ export const api = {
   gitlabResolve: (project: string, gitRef: string) => invoke<GitLabCommit>('gitlab_resolve', { project, gitRef }),
   gitlabFileCommits: (project: string, gitRef: string, path: string, page: number) =>
     invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_file_commits', { project, gitRef, path, page }),
+  gitlabAllCommits: (project: string, page: number) =>
+    invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_all_commits', { project, page }),
   gitlabReadFile: (project: string, sha: string, path: string) => invoke<TextDoc>('gitlab_read_file', { project, sha, path }),
   gitlabMergeRequests: (project: string, state: string, search: string) =>
     invoke<GitLabMergeRequest[]>('gitlab_merge_requests', { project, state, search }),

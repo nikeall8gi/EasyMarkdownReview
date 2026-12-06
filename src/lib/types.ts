@@ -148,6 +148,8 @@ export interface GitLabProject {
 export interface GitLabBranch {
   name: string;
   default: boolean;
+  /** ブランチの先頭のコミット */
+  commit?: { id: string } | null;
 }
 
 export interface GitLabTreeItem {
@@ -163,6 +165,8 @@ export interface GitLabCommit {
   title: string;
   authorName: string;
   committedDate: string;
+  /** 親コミット（ブランチの流れの図の線） */
+  parentIds?: string[];
 }
 
 export interface GitLabMergeRequest {

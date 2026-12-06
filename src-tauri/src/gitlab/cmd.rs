@@ -219,6 +219,11 @@ pub async fn gitlab_file_commits(app: AppHandle, project: String, git_ref: Strin
 }
 
 #[tauri::command]
+pub async fn gitlab_all_commits(app: AppHandle, project: String, page: u32) -> Result<CommitPage, String> {
+    run(app, move |c| c.all_commits(&project, page)).await
+}
+
+#[tauri::command]
 pub async fn gitlab_read_file(app: AppHandle, project: String, sha: String, path: String) -> Result<TextDoc, String> {
     run(app, move |c| c.read_file(&project, &sha, &path)).await
 }

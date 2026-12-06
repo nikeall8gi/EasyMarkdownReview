@@ -100,6 +100,7 @@ pub fn run() {
             gitlab::cmd::gitlab_tree,
             gitlab::cmd::gitlab_resolve,
             gitlab::cmd::gitlab_file_commits,
+            gitlab::cmd::gitlab_all_commits,
             gitlab::cmd::gitlab_read_file,
             gitlab::cmd::gitlab_merge_requests,
             gitlab::cmd::gitlab_merge_request,

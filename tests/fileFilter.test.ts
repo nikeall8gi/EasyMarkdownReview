@@ -124,9 +124,9 @@ describe('はじめてのツアーは必ず実際の部品で説明する', () =
     expect(tour).not.toContain('開くと表示されます');
     expect(tour).not.toMatch(/need: true/);
     // 比較・プレビュー・GitLab 画面が必要な手順に need がある
-    for (const sel of ['bottompane', 'diffpane', 'nav', 'comment"', 'comments', 'popup', 'views', 'gitlab-project']) {
+    for (const sel of ['bottompane', 'diffpane', 'nav', 'comment"', 'comments', 'popup', 'views', 'gitlab-file-area', 'gitlab-mr-area']) {
       const line = tour.split('\n').find((l) => l.includes(`data-tour="${sel}`));
-      expect(line, sel).toMatch(/need: '(compare|preview|gitlab)'/);
+      expect(line, sel).toMatch(/need: '(compare|preview|gitlab-file|gitlab-mr)'/);
     }
     expect(tour).toContain('app.tourPrepare(');
     expect(tour).toContain('app.tourCleanup()');
@@ -150,10 +150,23 @@ describe('はじめてのツアーは必ず実際の部品で説明する', () =
     expect(displayPath(TOUR_PREFIX + 'a.md')).toBe('ツアー用サンプル：a.md');
   });
 
-  it('GitLab の手順は画面を開くだけで通信しない', () => {
+  it('GitLab の手順はサンプル画面（読み込めたときの見た目）を開き、通信しない', () => {
     const prep = st.slice(st.indexOf('tourPrepare('), st.indexOf('private tourCompareTab'));
-    expect(prep).toContain('this.openGitLab()');
+    expect(prep).toContain('sampleGitLabTab()');
     expect(prep).not.toMatch(/api\./);
+    const gl = src('../src/components/GitLabView.svelte');
+    // サンプル画面では状態の取得もしない・通信する操作はすべて止める
+    expect(gl).toMatch(/onMount\(async \(\) => \{\s+if \(tab\.demo\) return;/);
+    expect(gl).toMatch(/async function run<T>[^{]*\{\s+if \(demoOnly\(\)\) return undefined;/);
+    for (const fn of ['compareVersions', 'compareWithLocal', 'previewAt', 'openChange', 'openAllChanges']) {
+      expect(gl, fn).toMatch(new RegExp(`async function ${fn}\\([^)]*\\) \\{\\s+if \\(demoOnly\\(\\)\\) return;`));
+    }
+  });
+
+  it('ツアーの説明は短く（1 つ 60 文字まで）', () => {
+    const texts = [...tour.matchAll(/text: '([^']+)'/g)].map((m) => m[1]);
+    expect(texts.length).toBeGreaterThan(10);
+    for (const t of texts) expect(t.length, t).toBeLessThanOrEqual(60);
   });
 });
 
@@ -189,7 +202,7 @@ describe('フォルダー比較の名前の絞り込み', () => {
     expect(src('../release/README.md')).toMatch(/## 9\. フォルダーを比較する[\s\S]*名前で絞り込み[\s\S]*## 10\./);
     expect(src('../src/components/HelpView.svelte')).toContain('フォルダー比較の一覧も');
     expect(src('../README.md')).toMatch(/フォルダー比較.*名前/);
-    expect(src('../src/components/Tour.svelte')).toContain('フォルダー比較の一覧も拡張子と名前で絞り込めます');
+    expect(src('../src/components/Tour.svelte')).toContain('フォルダー比較の一覧も同じです');
   });
 });
 

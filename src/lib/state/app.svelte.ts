@@ -4,6 +4,7 @@
  */
 import { api, basename, dirname, displayPath, isGitlabPath, isTauri, isTourPath, parseGitlabDocPath, TOUR_PREFIX } from '../api';
 import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME } from '../tourSample';
+import { SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE } from '../gitlabSample';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
 import { folderExtOptions, type ExtFilter } from '../fileFilter';
@@ -123,9 +124,20 @@ export interface GitLabTab {
   mrSearch: string;
   mrs: GitLabMergeRequest[] | null;
   mr: GitLabMrDetail | null;
+  /** 右の一覧：このファイルの履歴／ブランチの流れ（すべてのブランチのコミット） */
+  histView?: 'file' | 'graph';
+  graph?: GitLabCommit[];
+  graphMore?: boolean;
+  graphPage?: number;
+  /** コミット → そこを先頭とするブランチ名 */
+  heads?: Record<string, string[]>;
+  /** ツアー・使い方用のサンプル（通信しない） */
+  demo?: boolean;
 }
 
 export type Tab = CompareTab | PreviewTab | FolderTab | SelectTab | GitLabTab;
+/** ツアーの手順で用意する画面 */
+export type TourNeed = 'compare' | 'preview' | 'gitlab-file' | 'gitlab-mr';
 export type DocTab = CompareTab | PreviewTab;
 
 export interface FindQuery {
@@ -478,7 +490,7 @@ class AppState {
 
   /** GitLab 画面を開く（既にあればそこへ移動） */
   openGitLab(mode?: 'file' | 'mr') {
-    const existing = this.tabs.find((t) => t.kind === 'gitlab') as GitLabTab | undefined;
+    const existing = this.tabs.find((t) => t.kind === 'gitlab' && !t.demo) as GitLabTab | undefined;
     if (existing) {
       if (mode) existing.mode = mode;
       return this.activate(existing.id);
@@ -506,6 +518,17 @@ class AppState {
       mrs: null,
       mr: null,
     });
+  }
+
+  /** 使い方から：GitLab 画面のサンプル（読み込めたときの見た目。通信しない） */
+  openGitLabSample(mode: 'file' | 'mr' = 'file') {
+    let t = this.tabs.find((x) => x.kind === 'gitlab' && x.demo) as GitLabTab | undefined;
+    if (!t) {
+      t = sampleGitLabTab();
+      this.tabs.push(t);
+    }
+    t.mode = mode;
+    this.activeId = t.id;
   }
 
   async closeTab(id: string) {
@@ -605,7 +628,7 @@ class AppState {
    * サンプル資料（メモリ上だけ）や GitLab 画面を開いて、実際の部品で説明できるようにする。
    * 戻り値：サンプルを使って表示しているか
    */
-  tourPrepare(need: 'compare' | 'preview' | 'gitlab' | undefined): boolean {
+  tourPrepare(need: TourNeed | undefined): boolean {
     if (!this.tourCtx) this.tourCtx = { prev: this.activeId, created: [] };
     const ctx = this.tourCtx;
     const a = this.active;
@@ -632,14 +655,17 @@ class AppState {
       this.activeId = t.id;
       return true;
     }
-    if (need === 'gitlab') {
-      // GitLab 画面を開くだけ（通信はしない：接続確認やプロジェクトを開く操作をしたときだけ通信する）
-      if (a?.kind !== 'gitlab') {
-        const had = this.tabs.some((x) => x.kind === 'gitlab');
-        this.openGitLab();
-        if (!had && this.activeId) ctx.created.push(this.activeId);
+    if (need === 'gitlab-file' || need === 'gitlab-mr') {
+      // GitLab に接続していなくても読み込めたときの画面を見せるため、サンプルの GitLab 画面を開く（通信しない）
+      let t = this.tabs.find((x) => x.kind === 'gitlab' && x.demo) as GitLabTab | undefined;
+      if (!t) {
+        t = sampleGitLabTab();
+        this.tabs.push(t);
+        ctx.created.push(t.id);
       }
-      return !!this.activeId && ctx.created.includes(this.activeId);
+      t.mode = need === 'gitlab-file' ? 'file' : 'mr';
+      this.activeId = t.id;
+      return true;
     }
     return false;
   }
@@ -681,7 +707,7 @@ class AppState {
     const ctx = this.tourCtx;
     this.tourCtx = null;
     const created = new Set(ctx?.created ?? []);
-    for (const t of this.tabs) if (isDocTab(t) && t.demo) created.add(t.id);
+    for (const t of this.tabs) if ((isDocTab(t) || t.kind === 'gitlab') && t.demo) created.add(t.id);
     if (created.size === 0) return;
     this.tabs = this.tabs.filter((t) => !created.has(t.id));
     for (const id of created) this.controllers.delete(id);
@@ -935,6 +961,39 @@ class AppState {
   get isTauri() {
     return isTauri;
   }
+}
+
+/** ツアー用：サンプルの GitLab 画面（読み込めたときの見た目。通信しない） */
+function sampleGitLabTab(): GitLabTab {
+  return {
+    id: newId('gl'),
+    kind: 'gitlab',
+    title: 'サンプル：GitLab',
+    version: 0,
+    diffIndex: -1,
+    diffCount: 0,
+    mode: 'file',
+    project: SAMPLE_PROJECT,
+    ref: 'main',
+    filePath: SAMPLE_FILE,
+    leftRef: SAMPLE_FILE_HISTORY[1].id,
+    rightRef: SAMPLE_FILE_HISTORY[0].id,
+    tree: structuredClone(SAMPLE_TREE),
+    expanded: ['docs'],
+    commits: structuredClone(SAMPLE_FILE_HISTORY),
+    commitsMore: false,
+    commitsPage: 1,
+    mrState: 'opened',
+    mrSearch: '',
+    mrs: structuredClone(SAMPLE_MRS),
+    mr: structuredClone(SAMPLE_MR_DETAIL),
+    histView: 'graph',
+    graph: structuredClone(SAMPLE_COMMITS),
+    graphMore: false,
+    graphPage: 1,
+    heads: structuredClone(SAMPLE_HEADS),
+    demo: true,
+  };
 }
 
 function tourDoc(name: string, text: string): DocState {

@@ -89,7 +89,8 @@ fn manifest_declares_no_network_dependency() {
 
 /// テストコード（#[cfg(test)] 以降）を除いたソース本文
 fn production_source(path: &Path) -> String {
-    let s = fs::read_to_string(path).unwrap();
+    // Git の改行コード変換（CRLF で取り出す設定）に左右されないよう、LF にそろえて調べる
+    let s = fs::read_to_string(path).unwrap().replace("\r\n", "\n");
     match s.find("#[cfg(test)]") {
         Some(i) => s[..i].to_string(),
         None => s,

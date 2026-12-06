@@ -84,6 +84,14 @@ pub struct Project {
 pub struct Branch {
     pub name: String,
     pub default: bool,
+    /// ブランチの先頭のコミット（ブランチの流れの図でラベルを付ける位置）
+    pub commit: Option<BranchHead>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct BranchHead {
+    pub id: String,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -103,6 +111,8 @@ pub struct Commit {
     pub title: String,
     pub author_name: String,
     pub committed_date: String,
+    /// 親コミット（ブランチの流れの図の線を引くのに使う）
+    pub parent_ids: Vec<String>,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -341,6 +351,14 @@ impl Client {
             encode_component(&path),
             page.max(1)
         ))?;
+        let commits: Vec<Commit> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;
+        let has_more = r.header("x-next-page").map(|s| !s.trim().is_empty()).unwrap_or(false);
+        Ok(CommitPage { commits, has_more })
+    }
+
+    /// すべてのブランチのコミット（新しい順・1 ページ 100 件）。ブランチの流れの図に使う
+    pub fn all_commits(&self, project: &str, page: u32) -> Result<CommitPage, ApiError> {
+        let r = self.get(&format!("/api/v4/projects/{}/repository/commits?all=true&per_page=100&page={}", Self::proj(project)?, page.max(1)))?;
         let commits: Vec<Commit> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;
         let has_more = r.header("x-next-page").map(|s| !s.trim().is_empty()).unwrap_or(false);
         Ok(CommitPage { commits, has_more })

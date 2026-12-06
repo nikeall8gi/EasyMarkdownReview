@@ -121,9 +121,10 @@ fn status(code: u16) -> (u16, Vec<(String, String)>, Vec<u8>) {
 }
 
 fn commit_json(r: &Repo, sha: &str) -> serde_json::Value {
-    let line = git_s(&r.dir, &["log", "-1", "--format=%H%x1f%h%x1f%s%x1f%an%x1f%cI", sha]);
+    let line = git_s(&r.dir, &["log", "-1", "--format=%H%x1f%h%x1f%s%x1f%an%x1f%cI%x1f%P", sha]);
     let f: Vec<&str> = line.split('\x1f').collect();
-    serde_json::json!({"id": f[0], "short_id": f[1], "title": f[2], "author_name": f[3], "committed_date": f[4]})
+    let parents: Vec<&str> = f.get(5).map(|p| p.split_whitespace().collect()).unwrap_or_default();
+    serde_json::json!({"id": f[0], "short_id": f[1], "title": f[2], "author_name": f[3], "committed_date": f[4], "parent_ids": parents})
 }
 
 /// ページ分割（偽サーバーは 1 ページ 2 件にして、ページ送りを確かめる）
@@ -180,7 +181,10 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
     let segs: Vec<&str> = sub.split('/').collect();
     match segs.as_slice() {
         [""] => json(serde_json::json!({"id": 7, "name": "docs", "path_with_namespace": PROJECT, "default_branch": "main", "web_url": "http://gitlab.invalid/grp/sub/docs"})),
-        ["repository", "branches"] => json(serde_json::json!([{"name": "main", "default": true}, {"name": "feature/review", "default": false}])),
+        ["repository", "branches"] => json(serde_json::json!([
+            {"name": "main", "default": true, "commit": {"id": r.base}},
+            {"name": "feature/review", "default": false, "commit": {"id": r.head}}
+        ])),
         ["repository", "tree"] => {
             let rf = q("ref").unwrap_or_default();
             let dir = q("path").unwrap_or_default();
@@ -200,7 +204,11 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
         ["repository", "commits"] => {
             let rf = q("ref_name").unwrap_or_default();
             let p = q("path").unwrap_or_default();
-            let shas = git_s(&r.dir, &["log", "--format=%H", &rf, "--", &p]);
+            let shas = if q("all").as_deref() == Some("true") {
+                git_s(&r.dir, &["log", "--all", "--date-order", "--format=%H"])
+            } else {
+                git_s(&r.dir, &["log", "--format=%H", &rf, "--", &p])
+            };
             let items: Vec<_> = shas.lines().map(|s| commit_json(r, s)).collect();
             let (c, mut h, b) = json(serde_json::Value::Array(items));
             h.push(("X-Next-Page".into(), String::new()));
@@ -400,7 +408,19 @@ fn file_at_commit_and_history() {
     let h = c.file_commits(PROJECT, "main", "docs/a.md", 1).unwrap();
     assert_eq!(h.commits.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec![r.base.as_str(), r.first.as_str()]);
     assert_eq!(h.commits[0].title, "第2版");
+    assert_eq!(h.commits[0].parent_ids, vec![r.first.clone()]);
+    assert!(h.commits[1].parent_ids.is_empty());
     assert!(!h.has_more);
+
+    // ブランチの流れ：すべてのブランチのコミットと親・ブランチの先頭
+    let all = c.all_commits(PROJECT, 1).unwrap();
+    assert_eq!(all.commits.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec![r.head.as_str(), r.base.as_str(), r.first.as_str()]);
+    assert_eq!(all.commits[0].parent_ids, vec![r.base.clone()]);
+    let b = c.branches(PROJECT, "").unwrap();
+    assert_eq!(
+        b.iter().map(|x| (x.name.as_str(), x.commit.as_ref().unwrap().id.as_str())).collect::<Vec<_>>(),
+        vec![("main", r.base.as_str()), ("feature/review", r.head.as_str())]
+    );
 
     // 特定コミットのファイル
     let d = c.read_file(PROJECT, &r.first, "docs/a.md").unwrap();
