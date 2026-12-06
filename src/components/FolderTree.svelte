@@ -7,6 +7,8 @@
   import { api, basename, dirname } from '../lib/api';
   import { app, isDocTab } from '../lib/state/app.svelte';
   import type { DirEntryInfo } from '../lib/types';
+  import { filterTree, type ExtFilter } from '../lib/fileFilter';
+  import FileFilterBar from './FileFilterBar.svelte';
   import Icon from './Icon.svelte';
 
   const ROW_H = 28;
@@ -21,22 +23,27 @@
   let list = $state<HTMLDivElement>(null!);
 
   const root = $derived(app.settings.treeRoot);
+  /** 拡張子の絞り込み（設定に保存）と名前の絞り込み（起動中のみ） */
+  const ext = $derived(app.settings.treeFilter);
+  let nameQuery = $state('');
+  /** Markdown のみのときは Rust 側で絞り込み、それ以外はすべて取得して画面側で絞り込む */
+  const fetchAll = $derived(ext.mode !== 'md');
 
   interface Row {
     e: DirEntryInfo;
     depth: number;
   }
 
-  const rows = $derived.by(() => {
-    const out: Row[] = [];
-    const walk = (p: string, depth: number) => {
-      for (const e of children[p] ?? []) {
-        out.push({ e, depth });
-        if (e.isDir && expanded[e.path]) walk(e.path, depth + 1);
-      }
-    };
-    if (root) walk(root, 0);
-    return out;
+  const rows = $derived.by((): Row[] => {
+    if (!root) return [];
+    return filterTree(
+      root,
+      (k) => children[k],
+      (e) => ({ key: e.path, name: e.name, isDir: e.isDir }),
+      (k) => !!expanded[k],
+      ext,
+      nameQuery,
+    ).map((r) => ({ e: r.item, depth: r.depth }));
   });
 
   const start = $derived(Math.max(0, Math.floor(scrollTop / ROW_H) - 8));
@@ -55,7 +62,7 @@
     if (!force && children[path]) return;
     loading = { ...loading, [path]: true };
     try {
-      const list = await api.listDir(path, app.settings.treeShowAll);
+      const list = await api.listDir(path, fetchAll);
       children = { ...children, [path]: list };
       const { [path]: _, ...rest } = errors;
       errors = rest;
@@ -77,7 +84,7 @@
   // ルートや表示対象が変わったら読み直す（状態の読み書きは追跡しない）
   $effect(() => {
     const r = root;
-    void app.settings.treeShowAll;
+    void fetchAll;
     untrack(() => {
       children = {};
       expanded = {};
@@ -206,13 +213,9 @@
     <span class="sp"></span>
     <button class="btn subtle icon small" title="フォルダーを開く" onclick={pickRoot}><Icon name="folderOpen" size={16} /></button>
     <button class="btn subtle icon small" title="最新の情報に更新" onclick={refreshAll} disabled={!root}><Icon name="refresh" size={16} /></button>
-    <button
-      class="btn subtle icon small"
-      class:on={app.settings.treeShowAll}
-      title={app.settings.treeShowAll ? 'すべてのファイルを表示中（クリックで Markdown のみ）' : 'Markdown のみ表示中（クリックですべて表示）'}
-      onclick={() => app.update('treeShowAll', !app.settings.treeShowAll)}><Icon name="filter" size={16} /></button>
     <button class="btn subtle icon small" title="閉じる (Ctrl+B)" onclick={() => app.update('showLeftPanel', false)}><Icon name="close" size={16} /></button>
   </header>
+  <div data-tour="tree-filter"><FileFilterBar idPrefix="tree" {ext} bind:name={nameQuery} onExt={(f: ExtFilter) => app.update('treeFilter', f)} /></div>
 
   {#if !root}
     <div class="empty">
@@ -241,7 +244,7 @@
       {:else if errors[root]}
         <div class="err pad">{errors[root]}</div>
       {:else if rows.length === 0}
-        <div class="muted pad">{app.settings.treeShowAll ? 'ファイルがありません' : 'Markdown ファイルがありません'}</div>
+        <div class="muted pad">{nameQuery.trim() ? '名前に一致するファイルがありません' : ext.mode === 'md' ? 'Markdown ファイルがありません' : '条件に合うファイルがありません'}</div>
       {/if}
       <div class="spacer" style="height:{rows.length * ROW_H}px">
         {#each rows.slice(start, end) as r, k (r.e.path)}

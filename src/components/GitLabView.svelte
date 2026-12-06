@@ -9,6 +9,8 @@
   import { api, gitlabDocPath, NULL_SHA } from '../lib/api';
   import { app, type GitLabTab } from '../lib/state/app.svelte';
   import type { GitLabMrChange, GitLabStatus, GitLabTreeItem } from '../lib/types';
+  import { extMatches, filterTree, isMarkdownName, nameMatcher, type ExtFilter } from '../lib/fileFilter';
+  import FileFilterBar from './FileFilterBar.svelte';
   import Icon from './Icon.svelte';
 
   let { tab }: { tab: GitLabTab } = $props();
@@ -25,7 +27,11 @@
   let error = $state('');
   let branches = $state<string[]>([]);
   let selectedChange = $state(-1);
-  let mdOnly = $state(true);
+  /** 拡張子の絞り込み（設定に保存）と名前の絞り込み（ツリー・変更ファイル一覧で別々） */
+  const ext = $derived(app.settings.gitlabFilter);
+  const setExt = (f: ExtFilter) => app.update('gitlabFilter', f);
+  let treeName = $state('');
+  let mrName = $state('');
   let urlInput = $state(app.settings.gitlabUrl);
 
   // ステータスバーの「外部通信」表示に、GitLab への通信を承認済みかを伝える
@@ -35,7 +41,7 @@
 
   const authed = $derived(!!status && (status.tokenSaved || status.loggedIn));
   const ready = $derived(!!status?.configured && authed);
-  const isMd = (p: string) => /\.(md|markdown|mdown|mkd)$/i.test(p);
+  const isMd = (p: string) => isMarkdownName(p);
 
   onMount(async () => {
     await refreshStatus();
@@ -161,18 +167,16 @@
   }
 
   /** 表示する行（開いているフォルダーの中身を並べる） */
-  const rows = $derived.by(() => {
-    const out: { item: GitLabTreeItem; depth: number }[] = [];
-    const walk = (path: string, depth: number) => {
-      for (const it of tab.tree[path] ?? []) {
-        if (it.kind === 'blob' && mdOnly && !isMd(it.name)) continue;
-        out.push({ item: it, depth });
-        if (it.kind === 'tree' && tab.expanded.includes(it.path)) walk(it.path, depth + 1);
-      }
-    };
-    walk('', 0);
-    return out;
-  });
+  const rows = $derived(
+    filterTree(
+      '',
+      (k) => tab.tree[k],
+      (it: GitLabTreeItem) => ({ key: it.path, name: it.name, isDir: it.kind === 'tree' }),
+      (k) => tab.expanded.includes(k),
+      ext,
+      treeName,
+    ),
+  );
 
   async function pickFile(path: string) {
     tab.filePath = path;
@@ -255,8 +259,19 @@
     }
   }
 
-  const changes = $derived((tab.mr?.changes ?? []).filter((c) => !mdOnly || isMd(c.newPath) || isMd(c.oldPath)));
-  const changeKind = (c: GitLabMrChange) => (c.newFile ? '追加' : c.deletedFile ? '削除' : c.renamedFile ? '名前変更' : '変更');
+  const changes = $derived.by(() => {
+    const m = nameMatcher(mrName);
+    return (tab.mr?.changes ?? []).filter(
+      (c) => (extMatches(c.newPath, ext) || extMatches(c.oldPath, ext)) && (!m || m(c.newPath) || m(c.oldPath)),
+    );
+  });
+  // 絞り込みを変えたら、選択していた行（一覧の位置）は別のファイルを指すので解除する
+  $effect(() => {
+    void mrName;
+    void ext;
+    selectedChange = -1;
+  });
+  const changeKind =(c: GitLabMrChange) => (c.newFile ? '追加' : c.deletedFile ? '削除' : c.renamedFile ? '名前変更' : '変更');
 
   async function openChange(c: GitLabMrChange) {
     const mr = tab.mr;
@@ -371,7 +386,6 @@
       <button class="btn small" class:on={tab.mode === 'file'} role="tab" aria-selected={tab.mode === 'file'} onclick={() => ((tab.mode = 'file'), tab.project && tab.ref && !tab.tree[''] && loadTree(''))}><Icon name="compare" size={16} />ファイルの版を比較</button>
       <button class="btn small" class:on={tab.mode === 'mr'} role="tab" aria-selected={tab.mode === 'mr'} onclick={() => ((tab.mode = 'mr'), tab.project && tab.ref && !tab.mrs && loadMrs())}><Icon name="merge" size={16} />マージリクエスト</button>
     </div>
-    <label class="ck" title="フォルダーツリー・変更ファイルの一覧を Markdown だけにします"><input type="checkbox" bind:checked={mdOnly} />Markdown のみ</label>
   </section>
 
   {#if error}<div class="err" role="alert"><Icon name="warning" size={16} />{error}</div>{/if}
@@ -388,6 +402,7 @@
           <input id="gl-ref" class="input grow" list="gl-branches" spellcheck="false" bind:value={tab.ref} onchange={changeRef} />
           <datalist id="gl-branches">{#each branches as b}<option value={b}></option>{/each}</datalist>
         </div>
+        <FileFilterBar idPrefix="gl-tree" {ext} bind:name={treeName} onExt={setExt} />
         <div class="tlist" role="tree">
           {#each rows as r (r.item.path)}
             <button
@@ -411,7 +426,7 @@
               <span class="tn">{r.item.name}</span>
             </button>
           {:else}
-            <div class="muted pad">{tab.tree[''] ? 'ファイルがありません' : '読み込み中…'}</div>
+            <div class="muted pad">{!tab.tree[''] ? '読み込み中…' : treeName.trim() ? '名前に一致するファイルがありません' : '条件に合うファイルがありません'}</div>
           {/each}
         </div>
       </div>
@@ -486,6 +501,7 @@
             <strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong>
             <span class="muted small">{tab.mr.mr.sourceBranch} → {tab.mr.mr.targetBranch}　比較：<code>{tab.mr.baseSha.slice(0, 8)}</code>（マージ先）⇔ <code>{tab.mr.headSha.slice(0, 8)}</code>（変更後）</span>
           </div>
+          <FileFilterBar idPrefix="gl-mr" {ext} bind:name={mrName} onExt={setExt} />
           <div class="tablewrap">
             <table class="commits">
               <thead><tr><th>状態</th><th>ファイル</th></tr></thead>
@@ -496,7 +512,7 @@
                     <td class="title" title={c.renamedFile ? `${c.oldPath} → ${c.newPath}` : c.newPath}>{c.renamedFile ? `${c.oldPath} → ${c.newPath}` : c.newPath}</td>
                   </tr>
                 {:else}
-                  <tr><td colspan="2" class="muted pad">{mdOnly ? '変更された Markdown ファイルはありません（「Markdown のみ」を外すとすべて表示します）' : '変更されたファイルはありません'}</td></tr>
+                  <tr><td colspan="2" class="muted pad">{(tab.mr?.changes.length ?? 0) === 0 ? '変更されたファイルはありません' : `条件に合う変更ファイルはありません（全 ${tab.mr?.changes.length} 件。拡張子・名前の絞り込みを変えるとすべて表示します）`}</td></tr>
                 {/each}
               </tbody>
             </table>

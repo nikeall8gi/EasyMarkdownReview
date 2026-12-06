@@ -4,7 +4,7 @@
    * 上：テキスト比較（差分ビュー）／下：プレビュー差分ペイン（並列 または 見え消し）。
    * 下のペインはテキスト比較のスクロール・差分移動に追従する。
    */
-  import { api, basename, displayPath, isGitlabPath } from '../lib/api';
+  import { api, basename, displayPath, isVirtualPath } from '../lib/api';
   import { app, type CompareTab, type DocState } from '../lib/state/app.svelte';
   import TextDiffView from './TextDiffView.svelte';
   import PreviewPane from './PreviewPane.svelte';
@@ -64,7 +64,7 @@
           <span class="badge" title="文字コード">{encLabel(d)}</span>
           <span class="badge" title="改行コード">{eolLabel(d.eol)}</span>
           <button class="btn subtle icon small" title="別のファイルを選ぶ" onclick={() => pick(side)}><Icon name="folderOpen" size={14} /></button>
-          {#if !isGitlabPath(d.path)}<button class="btn subtle icon small" title="エクスプローラーで表示" onclick={() => api.revealInExplorer(d.path)}><Icon name="external" size={14} /></button>{/if}
+          {#if !isVirtualPath(d.path)}<button class="btn subtle icon small" title="エクスプローラーで表示" onclick={() => api.revealInExplorer(d.path)}><Icon name="external" size={14} /></button>{/if}
         {:else}
           <span class="muted">{side === 'left' ? '左側（旧）' : '右側（新）'}のファイルが未指定です</span>
         {/if}
