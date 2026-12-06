@@ -2,7 +2,7 @@
  * フォルダーツリー（PC・GitLab）の拡張子・名前の絞り込みと、ツアー用サンプルの検査。
  */
 import { describe, it, expect } from 'vitest';
-import { extMatches, filterTree, nameMatcher, parseExts, sanitizeExtFilter, describeExtFilter } from '../src/lib/fileFilter';
+import { extMatches, filterTree, nameMatcher, parseExts, pathMatcher, sanitizeExtFilter, describeExtFilter } from '../src/lib/fileFilter';
 import { defaultSettings, mergeSettings } from '../src/lib/settings';
 import { displayPath, isTourPath, isVirtualPath, TOUR_PREFIX } from '../src/lib/api';
 
@@ -10,6 +10,7 @@ const SRC = import.meta.glob(
   [
     '../src/components/Tour.svelte',
     '../src/components/FolderTree.svelte',
+    '../src/components/FolderCompareView.svelte',
     '../src/components/GitLabView.svelte',
     '../src/components/PreviewPane.svelte',
     '../src/components/CompareTabView.svelte',
@@ -162,5 +163,30 @@ describe('絞り込みの説明', () => {
     }
     expect(src('../src/components/GitLabView.svelte')).toContain('<FileFilterBar idPrefix="gl-tree"');
     expect(src('../src/components/GitLabView.svelte')).toContain('<FileFilterBar idPrefix="gl-mr"');
+  });
+});
+
+describe('フォルダー比較の名前の絞り込み', () => {
+  it('ファイル名・フォルダーを含む相対パス・ワイルドカード・区切り文字', () => {
+    expect(pathMatcher('')).toBeNull();
+    const m = (q: string, name: string, rel: string) => pathMatcher(q)!(name, rel);
+    expect(m('設計', '設計書.md', '仕様/設計書.md')).toBe(true);
+    expect(m('仕様', '設計書.md', '仕様/設計書.md')).toBe(true); // フォルダー名
+    expect(m('仕様/設計', '設計書.md', '仕様\\設計書.md')).toBe(true); // 区切りは / と \ のどちらでも
+    expect(m('仕様\\設計', '設計書.md', '仕様/設計書.md')).toBe(true);
+    expect(m('設計*.md', '設計書.md', '仕様/設計書.md')).toBe(true); // ファイル名に対して * が効く
+    expect(m('仕様/*.md', '設計書.md', '仕様/設計書.md')).toBe(true);
+    expect(m('README', '設計書.md', '仕様/設計書.md')).toBe(false);
+    expect(m('仕様 設計', '設計書.md', '仕様/設計書.md')).toBe(true);
+  });
+
+  it('フォルダー比較の画面で使い、ヘルプ・README・ツアーで説明している', () => {
+    const v = src('../src/components/FolderCompareView.svelte');
+    expect(v).toContain('pathMatcher(tab.nameFilter');
+    expect(v).toContain('aria-label="名前で絞り込み"');
+    expect(src('../release/README.md')).toMatch(/## 9\. フォルダーを比較する[\s\S]*名前で絞り込み[\s\S]*## 10\./);
+    expect(src('../src/components/HelpView.svelte')).toContain('フォルダー比較の一覧も');
+    expect(src('../README.md')).toMatch(/フォルダー比較.*名前/);
+    expect(src('../src/components/Tour.svelte')).toContain('フォルダー比較の一覧も名前で絞り込めます');
   });
 });
