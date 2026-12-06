@@ -93,6 +93,12 @@ export function parseGitlabDocPath(path: string): { sha: string; project: string
 }
 export const isGitlabPath = (path: string | null | undefined) => !!path && path.startsWith('gitlab:');
 
+/** ツアー用サンプル資料（メモリ上だけの文書。ファイルの読み書き・コメントの保存をしない） */
+export const TOUR_PREFIX = 'tour-sample:';
+export const isTourPath = (path: string | null | undefined) => !!path && path.startsWith(TOUR_PREFIX);
+/** PC 上のファイルではない文書（GitLab のファイル・ツアー用サンプル） */
+export const isVirtualPath = (path: string | null | undefined) => isGitlabPath(path) || isTourPath(path);
+
 /** 一覧などに出す短い名前（GitLab のファイルは「ファイル名@短いハッシュ」） */
 export function shortName(path: string): string {
   const g = parseGitlabDocPath(path);
@@ -101,6 +107,7 @@ export function shortName(path: string): string {
 
 /** 表示用：「プロジェクト@短いハッシュ:パス」 */
 export function displayPath(path: string): string {
+  if (isTourPath(path)) return `ツアー用サンプル：${path.slice(TOUR_PREFIX.length)}`;
   const g = parseGitlabDocPath(path);
   if (!g) return path;
   return g.sha === NULL_SHA ? `${g.project}:${g.filePath}（なし）` : `${g.project}@${g.sha.slice(0, 8)}:${g.filePath}`;

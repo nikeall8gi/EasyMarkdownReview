@@ -32,7 +32,7 @@
   import { blockIndexAtLine, lineFraction } from '../lib/markdown/lineMap';
   import { renderMermaid, type MermaidOptions, type MermaidRender } from '../lib/mermaid/engine';
   import { diffMermaidTerms, highlightSvg, type MermaidTerms } from '../lib/mermaid/highlight';
-  import { api, dirname, displayPath, gitlabDocPath, localFileUrl, parseGitlabDocPath, resolvePath } from '../lib/api';
+  import { api, dirname, displayPath, gitlabDocPath, isTourPath, localFileUrl, parseGitlabDocPath, resolvePath } from '../lib/api';
   import type { CommentAnchor, ReviewComment, Side } from '../lib/types';
   import type { FindQuery, MenuItem, ViewController } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
@@ -133,7 +133,7 @@
   function resolver(path: string) {
     const base = dirname(path);
     // GitLab のファイルの画像は取得しない（画像のために通信しない）
-    const gitlab = !!parseGitlabDocPath(path);
+    const gitlab = !!parseGitlabDocPath(path) || isTourPath(path);
     return (src: string): string | null => {
       if (gitlab) return null;
       let p = src.trim();
@@ -579,7 +579,7 @@
     const blk = a.closest<HTMLElement>('.pblk');
     const side = blk?.dataset.side;
     const doc = side === 'left' ? left : side === 'right' ? right : (single ?? right ?? left);
-    if (!doc) return;
+    if (!doc || isTourPath(doc.path)) return;
     const g = parseGitlabDocPath(doc.path);
     if (g) {
       // GitLab の文書内の相対リンク：同じコミットのファイルを開く

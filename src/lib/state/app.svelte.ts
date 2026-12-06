@@ -2,7 +2,8 @@
  * アプリ全体の状態（タブ・設定・コメント・ダイアログ）。
  * CodeMirror などの重いオブジェクトはリアクティブにせず controllers に保持する。
  */
-import { api, basename, dirname, displayPath, isGitlabPath, isTauri, parseGitlabDocPath } from '../api';
+import { api, basename, dirname, displayPath, isGitlabPath, isTauri, isTourPath, parseGitlabDocPath, TOUR_PREFIX } from '../api';
+import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME } from '../tourSample';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
 import type { CommentAnchor, FolderCompareResult, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabTreeItem, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
@@ -32,6 +33,8 @@ interface TabBase {
   diffCount: number;
   /** ファイル再読み込みなどでビューを作り直すためのカウンタ */
   version: number;
+  /** ツアー用サンプル（メモリ上だけ。コメントを保存しない・ツアーを終えると閉じる） */
+  demo?: boolean;
 }
 
 export interface CompareTab extends TabBase {
@@ -522,6 +525,7 @@ class AppState {
       t.version++;
       return;
     }
+    if (t.demo) return;
     if (tabDirty(t) && !window.confirm('保存していない変更を破棄して再読み込みしますか？')) return;
     if (t.kind === 'compare') {
       if (t.left) t.left = (await this.loadDoc(t.left.path)) ?? t.left;
@@ -571,6 +575,7 @@ class AppState {
     let saved = 0;
     for (const d of docs) {
       if (!d || !d.dirty) continue;
+      if (isTourPath(d.path)) continue;
       if (isGitlabPath(d.path)) {
         this.toast('GitLab のファイルは保存できません（読み取り専用）', 'warning');
         continue;
@@ -586,6 +591,99 @@ class AppState {
     }
     if (saved) this.toast(`${saved} ファイルを保存しました`, 'success', 2000);
     else this.toast('保存する変更はありません', 'info', 1800);
+  }
+
+  // ------------------------------------------------------------------ ツアー用サンプル
+  /** ツアーで開いたタブと、ツアー開始時に表示していたタブ */
+  private tourCtx: { prev: string | null; created: string[] } | null = null;
+
+  /**
+   * ツアーの手順に必要な画面を用意する。比較・プレビュー・GitLab 画面を開いていなければ、
+   * サンプル資料（メモリ上だけ）や GitLab 画面を開いて、実際の部品で説明できるようにする。
+   * 戻り値：サンプルを使って表示しているか
+   */
+  tourPrepare(need: 'compare' | 'preview' | 'gitlab' | undefined): boolean {
+    if (!this.tourCtx) this.tourCtx = { prev: this.activeId, created: [] };
+    const ctx = this.tourCtx;
+    const a = this.active;
+    if (need === 'compare') {
+      if (a?.kind === 'compare' && a.left && a.right) return !!a.demo;
+      let t = this.tabs.find((x) => x.kind === 'compare' && x.demo) as CompareTab | undefined;
+      if (!t) {
+        t = this.tourCompareTab();
+        this.tabs.push(t);
+        ctx.created.push(t.id);
+      }
+      this.activeId = t.id;
+      return true;
+    }
+    if (need === 'preview') {
+      if (a?.kind === 'preview') return !!a.demo;
+      let t = this.tabs.find((x) => x.kind === 'preview' && x.demo) as PreviewTab | undefined;
+      if (!t) {
+        const doc = tourDoc(TOUR_RIGHT_NAME, TOUR_RIGHT);
+        t = { id: newId('pv'), kind: 'preview', title: `サンプル：${doc.name}`, doc, pview: 'preview', reviewKey: '', comments: [], diffIndex: -1, diffCount: 0, version: 0, demo: true };
+        this.tabs.push(t);
+        ctx.created.push(t.id);
+      }
+      this.activeId = t.id;
+      return true;
+    }
+    if (need === 'gitlab') {
+      // GitLab 画面を開くだけ（通信はしない：接続確認やプロジェクトを開く操作をしたときだけ通信する）
+      if (a?.kind !== 'gitlab') {
+        const had = this.tabs.some((x) => x.kind === 'gitlab');
+        this.openGitLab();
+        if (!had && this.activeId) ctx.created.push(this.activeId);
+      }
+      return !!this.activeId && ctx.created.includes(this.activeId);
+    }
+    return false;
+  }
+
+  private tourCompareTab(): CompareTab {
+    const left = tourDoc(TOUR_LEFT_NAME, TOUR_LEFT);
+    const right = tourDoc(TOUR_RIGHT_NAME, TOUR_RIGHT);
+    const cats = this.settings.categories;
+    const now = new Date().toISOString();
+    const comment = (i: number, side: 'left' | 'right', line: number, quote: string, body: string): ReviewComment => {
+      const doc = side === 'left' ? left : right;
+      const cat = cats[i % cats.length];
+      return { id: newId('c'), side, path: doc.path, fileName: doc.name, lineStart: line, lineEnd: line, quote, categoryId: cat.id, categoryName: cat.name, author: this.settings.userName || 'reviewer', body, createdAt: now, status: 'open', origin: 'text' };
+    };
+    const lines = right.text.split('\n');
+    const at = (s: string) => lines.findIndex((l) => l.includes(s)) + 1;
+    return {
+      id: newId('cmp'),
+      kind: 'compare',
+      title: `サンプル：${compareTitle(left, right)}`,
+      left,
+      right,
+      view: 'side',
+      readonly: { left: true, right: true },
+      reviewKey: '',
+      comments: [
+        comment(0, 'right', at('8GB'), '- メモリ 8GB 以上（推奨）', '推奨と必須の違いを書いてください。'),
+        comment(1, 'right', at('50MB'), '- 1 ファイルの大きさは 50MB まで', '上限を上げた理由はありますか？'),
+      ],
+      diffIndex: -1,
+      diffCount: 0,
+      version: 0,
+      demo: true,
+    };
+  }
+
+  /** ツアーを終えたら、ツアーで開いたタブを閉じて元のタブへ戻る */
+  tourCleanup() {
+    const ctx = this.tourCtx;
+    this.tourCtx = null;
+    const created = new Set(ctx?.created ?? []);
+    for (const t of this.tabs) if (isDocTab(t) && t.demo) created.add(t.id);
+    if (created.size === 0) return;
+    this.tabs = this.tabs.filter((t) => !created.has(t.id));
+    for (const id of created) this.controllers.delete(id);
+    const prev = ctx?.prev;
+    this.activeId = prev && this.tabs.some((t) => t.id === prev) ? prev : (this.tabs.at(-1)?.id ?? null);
   }
 
   // ------------------------------------------------------------------ 起動要求・ドロップ
@@ -769,6 +867,7 @@ class AppState {
   }
 
   saveReviewSoon(t: DocTab) {
+    if (t.demo) return;
     if (t.kind === 'compare' && (!t.left || !t.right)) return;
     const prev = this.reviewTimers.get(t.id);
     if (prev) clearTimeout(prev);
@@ -782,6 +881,7 @@ class AppState {
     const prev = this.reviewTimers.get(t.id);
     if (prev) clearTimeout(prev);
     this.reviewTimers.delete(t.id);
+    if (t.demo) return;
     if (t.kind === 'compare' && (!t.left || !t.right)) return;
     api
       .saveReview(t.reviewKey, { version: 1, comments: $state.snapshot(t.comments) as ReviewComment[] })
@@ -832,6 +932,10 @@ class AppState {
   get isTauri() {
     return isTauri;
   }
+}
+
+function tourDoc(name: string, text: string): DocState {
+  return { path: TOUR_PREFIX + name, name, text, saved: text, encoding: 'UTF-8', bom: false, eol: 'LF', modified: 0, dirty: false };
 }
 
 export function tabDirty(t: Tab): boolean {

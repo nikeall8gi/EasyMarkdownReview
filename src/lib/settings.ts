@@ -1,4 +1,5 @@
 /** 設定項目の定義と既定値 */
+import { defaultExtFilter, sanitizeExtFilter, type ExtFilter } from './fileFilter';
 
 export interface Category {
   id: string;
@@ -36,7 +37,12 @@ export interface Settings {
   defaultCompareView: 'text' | 'side' | 'inline';
   folderMarkdownOnly: boolean;
   folderIgnoreEol: boolean;
+  /** 旧設定（フォルダーツリーですべてのファイルを表示）。treeFilter へ移行済み */
   treeShowAll: boolean;
+  /** フォルダーツリーの拡張子の絞り込み */
+  treeFilter: ExtFilter;
+  /** GitLab のフォルダーツリー・変更ファイル一覧の拡張子の絞り込み */
+  gitlabFilter: ExtFilter;
   treeRoot: string;
   recent: RecentItem[];
   leftPanelWidth: number;
@@ -143,6 +149,8 @@ export function defaultSettings(userName = ''): Settings {
     folderMarkdownOnly: true,
     folderIgnoreEol: true,
     treeShowAll: false,
+    treeFilter: defaultExtFilter(),
+    gitlabFilter: defaultExtFilter(),
     treeRoot: '',
     recent: [],
     leftPanelWidth: 260,
@@ -198,6 +206,9 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.diffPaneRatio = clampRatio(s.diffPaneRatio, 0.45);
   s.textSplitRatio = clampRatio(s.textSplitRatio, 0.5);
   s.previewSplitRatio = clampRatio(s.previewSplitRatio, 0.5);
+  // 旧設定 treeShowAll からの移行
+  s.treeFilter = 'treeFilter' in (saved ?? {}) ? sanitizeExtFilter(s.treeFilter) : { mode: s.treeShowAll ? 'all' : 'md', exts: '' };
+  s.gitlabFilter = sanitizeExtFilter(s.gitlabFilter);
   s.diffContext = Math.min(20, Math.max(0, Math.round(Number.isFinite(s.diffContext) ? s.diffContext : 3)));
   return s;
 }
