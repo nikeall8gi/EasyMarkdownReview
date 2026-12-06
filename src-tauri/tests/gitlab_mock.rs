@@ -287,19 +287,22 @@ fn start_with(l: TcpListener, old_gitlab: bool, redirect_port: u16) -> Server {
     std::thread::spawn(move || {
         for s in l.incoming() {
             let Ok(mut s) = s else { continue };
-            // 1 接続で複数の要求（keep-alive）に答える
-            while let Some(req) = read_request(&mut s) {
-                seen2.lock().unwrap().push(req.clone());
-                let (code, headers, body) = route(old_gitlab, redirect_port, &req);
-                let mut resp = format!("HTTP/1.1 {} X\r\nContent-Length: {}\r\n", code, body.len());
-                for (k, v) in headers {
-                    resp.push_str(&format!("{}: {}\r\n", k, v));
+            let seen3 = seen2.clone();
+            // 本物の GitLab と同じく複数の接続を同時に処理する（1 接続で複数の要求 keep-alive にも答える）
+            std::thread::spawn(move || {
+                while let Some(req) = read_request(&mut s) {
+                    seen3.lock().unwrap().push(req.clone());
+                    let (code, headers, body) = route(old_gitlab, redirect_port, &req);
+                    let mut resp = format!("HTTP/1.1 {} X\r\nContent-Length: {}\r\n", code, body.len());
+                    for (k, v) in headers {
+                        resp.push_str(&format!("{}: {}\r\n", k, v));
+                    }
+                    resp.push_str("\r\n");
+                    if s.write_all(resp.as_bytes()).and_then(|_| s.write_all(&body)).is_err() {
+                        break;
+                    }
                 }
-                resp.push_str("\r\n");
-                if s.write_all(resp.as_bytes()).and_then(|_| s.write_all(&body)).is_err() {
-                    break;
-                }
-            }
+            });
         }
     });
     Server { port, seen }
@@ -531,4 +534,18 @@ fn manual_server() {
         }
         last = seen.len();
     }
+}
+
+/// 比較の左右など、同時に出した要求がそれぞれ正しく返ること
+#[test]
+fn parallel_requests() {
+    let r = repo();
+    let srv = start(false, 0);
+    let port = srv.port;
+    let hs: Vec<_> = [r.first.clone(), r.base.clone(), r.head.clone()]
+        .into_iter()
+        .map(|sha| std::thread::spawn(move || client(port).read_file(PROJECT, &sha, "docs/a.md").map(|d| d.text)))
+        .collect();
+    let texts: Vec<String> = hs.into_iter().map(|h| h.join().unwrap().unwrap()).collect();
+    assert!(texts[0].contains("第1版") && texts[1].contains("第2版") && texts[2].contains("第3版"));
 }
