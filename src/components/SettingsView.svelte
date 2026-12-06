@@ -375,7 +375,8 @@
           <div>
             <strong>開いた資料の内容が外部へ送られることはありません。</strong>
             <ul>
-              <li>アプリは通信機能（HTTP クライアント）を内蔵していません。自動更新・利用統計・エラー送信もありません。</li>
+              <li>アプリが自分で通信するのは <b>GitLab 連携だけ</b>です（設定した GitLab の 1 か所のみ。初回に承認ダイアログで許可した場合に限ります）。自動更新・利用統計・エラー送信はありません。</li>
+              <li>GitLab へ送るのはプロジェクト名・パス・コミットのハッシュ・ブランチ名と認証情報だけで、開いている文書の内容やコメントは送りません。アクセストークンは Windows の資格情報マネージャーに保存し、設定ファイルには書きません。</li>
               <li>画面（WebView）からの通信は、コンテンツセキュリティポリシーとアプリ内の遮断機能の二重で禁止しています。Markdown 内の外部画像・外部スクリプトは読み込まず「外部画像（ブロック）」と表示します。</li>
               <li>Markdown 内のリンク（https:// など）をクリックしたときだけ、<b>確認ダイアログで許可した場合に限り</b>既定のブラウザーで開きます。</li>
               <li>設定・コメントはこの PC の <code>{info?.dataDir ?? '%LOCALAPPDATA%\\EasyMarkdownReview'}</code> にのみ保存されます。</li>
@@ -385,9 +386,10 @@
         {#if net}
           <table class="kv">
             <tbody>
-              <tr><th>HTTP クライアントの内蔵</th><td>{net.httpClientBuiltIn ? 'あり' : 'なし'}</td></tr>
+              <tr><th>アプリ内蔵の通信機能</th><td>{net.httpClient}</td></tr>
               <tr><th>自動的な外部通信</th><td>{net.automaticNetworkAccess ? 'あり' : 'なし'}</td></tr>
               <tr><th>外部リンクを開くとき</th><td>{net.approvalRequired ? '毎回ユーザーの承認が必要' : '—'}</td></tr>
+              <tr><th>GitLab へ接続するとき</th><td>アプリの起動ごと・接続先ごとに承認が必要</td></tr>
               <tr><th>画面からの通信先（CSP connect-src）</th><td><code>{net.cspConnectSrc}</code></td></tr>
               <tr><th>このセッションで遮断した通信</th><td>{blockedRequests.length} 件</td></tr>
             </tbody>

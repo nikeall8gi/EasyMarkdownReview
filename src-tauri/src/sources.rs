@@ -1,9 +1,9 @@
 //! 文書ソースの抽象化。
 //!
-//! 現在はローカルファイルのみ。将来「GitLab の特定コミット(ハッシュ)の特定ファイル」と比較できるよう、
-//! 比較対象を `DocumentRef` で表現しておく。
+//! 比較対象をローカルファイル／GitLab の特定コミットのファイルとして `DocumentRef` で表現する。
+//! GitLab のファイルの取得は承認フローを通す `gitlab::cmd` だけで行い、ここからは通信しない。
 //!
-//! GitLab 連携の設計メモ（未実装）:
+//! GitLab 連携の設計（実装は src/gitlab/）:
 //! - 対象リポジトリは巨大（10GB 超）なので clone は行わない。
 //! - REST API の単一ファイル取得のみを使う:
 //!   `GET {base}/api/v4/projects/{url-encoded project}/repository/files/{url-encoded path}/raw?ref={sha}`
@@ -41,7 +41,7 @@ impl DocumentRef {
     pub fn load(&self) -> Result<TextDoc, String> {
         match self {
             DocumentRef::Local { path } => read_text_file(path),
-            DocumentRef::GitLab { .. } => Err("GitLab 連携は今後のバージョンで対応予定です（未実装）".into()),
+            DocumentRef::GitLab { .. } => Err("GitLab のファイルは GitLab 画面から（接続の承認後に）取得してください".into()),
         }
     }
 }
@@ -58,7 +58,7 @@ pub fn encode_component(s: &str) -> String {
     out
 }
 
-/// 将来の GitLab 連携で使う API パス（ホストを含まない）。通信は行わない純粋関数。
+/// GitLab のファイル取得 API のパス（ホストを含まない）。通信は行わない純粋関数。
 pub fn gitlab_raw_file_api_path(project: &str, file_path: &str, sha: &str) -> Result<String, String> {
     if sha.is_empty() || !sha.chars().all(|c| c.is_ascii_hexdigit()) || sha.len() < 7 || sha.len() > 64 {
         return Err("コミットハッシュの形式が正しくありません".into());
@@ -103,7 +103,7 @@ mod tests {
             file_path: "a.md".into(),
         };
         assert!(r.requires_network());
-        assert!(r.load().is_err(), "通信は未実装で、勝手に外部へ出ない");
+        assert!(r.load().is_err(), "DocumentRef からは勝手に外部へ出ない");
         assert_eq!(r.display_name(), "g/r@0123abcd:a.md");
     }
 

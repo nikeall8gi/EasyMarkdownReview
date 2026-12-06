@@ -1,0 +1,234 @@
+//! GitLab 連携の Tauri コマンド。
+//!
+//! 接続先は設定の `gitlabUrl` だけ（画面側から任意の URL を渡せない）。
+//! 承認ダイアログ・トークンの読み出しは Rust 側で行い、トークンは画面側へ返さない。
+
+use super::api::{self, ApiError, Branch, Client, CommitPage, Commit, MergeRequest, MergeRequestDetail, Project, TreeItem};
+use super::{approve_with, cred, parse_base_url, Approved, Auth};
+use crate::commands::AppState;
+use crate::docio::TextDoc;
+use serde::Serialize;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager, State, Url};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+/// 承認ダイアログを同時に複数出さないためのロック
+static ASKING: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn base_url(state: &AppState) -> Result<Url, String> {
+    let s = state.settings.lock().map_err(|e| e.to_string())?;
+    parse_base_url(s.get("gitlabUrl").and_then(|v| v.as_str()).unwrap_or(""))
+}
+
+/// 承認済みの接続先を返す。まだなら Rust 側のネイティブダイアログで承認を求める。
+fn ensure_approved(app: &AppHandle, base: &Url) -> Result<Approved, String> {
+    let state = app.state::<AppState>();
+    if let Some(a) = state.gitlab.lock().map_err(|e| e.to_string())?.approved.clone().filter(|a| a.base() == base) {
+        return Ok(a);
+    }
+    let mut denied = ASKING.lock().map_err(|e| e.to_string())?;
+    // 待っている間に別の要求で承認された場合
+    if let Some(a) = state.gitlab.lock().map_err(|e| e.to_string())?.approved.clone().filter(|a| a.base() == base) {
+        return Ok(a);
+    }
+    // 直前に拒否された場合は、同時に出た要求でダイアログを繰り返さない
+    if denied.map(|t| t.elapsed() < Duration::from_secs(3)).unwrap_or(false) {
+        return Err("GitLab への接続を許可しなかったため、取得しませんでした".into());
+    }
+    let approved = approve_with(base.as_str(), |msg| {
+        app.dialog()
+            .message(msg)
+            .title("GitLab への接続の承認")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("許可して接続".into(), "キャンセル".into()))
+            .blocking_show()
+    })?;
+    match approved {
+        Some(a) => {
+            *denied = None;
+            state.gitlab.lock().map_err(|e| e.to_string())?.approved = Some(a.clone());
+            Ok(a)
+        }
+        None => {
+            *denied = Some(Instant::now());
+            Err("GitLab への接続を許可しなかったため、取得しませんでした".into())
+        }
+    }
+}
+
+fn current_auth(state: &AppState, base: &Url) -> Result<Auth, String> {
+    if let Some((b, auth, _)) = &state.gitlab.lock().map_err(|e| e.to_string())?.login {
+        if b == base {
+            return Ok(auth.clone());
+        }
+    }
+    cred::load_token(base).map(Auth::Token).ok_or_else(|| {
+        "GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）".into()
+    })
+}
+
+/// 承認・認証を済ませてから GitLab API を呼ぶ。ログインのトークンが期限切れなら 1 回だけ更新して再試行する。
+fn with_client<T: Send + 'static>(app: AppHandle, f: impl Fn(&Client) -> Result<T, ApiError> + Send + 'static) -> Result<T, String> {
+    let state = app.state::<AppState>();
+    let base = base_url(&state)?;
+    let auth = current_auth(&state, &base)?;
+    let approved = ensure_approved(&app, &base)?;
+    let client = Client::new(approved.clone(), auth.clone());
+    match f(&client) {
+        Err(e) if e.status == Some(401) => {
+            if let Auth::Bearer { refresh: Some(rt), .. } = &auth {
+                let fresh = api::refresh(&approved, rt).map_err(|_| "ログインの有効期限が切れました。もう一度ログインしてください".to_string())?;
+                if let Ok(mut s) = state.gitlab.lock() {
+                    if let Some(l) = s.login.as_mut() {
+                        l.1 = fresh.clone();
+                    }
+                }
+                return f(&Client::new(approved, fresh)).map_err(|e| e.message);
+            }
+            Err(e.message)
+        }
+        r => r.map_err(|e| e.message),
+    }
+}
+
+async fn run<T: Send + 'static>(app: AppHandle, f: impl Fn(&Client) -> Result<T, ApiError> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || with_client(app, f)).await.map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitLabStatus {
+    pub url: String,
+    pub configured: bool,
+    pub approved: bool,
+    pub token_saved: bool,
+    pub logged_in: bool,
+    pub login_user: String,
+    pub error: String,
+}
+
+fn status_of(state: &AppState) -> GitLabStatus {
+    let mut st = GitLabStatus { url: String::new(), configured: false, approved: false, token_saved: false, logged_in: false, login_user: String::new(), error: String::new() };
+    match base_url(state) {
+        Ok(base) => {
+            st.url = base.as_str().trim_end_matches('/').to_string();
+            st.configured = true;
+            st.token_saved = cred::load_token(&base).is_some();
+            if let Ok(s) = state.gitlab.lock() {
+                st.approved = s.approved.as_ref().map(|a| a.base() == &base).unwrap_or(false);
+                if let Some((b, _, user)) = &s.login {
+                    if b == &base {
+                        st.logged_in = true;
+                        st.login_user = user.clone();
+                    }
+                }
+            }
+        }
+        Err(e) => st.error = e,
+    }
+    st
+}
+
+#[tauri::command]
+pub fn gitlab_status(state: State<'_, AppState>) -> GitLabStatus {
+    status_of(&state)
+}
+
+/// アクセストークンを資格情報マネージャーに保存する（通信しない）
+#[tauri::command]
+pub fn gitlab_save_token(state: State<'_, AppState>, token: String) -> Result<GitLabStatus, String> {
+    let base = base_url(&state)?;
+    cred::save_token(&base, &token)?;
+    Ok(status_of(&state))
+}
+
+#[tauri::command]
+pub fn gitlab_delete_token(state: State<'_, AppState>) -> Result<GitLabStatus, String> {
+    let base = base_url(&state)?;
+    cred::delete_token(&base);
+    Ok(status_of(&state))
+}
+
+/// ID・パスワードでログインする（ID・パスワード・得たトークンは保存しない。アプリを閉じると無効）
+#[tauri::command]
+pub async fn gitlab_login(app: AppHandle, username: String, password: String, client_id: String, client_secret: String) -> Result<GitLabStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let base = base_url(&state)?;
+        let approved = ensure_approved(&app, &base)?;
+        let auth = api::login_password(&approved, &username, &password, &client_id, &client_secret).map_err(|e| e.message)?;
+        let user = Client::new(approved, auth.clone()).user().map(|u| u.username).unwrap_or_else(|_| username.trim().to_string());
+        state.gitlab.lock().map_err(|e| e.to_string())?.login = Some((base, auth, user));
+        Ok(status_of(&state))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn gitlab_logout(state: State<'_, AppState>) -> GitLabStatus {
+    if let Ok(mut s) = state.gitlab.lock() {
+        s.login = None;
+    }
+    status_of(&state)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckResult {
+    pub version: String,
+    pub username: String,
+    pub name: String,
+}
+
+/// 接続の確認（GitLab のバージョンとログイン中のユーザー）
+#[tauri::command]
+pub async fn gitlab_check(app: AppHandle) -> Result<CheckResult, String> {
+    run(app, |c| {
+        let u = c.user()?;
+        let v = c.version().map(|v| v.version).unwrap_or_default();
+        Ok(CheckResult { version: v, username: u.username, name: u.name })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn gitlab_project(app: AppHandle, project: String) -> Result<Project, String> {
+    run(app, move |c| c.project(&project)).await
+}
+
+#[tauri::command]
+pub async fn gitlab_branches(app: AppHandle, project: String, search: String) -> Result<Vec<Branch>, String> {
+    run(app, move |c| c.branches(&project, &search)).await
+}
+
+#[tauri::command]
+pub async fn gitlab_tree(app: AppHandle, project: String, git_ref: String, path: String) -> Result<Vec<TreeItem>, String> {
+    run(app, move |c| c.tree(&project, &git_ref, &path)).await
+}
+
+#[tauri::command]
+pub async fn gitlab_resolve(app: AppHandle, project: String, git_ref: String) -> Result<Commit, String> {
+    run(app, move |c| c.resolve(&project, &git_ref)).await
+}
+
+#[tauri::command]
+pub async fn gitlab_file_commits(app: AppHandle, project: String, git_ref: String, path: String, page: u32) -> Result<CommitPage, String> {
+    run(app, move |c| c.file_commits(&project, &git_ref, &path, page)).await
+}
+
+#[tauri::command]
+pub async fn gitlab_read_file(app: AppHandle, project: String, sha: String, path: String) -> Result<TextDoc, String> {
+    run(app, move |c| c.read_file(&project, &sha, &path)).await
+}
+
+#[tauri::command]
+pub async fn gitlab_merge_requests(app: AppHandle, project: String, state: String, search: String) -> Result<Vec<MergeRequest>, String> {
+    run(app, move |c| c.merge_requests(&project, &state, &search)).await
+}
+
+#[tauri::command]
+pub async fn gitlab_merge_request(app: AppHandle, project: String, iid: u64) -> Result<MergeRequestDetail, String> {
+    run(app, move |c| c.merge_request(&project, iid)).await
+}

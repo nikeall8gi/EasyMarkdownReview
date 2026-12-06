@@ -71,6 +71,13 @@ export interface Settings {
   diffPaneDiffOnly: boolean;
   /** テキスト比較のスクロールにプレビュー差分ペインを追従させる */
   diffPaneFollow: boolean;
+  // ---- GitLab 連携（トークン・パスワードはここに保存しない）
+  /** GitLab の URL（例: https://gitlab.example.co.jp） */
+  gitlabUrl: string;
+  /** 最近使った GitLab のプロジェクト（group/repo） */
+  gitlabProjects: string[];
+  /** ID・パスワードでのログインに使う OAuth アプリケーション ID（管理者から指定された場合のみ） */
+  gitlabClientId: string;
 }
 
 /** WQHD (2560x1440) で読みやすい既定フォント。いずれも Windows 10 (1809) 以降に標準搭載 */
@@ -161,6 +168,9 @@ export function defaultSettings(userName = ''): Settings {
     previewSplitRatio: 0.5,
     diffPaneDiffOnly: false,
     diffPaneFollow: true,
+    gitlabUrl: '',
+    gitlabProjects: [],
+    gitlabClientId: '',
   };
 }
 
@@ -183,6 +193,7 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.leftPanelWidth = clamp(s.leftPanelWidth, 160, 600);
   s.rightPanelWidth = clamp(s.rightPanelWidth, 200, 700);
   s.recent = s.recent.slice(0, 12);
+  s.gitlabProjects = s.gitlabProjects.filter((x) => typeof x === 'string' && x.trim()).slice(0, 10);
   s.recentAuthors = s.recentAuthors.filter((x) => typeof x === 'string' && x.trim()).slice(0, 20);
   s.diffPaneRatio = clampRatio(s.diffPaneRatio, 0.45);
   s.textSplitRatio = clampRatio(s.textSplitRatio, 0.5);

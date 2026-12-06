@@ -70,6 +70,8 @@ export const ICONS = {
   keyboard: 'M2.5 5.5h15v9h-15zM5 8h.1M8 8h.1M11 8h.1M14 8h.1M5 11h.1M14 11h.1M7.5 11.5h5',
   copy: 'M7 7h8.5v10H7zM4.5 13V3h8',
   goTo: 'M3 10h11M10.5 6 14.5 10l-4 4M17 4v12',
+  branch: 'M6 3.5v13M6 16.5a1.8 1.8 0 1 0 0-.1M6 5.3a1.8 1.8 0 1 0 0-.1M14 7.3a1.8 1.8 0 1 0 0-.1M14 7.5c0 4-8 3-8 7',
+  merge: 'M6 3.5v13M6 5.3a1.8 1.8 0 1 0 0-.1M6 16.5a1.8 1.8 0 1 0 0-.1M14 14.7a1.8 1.8 0 1 0 0-.1M14 13c0-4-3-6-8-6.5',
 } as const;
 
 export type IconName = keyof typeof ICONS;

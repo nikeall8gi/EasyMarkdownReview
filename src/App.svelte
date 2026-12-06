@@ -17,6 +17,7 @@
   import CompareTabView from './components/CompareTabView.svelte';
   import PreviewTabView from './components/PreviewTabView.svelte';
   import FolderCompareView from './components/FolderCompareView.svelte';
+  import GitLabView from './components/GitLabView.svelte';
   import SelectView from './components/SelectView.svelte';
   import StartView from './components/StartView.svelte';
   import FindDialog from './components/FindDialog.svelte';
@@ -214,6 +215,7 @@
       if (lower === 'e') return (handled(), isDocTab(app.active) && app.exportComments(app.active));
       if (k === 'Tab') return (handled(), cycleTab(-1));
       if (lower === 'r') return (handled(), openFind(true));
+      if (lower === 'g') return (handled(), app.openGitLab());
       return;
     }
     if (isTextInput(e.target) && !['s', 'f', 'w', 'Tab'].includes(lower)) return;
@@ -508,6 +510,8 @@
                 <PreviewTabView tab={app.active} />
               {:else if app.active.kind === 'select'}
                 <SelectView tab={app.active} onHelp={() => (app.overlay = 'help')} onSettings={() => ((settingsSection = 'general'), (app.overlay = 'settings'))} />
+              {:else if app.active.kind === 'gitlab'}
+                <GitLabView tab={app.active} />
               {:else}
                 <FolderCompareView tab={app.active} />
               {/if}

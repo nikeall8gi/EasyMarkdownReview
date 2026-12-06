@@ -26,7 +26,7 @@
    * メニューバー（WinMerge の ファイル / 編集 / 表示 / ツール / ヘルプ に相当）。
    * Alt+F / E / V / T / H で開き、←→↑↓・Enter・Esc で操作できる。
    */
-  import { api, basename, isTauri } from '../lib/api';
+  import { api, basename, isTauri, shortName } from '../lib/api';
   import { app, isDocTab, tabDirty } from '../lib/state/app.svelte';
   import { DEFAULT_FONTS } from '../lib/settings';
 
@@ -88,11 +88,12 @@
           { label: '開く（ファイルまたはフォルダーの選択）…', shortcut: 'Ctrl+O', action: () => app.openSelect() },
           { label: 'プレビューで開く…', action: actions.openPreviewFiles },
           { label: 'フォルダーをツリーに表示…', action: openFolderInTree },
+          { label: 'GitLab から開く…', shortcut: 'Ctrl+Shift+G', action: () => app.openGitLab() },
           {
             label: '最近使ったファイル',
             disabled: !s.recent.length,
             children: s.recent.slice(0, 10).map((r) => ({
-              label: r.paths.map(basename).join(' ⇔ '),
+              label: r.paths.map(shortName).join(' ⇔ '),
               action: () => (r.kind === 'compare' ? app.openCompare(r.paths[0], r.paths[1]) : r.kind === 'folder' ? app.openFolderCompare(r.paths[0], r.paths[1]) : app.openPreview(r.paths[0])),
             })),
           },

@@ -1,0 +1,495 @@
+//! GitLab REST API v4 の呼び出し（読み取りのみ。clone はしない）。
+//!
+//! 使う API:
+//! - ファイル（特定コミット）: `GET /projects/:id/repository/files/:path/raw?ref=:sha`
+//! - ファイルの履歴: `GET /projects/:id/repository/commits?ref_name=&path=`
+//! - フォルダーの中身: `GET /projects/:id/repository/tree?ref=&path=`（開いたフォルダーの 1 階層だけ）
+//! - マージリクエスト: `GET /projects/:id/merge_requests`・`/merge_requests/:iid`・`/merge_requests/:iid/diffs`
+//! - ログイン（ID・パスワード）: `POST /oauth/token`（grant_type=password）
+
+use super::http::{self, Response};
+use super::{Approved, Auth};
+use crate::docio::{decode, detect_eol, looks_binary, TextDoc};
+use crate::sources::{encode_component, gitlab_raw_file_api_path};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use tauri::Url;
+
+/// 1 回の一覧取得でたどるページ数の上限（巨大なフォルダーでも際限なく取得しない）
+pub const MAX_PAGES: u32 = 50;
+/// 「なし」を表すハッシュ（追加・削除されたファイルの反対側）
+pub const NULL_SHA: &str = "0000000000000000000000000000000000000000";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiError {
+    pub status: Option<u16>,
+    pub message: String,
+}
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl From<String> for ApiError {
+    fn from(message: String) -> Self {
+        ApiError { status: None, message }
+    }
+}
+
+pub fn status_message(r: &Response) -> String {
+    match r.status {
+        300..=399 => format!(
+            "GitLab から別の場所へ転送されましたが、承認していない接続先には接続しません（URL を確認してください。転送先: {}）",
+            r.header("location").unwrap_or("不明")
+        ),
+        400 => "要求が正しくありません（入力内容を確認してください）".into(),
+        401 => "認証に失敗しました（アクセストークンの有効期限・権限、またはログインを確認してください）".into(),
+        403 => "権限がありません（プロジェクトへのアクセス権、トークンの権限 read_api を確認してください）".into(),
+        404 => "見つかりません（プロジェクト名・パス・ハッシュ・番号を確認してください）".into(),
+        429 => "GitLab への要求が多すぎます。しばらく待ってからやり直してください".into(),
+        500..=599 => format!("GitLab サーバーでエラーが発生しました（HTTP {}）", r.status),
+        s => format!("GitLab から予期しない応答がありました（HTTP {}）", s),
+    }
+}
+
+// ------------------------------------------------------------------ 型（画面へは camelCase で返す）
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+pub struct Version {
+    pub version: String,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+pub struct User {
+    pub username: String,
+    pub name: String,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+pub struct Project {
+    pub id: u64,
+    pub name: String,
+    pub path_with_namespace: String,
+    pub default_branch: Option<String>,
+    pub web_url: String,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+pub struct Branch {
+    pub name: String,
+    pub default: bool,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+pub struct TreeItem {
+    pub name: String,
+    pub path: String,
+    #[serde(rename(deserialize = "type"))]
+    pub kind: String,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+pub struct Commit {
+    pub id: String,
+    pub short_id: String,
+    pub title: String,
+    pub author_name: String,
+    pub committed_date: String,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitPage {
+    pub commits: Vec<Commit>,
+    pub has_more: bool,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+pub struct Person {
+    pub name: String,
+    pub username: String,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+pub struct DiffRefs {
+    pub base_sha: Option<String>,
+    pub head_sha: Option<String>,
+    pub start_sha: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+pub struct MergeRequest {
+    pub iid: u64,
+    pub title: String,
+    pub state: String,
+    pub source_branch: String,
+    pub target_branch: String,
+    pub author: Person,
+    pub updated_at: String,
+    pub web_url: String,
+    pub diff_refs: Option<DiffRefs>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+pub struct MrChange {
+    pub old_path: String,
+    pub new_path: String,
+    pub new_file: bool,
+    pub renamed_file: bool,
+    pub deleted_file: bool,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeRequestDetail {
+    pub mr: MergeRequest,
+    /// 比較の左側（マージ先との分岐点）
+    pub base_sha: String,
+    /// 比較の右側（マージリクエストの最新）
+    pub head_sha: String,
+    pub changes: Vec<MrChange>,
+}
+
+#[derive(Deserialize)]
+struct Changes {
+    #[serde(default)]
+    changes: Vec<MrChange>,
+}
+
+#[derive(Deserialize)]
+struct TokenResponse {
+    access_token: String,
+    #[serde(default)]
+    refresh_token: Option<String>,
+}
+
+// ------------------------------------------------------------------ 入力の検査
+
+pub fn check_project(p: &str) -> Result<&str, String> {
+    let p = p.trim().trim_matches('/');
+    if p.is_empty() || p.len() > 255 || p.contains("..") || p.chars().any(|c| c.is_control() || c == '?' || c == '#') {
+        return Err("プロジェクトの指定が正しくありません（例: group/subgroup/repo）".into());
+    }
+    Ok(p)
+}
+
+pub fn check_ref(r: &str) -> Result<&str, String> {
+    let r = r.trim();
+    if r.is_empty() || r.len() > 255 || r.contains("..") || r.chars().any(|c| c.is_control() || c == ' ' || c == '~' || c == '^' || c == ':' || c == '\\') {
+        return Err("ブランチ名・ハッシュの指定が正しくありません".into());
+    }
+    Ok(r)
+}
+
+pub fn check_path(p: &str) -> Result<String, String> {
+    let p = p.trim().replace('\\', "/");
+    let p = p.trim_matches('/').to_string();
+    if p.len() > 1024 || p.split('/').any(|s| s == ".." || s == ".") || p.chars().any(|c| c.is_control()) {
+        return Err("パスの指定が正しくありません".into());
+    }
+    Ok(p)
+}
+
+pub fn is_full_sha(s: &str) -> bool {
+    (s.len() == 40 || s.len() == 64) && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// GitLab 上のファイルを表す画面用のパス（コメントの保存キーにも使う）: `gitlab:{sha}:{project}:{path}`
+pub fn doc_path(project: &str, sha: &str, file_path: &str) -> String {
+    format!("gitlab:{}:{}:{}", sha, project, file_path)
+}
+
+/// 画面用の表示名: `ファイル名@短いハッシュ`
+pub fn doc_name(sha: &str, file_path: &str) -> String {
+    let name = file_path.rsplit('/').next().unwrap_or(file_path);
+    if sha == NULL_SHA {
+        return format!("{}（なし）", name);
+    }
+    format!("{}@{}", name, &sha[..sha.len().min(8)])
+}
+
+fn form(pairs: &[(&str, &str)]) -> String {
+    pairs.iter().map(|(k, v)| format!("{}={}", k, encode_component(v))).collect::<Vec<_>>().join("&")
+}
+
+// ------------------------------------------------------------------ クライアント
+
+pub struct Client {
+    approved: Approved,
+    auth: Auth,
+}
+
+impl Client {
+    pub fn new(approved: Approved, auth: Auth) -> Self {
+        Self { approved, auth }
+    }
+
+    pub fn auth(&self) -> &Auth {
+        &self.auth
+    }
+
+    fn url(&self, path_and_query: &str) -> Result<Url, String> {
+        let base = self.approved.base().as_str().trim_end_matches('/');
+        Url::parse(&format!("{}{}", base, path_and_query)).map_err(|e| e.to_string())
+    }
+
+    fn auth_header(&self) -> (&'static str, String) {
+        match &self.auth {
+            Auth::Token(t) => ("PRIVATE-TOKEN", t.clone()),
+            Auth::Bearer { access, .. } => ("Authorization", format!("Bearer {}", access)),
+        }
+    }
+
+    /// 取得要求（GET・本文なし）
+    pub fn get(&self, path_and_query: &str) -> Result<Response, ApiError> {
+        let url = self.url(path_and_query)?;
+        let headers = [self.auth_header(), ("Accept", "application/json".to_string())];
+        let r = http::send(&self.approved, "GET", &url, &headers, None)?;
+        if (200..300).contains(&r.status) {
+            Ok(r)
+        } else {
+            Err(ApiError { status: Some(r.status), message: status_message(&r) })
+        }
+    }
+
+    pub fn get_json<T: DeserializeOwned>(&self, path_and_query: &str) -> Result<T, ApiError> {
+        let r = self.get(path_and_query)?;
+        serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))
+    }
+
+    /// ページ分割された一覧をすべて（上限 MAX_PAGES）取得する
+    fn get_all<T: DeserializeOwned>(&self, path_and_query: &str) -> Result<Vec<T>, ApiError> {
+        let mut out = Vec::new();
+        let sep = if path_and_query.contains('?') { '&' } else { '?' };
+        let mut page = 1u32;
+        loop {
+            let r = self.get(&format!("{}{}per_page=100&page={}", path_and_query, sep, page))?;
+            let mut items: Vec<T> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;
+            let n = items.len();
+            out.append(&mut items);
+            let next = r.header("x-next-page").unwrap_or("").trim().parse::<u32>().ok();
+            match next {
+                Some(p) if p > page && page < MAX_PAGES && n > 0 => page = p,
+                _ => break,
+            }
+        }
+        Ok(out)
+    }
+
+    fn proj(project: &str) -> Result<String, String> {
+        Ok(encode_component(check_project(project)?))
+    }
+
+    pub fn version(&self) -> Result<Version, ApiError> {
+        self.get_json("/api/v4/version")
+    }
+
+    pub fn user(&self) -> Result<User, ApiError> {
+        self.get_json("/api/v4/user")
+    }
+
+    pub fn project(&self, project: &str) -> Result<Project, ApiError> {
+        self.get_json(&format!("/api/v4/projects/{}", Self::proj(project)?))
+    }
+
+    pub fn branches(&self, project: &str, search: &str) -> Result<Vec<Branch>, ApiError> {
+        let q = if search.trim().is_empty() { String::new() } else { format!("&search={}", encode_component(search.trim())) };
+        let r = self.get(&format!("/api/v4/projects/{}/repository/branches?per_page=100{}", Self::proj(project)?, q))?;
+        serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))
+    }
+
+    /// フォルダーの 1 階層だけを取得（フォルダーが先、名前順）
+    pub fn tree(&self, project: &str, git_ref: &str, path: &str) -> Result<Vec<TreeItem>, ApiError> {
+        let path = check_path(path)?;
+        let mut q = format!("/api/v4/projects/{}/repository/tree?ref={}", Self::proj(project)?, encode_component(check_ref(git_ref)?));
+        if !path.is_empty() {
+            q.push_str(&format!("&path={}", encode_component(&path)));
+        }
+        let mut items: Vec<TreeItem> = self.get_all(&q)?;
+        items.retain(|i| i.kind == "tree" || i.kind == "blob");
+        items.sort_by(|a, b| (a.kind != "tree").cmp(&(b.kind != "tree")).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        Ok(items)
+    }
+
+    /// ブランチ名・タグ・短いハッシュを完全なコミットに解決する
+    pub fn resolve(&self, project: &str, git_ref: &str) -> Result<Commit, ApiError> {
+        self.get_json(&format!("/api/v4/projects/{}/repository/commits/{}", Self::proj(project)?, encode_component(check_ref(git_ref)?)))
+    }
+
+    /// ファイルを変更したコミットの一覧（新しい順・1 ページ 50 件）
+    pub fn file_commits(&self, project: &str, git_ref: &str, path: &str, page: u32) -> Result<CommitPage, ApiError> {
+        let path = check_path(path)?;
+        if path.is_empty() {
+            return Err(ApiError::from("ファイルのパスを指定してください".to_string()));
+        }
+        let r = self.get(&format!(
+            "/api/v4/projects/{}/repository/commits?ref_name={}&path={}&per_page=50&page={}",
+            Self::proj(project)?,
+            encode_component(check_ref(git_ref)?),
+            encode_component(&path),
+            page.max(1)
+        ))?;
+        let commits: Vec<Commit> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;
+        let has_more = r.header("x-next-page").map(|s| !s.trim().is_empty()).unwrap_or(false);
+        Ok(CommitPage { commits, has_more })
+    }
+
+    /// 特定コミットのファイルを取得して文字コードを判定する
+    pub fn read_file(&self, project: &str, sha: &str, file_path: &str) -> Result<TextDoc, ApiError> {
+        let project = check_project(project)?;
+        let file_path = check_path(file_path)?;
+        let base = TextDoc {
+            path: doc_path(project, sha, &file_path),
+            name: doc_name(sha, &file_path),
+            text: String::new(),
+            encoding: "UTF-8".into(),
+            bom: false,
+            eol: "None".into(),
+            size: 0,
+            modified: 0,
+            readonly: true,
+            binary: false,
+        };
+        // 追加・削除されたファイルの反対側は空として扱う（通信しない）
+        if sha == NULL_SHA {
+            return Ok(base);
+        }
+        let api_path = gitlab_raw_file_api_path(project, &file_path, sha)?;
+        let r = self.get(&api_path)?;
+        if r.body.len() as u64 > crate::docio::MAX_TEXT_BYTES {
+            return Err(ApiError::from("ファイルが大きすぎます（64MB 超）".to_string()));
+        }
+        if looks_binary(&r.body) {
+            return Ok(TextDoc { binary: true, size: r.body.len() as u64, ..base });
+        }
+        let d = decode(&r.body);
+        let eol = detect_eol(&d.text).to_string();
+        Ok(TextDoc { size: r.body.len() as u64, text: d.text, encoding: d.encoding.into(), bom: d.bom, eol, ..base })
+    }
+
+    pub fn merge_requests(&self, project: &str, state: &str, search: &str) -> Result<Vec<MergeRequest>, ApiError> {
+        let state = match state {
+            "opened" | "merged" | "closed" | "all" => state,
+            _ => "opened",
+        };
+        let mut q = format!("/api/v4/projects/{}/merge_requests?state={}&order_by=updated_at&per_page=50", Self::proj(project)?, state);
+        if !search.trim().is_empty() {
+            q.push_str(&format!("&search={}", encode_component(search.trim())));
+        }
+        let r = self.get(&q)?;
+        serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))
+    }
+
+    /// マージリクエストの比較元・比較先と、変更されたファイルの一覧
+    pub fn merge_request(&self, project: &str, iid: u64) -> Result<MergeRequestDetail, ApiError> {
+        let p = Self::proj(project)?;
+        let mr: MergeRequest = self.get_json(&format!("/api/v4/projects/{}/merge_requests/{}", p, iid))?;
+        let refs = mr.diff_refs.clone().unwrap_or_default();
+        let (Some(base), Some(head)) = (refs.base_sha.clone().or(refs.start_sha.clone()), refs.head_sha.clone()) else {
+            return Err(ApiError::from("このマージリクエストの差分はまだ準備できていません（GitLab 側で処理中の可能性があります）".to_string()));
+        };
+        if !is_full_sha(&base) || !is_full_sha(&head) {
+            return Err(ApiError::from("マージリクエストのハッシュが正しくありません".to_string()));
+        }
+        // GitLab 15.7 以降は /diffs、それより前は /changes
+        let changes = match self.get_all::<MrChange>(&format!("/api/v4/projects/{}/merge_requests/{}/diffs", p, iid)) {
+            Ok(c) => c,
+            Err(e) if e.status == Some(404) => {
+                let c: Changes = self.get_json(&format!("/api/v4/projects/{}/merge_requests/{}/changes", p, iid))?;
+                c.changes
+            }
+            Err(e) => return Err(e),
+        };
+        Ok(MergeRequestDetail { mr, base_sha: base, head_sha: head, changes })
+    }
+}
+
+/// ID・パスワードでログインし、OAuth のアクセストークンを得る（ID・パスワードは保存しない）。
+/// 2 要素認証を有効にしているアカウントでは使えない（GitLab の仕様）。
+pub fn login_password(approved: &Approved, username: &str, password: &str, client_id: &str, client_secret: &str) -> Result<Auth, ApiError> {
+    if username.trim().is_empty() || password.is_empty() {
+        return Err(ApiError::from("ID とパスワードを入力してください".to_string()));
+    }
+    let mut pairs = vec![("grant_type", "password"), ("username", username.trim()), ("password", password)];
+    if !client_id.trim().is_empty() {
+        pairs.push(("client_id", client_id.trim()));
+        pairs.push(("client_secret", client_secret));
+    }
+    token_request(approved, &form(&pairs)).map_err(|e| match e.status {
+        Some(400) | Some(401) => ApiError {
+            status: e.status,
+            message: "ログインできません（ID・パスワードを確認してください。2 要素認証を使っている場合や、管理者が ID・パスワードでのログインを無効にしている場合は、アクセストークンを使ってください）".into(),
+        },
+        _ => e,
+    })
+}
+
+/// ログインで得たトークンの有効期限切れ時に更新する
+pub fn refresh(approved: &Approved, refresh_token: &str) -> Result<Auth, ApiError> {
+    token_request(approved, &form(&[("grant_type", "refresh_token"), ("refresh_token", refresh_token)]))
+}
+
+fn token_request(approved: &Approved, body: &str) -> Result<Auth, ApiError> {
+    let base = approved.base().as_str().trim_end_matches('/');
+    let url = Url::parse(&format!("{}/oauth/token", base)).map_err(|e| e.to_string())?;
+    let headers = [("Content-Type", "application/x-www-form-urlencoded".to_string()), ("Accept", "application/json".to_string())];
+    let r = http::send(approved, "POST", &url, &headers, Some(body.as_bytes()))?;
+    if !(200..300).contains(&r.status) {
+        return Err(ApiError { status: Some(r.status), message: status_message(&r) });
+    }
+    let t: TokenResponse = serde_json::from_slice(&r.body).map_err(|_| ApiError::from("ログインの応答を解釈できません".to_string()))?;
+    Ok(Auth::Bearer { access: t.access_token, refresh: t.refresh_token })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_checks() {
+        assert_eq!(check_project(" /g/sub/repo/ ").unwrap(), "g/sub/repo");
+        assert!(check_project("").is_err());
+        assert!(check_project("g/../x").is_err());
+        assert_eq!(check_path("\\docs\\a.md").unwrap(), "docs/a.md");
+        assert!(check_path("docs/../../etc").is_err());
+        assert_eq!(check_ref("feature/x").unwrap(), "feature/x");
+        for bad in ["", "a b", "a..b", "a:b", "HEAD~1", "x^"] {
+            assert!(check_ref(bad).is_err(), "{bad}");
+        }
+        assert!(is_full_sha(NULL_SHA));
+        assert!(!is_full_sha("abc1234"));
+    }
+
+    #[test]
+    fn doc_path_and_name() {
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(doc_path("g/r", sha, "docs/a.md"), format!("gitlab:{}:g/r:docs/a.md", sha));
+        assert_eq!(doc_name(sha, "docs/a.md"), "a.md@01234567");
+        assert_eq!(doc_name(NULL_SHA, "docs/a.md"), "a.md（なし）");
+    }
+
+    #[test]
+    fn form_encoding() {
+        assert_eq!(form(&[("a", "x y&z"), ("b", "日")]), "a=x%20y%26z&b=%E6%97%A5");
+    }
+
+    #[test]
+    fn status_messages() {
+        let mk = |s| Response { status: s, headers: vec![("Location".into(), "https://evil.example/".into())], body: vec![] };
+        assert!(status_message(&mk(302)).contains("evil.example"));
+        assert!(status_message(&mk(401)).contains("認証"));
+        assert!(status_message(&mk(404)).contains("見つかりません"));
+    }
+}
