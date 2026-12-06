@@ -199,7 +199,7 @@
       {#if current === 'display'}
       <section id="set-display">
         <h3>表示・フォント</h3>
-        <p class="desc">既定値は WQHD（2560×1440）で読みやすいサイズです。作業中は <kbd>Ctrl</kbd>+ホイール、<kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> でも拡大縮小できます。</p>
+        <p class="desc"><kbd>Ctrl</kbd>+ホイール、<kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> でも拡大縮小できます。</p>
         {#each [{ k: 'ui', label: '画面（メニュー・一覧）', fam: 'uiFontFamily', size: 'uiFontSize', min: 10, max: 28 }, { k: 'code', label: 'テキスト比較・ソース', fam: 'codeFontFamily', size: 'codeFontSize', min: 8, max: 40 }, { k: 'preview', label: 'プレビュー本文', fam: 'previewFontFamily', size: 'previewFontSize', min: 8, max: 40 }] as const as f}
           <div class="row">
             <div class="lbl"><strong>{f.label}</strong><span style="font-family:{s[f.fam]}">あいうえお 漢字 ABC abc 0123 -> =></span></div>
@@ -377,7 +377,7 @@
             <ul>
               <li>アプリが自分で通信するのは <b>GitLab 連携だけ</b>です（設定した GitLab の 1 か所のみ。初回に承認ダイアログで許可した場合に限ります）。自動更新・利用統計・エラー送信はありません。</li>
               <li>GitLab へ送るのはプロジェクト名・パス・コミットのハッシュ・ブランチ名と認証情報だけで、開いている文書の内容やコメントは送りません。アクセストークンは Windows の資格情報マネージャーに保存し、設定ファイルには書きません。</li>
-              <li>画面（WebView）からの通信は、コンテンツセキュリティポリシーとアプリ内の遮断機能の二重で禁止しています。Markdown 内の外部画像・外部スクリプトは読み込まず「外部画像（ブロック）」と表示します。</li>
+              <li>画面（WebView）からの通信は、コンテンツセキュリティポリシーとアプリ内の遮断機能の二重で禁止しています。Markdown 内の外部画像・外部スクリプトは読み込まず「外部画像（非表示）」と表示します。</li>
               <li>Markdown 内のリンク（https:// など）をクリックしたときだけ、<b>確認ダイアログで許可した場合に限り</b>既定のブラウザーで開きます。</li>
               <li>設定・コメントはこの PC の <code>{info?.dataDir ?? '%LOCALAPPDATA%\\EasyMarkdownReview'}</code> にのみ保存されます。</li>
             </ul>
