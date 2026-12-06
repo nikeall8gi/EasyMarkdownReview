@@ -11,6 +11,7 @@ const SRC = import.meta.glob(
     '../src/components/GitLabView.svelte',
     '../src/components/Tour.svelte',
     '../src/components/HelpView.svelte',
+    '../src/components/StatusBar.svelte',
     '../src/lib/api.ts',
     '../src/lib/settings.ts',
     '../src/lib/state/app.svelte.ts',
@@ -94,6 +95,14 @@ describe('ツアー・ヘルプ・README', () => {
   it('ツアーに GitLab の手順があり、指す部品が GitLab 画面にある', () => {
     expect(src('../src/components/Tour.svelte')).toContain('[data-tour="gitlab-project"]');
     expect(src('../src/components/GitLabView.svelte')).toContain('data-tour="gitlab-project"');
+  });
+
+  it('GitLab を承認している間はステータスバーに表示する', () => {
+    const bar = src('../src/components/StatusBar.svelte');
+    expect(bar).toContain('外部通信: GitLab のみ許可中');
+    expect(bar).toContain('外部通信: 遮断中');
+    expect(src('../src/components/GitLabView.svelte')).toMatch(/app\.gitlabApproved = status\.approved/);
+    for (const p of ['../src/components/HelpView.svelte', '../release/README.md']) expect(src(p), p).toContain('GitLab のみ許可中');
   });
 
   it('ショートカット・使い方が説明されている', () => {

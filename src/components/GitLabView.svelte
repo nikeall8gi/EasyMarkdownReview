@@ -28,6 +28,11 @@
   let mdOnly = $state(true);
   let urlInput = $state(app.settings.gitlabUrl);
 
+  // ステータスバーの「外部通信」表示に、GitLab への通信を承認済みかを伝える
+  $effect(() => {
+    if (status) app.gitlabApproved = status.approved;
+  });
+
   const authed = $derived(!!status && (status.tokenSaved || status.loggedIn));
   const ready = $derived(!!status?.configured && authed);
   const isMd = (p: string) => /\.(md|markdown|mdown|mkd)$/i.test(p);

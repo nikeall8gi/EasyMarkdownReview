@@ -200,6 +200,8 @@ class AppState {
   /** 最後に検索した条件（検索ダイアログを閉じた後の F3 / Shift+F3 で使う） */
   lastFind = $state<(FindQuery & { noWrap?: boolean }) | null>(null);
   goToLineOpen = $state(false);
+  /** GitLab への通信を承認済みか（承認はアプリを閉じるまで有効。ステータスバーの表示用） */
+  gitlabApproved = $state(false);
   commentDialog = $state<{ tabId: string; anchor: CommentAnchor; editing: ReviewComment | null } | null>(null);
   contextMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   codeZoom = $state(100);
@@ -288,6 +290,7 @@ class AppState {
       const g = parseGitlabDocPath(path);
       if (isGitlabPath(path) && !g) throw new Error(`GitLab のファイルの指定が正しくありません: ${path}`);
       const d = g ? await api.gitlabReadFile(g.project, g.sha, g.filePath) : await api.readTextFile(path);
+      if (g) this.gitlabApproved = true;
       if (d.binary) {
         this.toast(`バイナリファイルは開けません: ${d.name}`, 'warning');
         return null;

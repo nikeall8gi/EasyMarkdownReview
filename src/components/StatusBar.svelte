@@ -47,10 +47,11 @@
   </span>
   <button
     class="item btnlike net"
-    title={`外部通信は許可制です。承認なしの通信はすべて遮断します。${blockedCount ? `\n遮断した通信: ${blockedCount} 件（最新: ${blockedRequests.at(-1)?.url ?? ''}）` : ''}`}
+    class:gl={app.gitlabApproved}
+    title={`外部通信は許可制です。承認なしの通信はすべて遮断します。${app.gitlabApproved ? `\nGitLab 連携：承認した GitLab（${app.settings.gitlabUrl}）とだけ、アプリを閉じるまで通信します。` : ''}${blockedCount ? `\n遮断した通信: ${blockedCount} 件（最新: ${blockedRequests.at(-1)?.url ?? ''}）` : ''}`}
     onclick={onSecurity}
   >
-    <Icon name="shield" size={14} />外部通信: 遮断中{blockedCount ? `（${blockedCount}件ブロック）` : ''}
+    <Icon name="shield" size={14} />{app.gitlabApproved ? '外部通信: GitLab のみ許可中' : '外部通信: 遮断中'}{blockedCount ? `（${blockedCount}件ブロック）` : ''}
   </button>
 </footer>
 
@@ -95,5 +96,8 @@
   }
   .net {
     color: var(--success);
+  }
+  .net.gl {
+    color: var(--brand-fg);
   }
 </style>
