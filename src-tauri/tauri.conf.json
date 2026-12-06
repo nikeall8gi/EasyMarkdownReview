@@ -71,7 +71,8 @@
       "../release/README.md": "README.md",
       "../release/images/screen-layout.svg": "images/screen-layout.svg",
       "../release/images/scroll-sync.svg": "images/scroll-sync.svg",
-      "../release/images/gitlab-flow.svg": "images/gitlab-flow.svg"
+      "../release/images/gitlab-flow.svg": "images/gitlab-flow.svg",
+      "../release/images/review-cycle.svg": "images/review-cycle.svg"
     },
     "copyright": "EasyMarkdownReview contributors",
     "icon": [

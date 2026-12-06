@@ -405,7 +405,7 @@
             <input id="gl-csec" class="input" type="password" autocomplete="off" bind:value={clientSecret} />
           </div>
         </details>
-        <p class="note muted">ID・パスワードは保存しません。ログインはアプリを閉じるまで有効です。2 要素認証を有効にしている場合や、管理者が ID・パスワードでのログインを無効にしている場合は、アクセストークンを使ってください。</p>
+        <p class="note muted">ID・パスワードは保存しません。ログインはアプリを閉じるまで有効です。2 要素認証を使っている場合などは、アクセストークンを使ってください。</p>
       {/if}
       <div class="row">
         <button class="btn small" disabled={!urlInput.trim()} onclick={check}><Icon name="refresh" size={16} />接続を確認</button>
@@ -594,7 +594,7 @@
                     <td class="title" title={c.renamedFile ? `${c.oldPath} → ${c.newPath}` : c.newPath}>{c.renamedFile ? `${c.oldPath} → ${c.newPath}` : c.newPath}</td>
                   </tr>
                 {:else}
-                  <tr><td colspan="2" class="muted pad">{(tab.mr?.changes.length ?? 0) === 0 ? '変更されたファイルはありません' : `条件に合う変更ファイルはありません（全 ${tab.mr?.changes.length} 件。拡張子・名前の絞り込みを変えるとすべて表示します）`}</td></tr>
+                  <tr><td colspan="2" class="muted pad">{(tab.mr?.changes.length ?? 0) === 0 ? '変更されたファイルはありません' : `条件に合う変更ファイルはありません（全 ${tab.mr?.changes.length} 件。絞り込みを解除すると表示されます）`}</td></tr>
                 {/each}
               </tbody>
             </table>

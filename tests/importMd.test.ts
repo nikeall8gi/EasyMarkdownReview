@@ -31,7 +31,7 @@ const opts = { sourceName: '要件定義書_レビュー_20261203.md', newId: ((
 describe('書き出し', () => {
   it('対応列と、取り込み用の埋め込み（表示されない HTML コメント）がある', () => {
     expect(md).toContain('| 状態 | 対応 |');
-    expect(md).toContain('| 対応済 | 対象に含めます |');
+    expect(md).toContain('| 対応済み | 対象に含めます |');
     expect(md).toContain('**対応**（佐藤');
     expect(md).toContain('<!-- emr:comment ');
     // 本文の --> で HTML コメントが途切れない

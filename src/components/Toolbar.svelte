@@ -13,19 +13,24 @@
   function openMenu(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     app.openMenu(r.left, r.bottom + 4, [
-      { label: 'ファイルをプレビューで開く…', icon: 'book', shortcut: 'Ctrl+O', action: openFiles },
-      { label: 'ファイルまたはフォルダーを選択して比較…', icon: 'compare', shortcut: 'Ctrl+N', action: () => app.openSelect() },
+      { label: 'ファイルまたはフォルダーを選んで比較…', icon: 'compare', shortcut: 'Ctrl+O', action: () => app.openSelect() },
+      { label: 'プレビューで開く…', icon: 'book', action: openFiles },
       { separator: true },
       { label: 'フォルダーをツリーに開く…', icon: 'folderOpen', action: openFolder },
       { label: 'GitLab から開く（版の比較・マージリクエスト）…', icon: 'branch', shortcut: 'Ctrl+Shift+G', action: () => app.openGitLab() },
-      ...(app.settings.recent.length ? [{ separator: true } as MenuItem] : []),
-      ...app.settings.recent.slice(0, 6).map(
-        (r): MenuItem => ({
-          label: r.paths.map(shortName).join(' ⇔ '),
-          icon: r.kind === 'compare' ? 'compare' : r.kind === 'folder' ? 'folderCompare' : 'fileMd',
-          action: () => (r.kind === 'compare' ? app.openCompare(r.paths[0], r.paths[1]) : r.kind === 'folder' ? app.openFolderCompare(r.paths[0], r.paths[1]) : app.openPreview(r.paths[0])),
-        }),
-      ),
+      { separator: true },
+      {
+        label: '最近使ったファイル',
+        icon: 'history',
+        disabled: !app.settings.recent.length,
+        children: app.settings.recent.slice(0, 10).map(
+          (r): MenuItem => ({
+            label: r.paths.map(shortName).join(' ⇔ '),
+            icon: r.kind === 'compare' ? 'compare' : r.kind === 'folder' ? 'folderCompare' : 'fileMd',
+            action: () => (r.kind === 'compare' ? app.openCompare(r.paths[0], r.paths[1]) : r.kind === 'folder' ? app.openFolderCompare(r.paths[0], r.paths[1]) : app.openPreview(r.paths[0])),
+          }),
+        ),
+      },
     ]);
   }
 
@@ -96,7 +101,7 @@
 
   {#if t?.kind === 'preview'}
     <div class="seg" role="radiogroup" aria-label="表示切替" data-tour="views">
-      <button class:on={t.pview === 'preview'} role="radio" aria-checked={t.pview === 'preview'} title="リーディング (Ctrl+1)" onclick={() => (t.pview = 'preview')}><Icon name="book" size={16} />プレビュー</button>
+      <button class:on={t.pview === 'preview'} role="radio" aria-checked={t.pview === 'preview'} title="プレビュー (Ctrl+1)" onclick={() => (t.pview = 'preview')}><Icon name="book" size={16} />プレビュー</button>
       <button class:on={t.pview === 'source'} role="radio" aria-checked={t.pview === 'source'} title="Markdown ソース (Ctrl+2)" onclick={() => (t.pview = 'source')}><Icon name="code" size={16} />ソース</button>
       <button class:on={t.pview === 'split'} role="radio" aria-checked={t.pview === 'split'} title="ソースとプレビューを並べる (Ctrl+3)" onclick={() => (t.pview = 'split')}><Icon name="columns" size={16} />分割</button>
     </div>

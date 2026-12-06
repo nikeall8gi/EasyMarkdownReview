@@ -58,6 +58,15 @@ describe.each(['README.md', 'release/README.md', 'samples/README.md'])('%s', (fi
     expect(missing).toEqual([]);
   });
 
+  it('ページ内リンク（#見出し）の行き先がある', () => {
+    const body = md.replace(/```[sS]*?```/g, '');
+    // GitHub と同じ見出しの ID（小文字・記号を除く・空白はハイフン）
+    const slug = (h: string) => h.trim().toLowerCase().replace(/[^p{L}p{N}s-]/gu, '').replace(/s/g, '-');
+    const ids = new Set([...body.matchAll(/^#{1,6}s+(.+)$/gm)].map((m) => slug(m[1])));
+    const links = [...body.matchAll(/](#([^)]+))/g)].map((m) => decodeURIComponent(m[1]));
+    expect(links.filter((l) => !ids.has(l))).toEqual([]);
+  });
+
   it('画面の絵はアスキーアートではなく画像で示す', () => {
     expect(md).not.toMatch(/[┌└├┬┴│].*[┐┘┤]/);
   });

@@ -172,10 +172,12 @@ describe('はじめてのツアーは必ず実際の部品で説明する', () =
 
 describe('絞り込みの説明', () => {
   it('ヘルプ・README に拡張子と名前の絞り込みがある', () => {
-    for (const p of ['../src/components/HelpView.svelte', '../release/README.md', '../README.md']) {
+    for (const p of ['../release/README.md', '../README.md']) {
       expect(src(p), p).toContain('拡張子を指定');
       expect(src(p), p).toContain('名前で絞り込み');
     }
+    // 使い方は 1 文で（ツリー・フォルダー比較・GitLab の一覧すべて）
+    expect(src('../src/components/HelpView.svelte')).toContain('ツリー・フォルダー比較・GitLab の一覧は、<b>拡張子</b>と<b>名前</b>');
     expect(src('../src/components/GitLabView.svelte')).toContain('<FileFilterBar idPrefix="gl-tree"');
     expect(src('../src/components/GitLabView.svelte')).toContain('<FileFilterBar idPrefix="gl-mr"');
   });
@@ -200,7 +202,7 @@ describe('フォルダー比較の名前の絞り込み', () => {
     expect(v).toContain('pathMatcher(tab.nameFilter');
     expect(v).toContain('aria-label="名前で絞り込み"');
     expect(src('../release/README.md')).toMatch(/## 9\. フォルダーを比較する[\s\S]*名前で絞り込み[\s\S]*## 10\./);
-    expect(src('../src/components/HelpView.svelte')).toContain('フォルダー比較の一覧も');
+    expect(src('../src/components/HelpView.svelte')).toContain('フォルダー比較・GitLab の一覧は');
     expect(src('../README.md')).toMatch(/フォルダー比較.*名前/);
     expect(src('../src/components/Tour.svelte')).toContain('フォルダー比較の一覧も同じです');
   });
@@ -223,7 +225,7 @@ describe('フォルダー比較の拡張子の絞り込み', () => {
     expect(src('../src/lib/types.ts')).toContain('extensions?: string[]');
     expect(src('../src-tauri/src/folder.rs')).toContain('pub extensions: Vec<String>');
     expect(src('../release/README.md')).toMatch(/## 9\. フォルダーを比較する[\s\S]*［拡張子］[\s\S]*## 10\./);
-    expect(src('../src/components/HelpView.svelte')).toContain('上の欄で拡張子');
+    expect(src('../src/components/HelpView.svelte')).toContain('フォルダー比較・GitLab の一覧は、<b>拡張子</b>');
     expect(src('../README.md')).toMatch(/フォルダー比較.*拡張子/);
   });
 });
