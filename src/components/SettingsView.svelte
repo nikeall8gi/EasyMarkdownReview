@@ -50,6 +50,17 @@
 
   const save = () => app.saveSettingsSoon();
 
+  /** データの保存先をエクスプローラーで開く（settings.json を選んだ状態。まだ無ければフォルダー自体を選ぶ） */
+  async function openDataDir() {
+    const dir = info?.dataDir;
+    if (!dir) return;
+    try {
+      await api.revealInExplorer(`${dir}\\settings.json`);
+    } catch {
+      await api.revealInExplorer(dir).catch((e) => app.toast(String(e), 'error'));
+    }
+  }
+
   // ---- コメント分類
   function addCategory() {
     const palette = ['#D13438', '#0F6CBD', '#107C10', '#CA5010', '#8764B8', '#038387', '#C239B3', '#986F0B'];
@@ -416,7 +427,13 @@
             <tr><th>Tauri</th><td>{info?.tauriVersion ?? '-'}</td></tr>
             <tr><th>WebView2</th><td>{info?.webviewVersion ?? '-'}</td></tr>
             <tr><th>OS</th><td>{info?.os ?? '-'}</td></tr>
-            <tr><th>データの保存先</th><td><code>{info?.dataDir ?? '-'}</code></td></tr>
+            <tr>
+              <th>データの保存先</th>
+              <td class="dir">
+                <code>{info?.dataDir ?? '-'}</code>
+                <button class="btn small" disabled={!info?.dataDir} onclick={openDataDir}><Icon name="folderOpen" size={14} />フォルダーを開く</button>
+              </td>
+            </tr>
             <tr><th>実行ファイル</th><td><code>{info?.exePath ?? '-'}</code></td></tr>
           </tbody>
         </table>
@@ -650,6 +667,12 @@
     border-bottom: 1px solid var(--stroke3);
     font-size: 13px;
     vertical-align: top;
+  }
+  .kv td.dir {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .kv th {
     width: 260px;
