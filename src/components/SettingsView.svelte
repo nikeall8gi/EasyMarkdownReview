@@ -14,6 +14,7 @@
   const sections = [
     { id: 'general', label: '一般', icon: 'user' },
     { id: 'categories', label: 'コメント分類', icon: 'tag' },
+    { id: 'reviews', label: '過去の指摘', icon: 'import' },
     { id: 'display', label: '表示・フォント', icon: 'font' },
     { id: 'compare', label: '比較', icon: 'compare' },
     { id: 'mermaid', label: 'Mermaid 図', icon: 'diagram' },
@@ -49,6 +50,11 @@
   }
 
   const save = () => app.saveSettingsSoon();
+
+  async function pickReviewFolder() {
+    const [d] = await api.pickPaths(true, false, 'レビュー md を保存・検索するフォルダーを選択');
+    if (d) app.update('reviewFolder', d);
+  }
 
   /** データの保存先をエクスプローラーで開く（settings.json を選んだ状態。まだ無ければフォルダー自体を選ぶ） */
   async function openDataDir() {
@@ -202,6 +208,35 @@
         <div class="acts">
           <button class="btn" onclick={addCategory}><Icon name="plus" size={16} />分類を追加</button>
           <button class="btn subtle" onclick={() => app.update('categories', DEFAULT_CATEGORIES.map((c) => ({ ...c })))}>既定に戻す</button>
+        </div>
+      </section>
+      {/if}
+
+      <!-- 過去の指摘 -->
+      {#if current === 'reviews'}
+      <section id="set-reviews">
+        <h3>過去の指摘</h3>
+        <p class="desc">書き出したコメント一覧（<code>名前_レビュー_日付.md</code>）を取り込み、前回の指摘が直っているか確認できます。</p>
+        <div class="row">
+          <div class="lbl"><strong>開いたときに探す</strong><span>過去の指摘が見つかると、コメント一覧に「取り込む」を表示します。</span></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.reviewImportAuto} onchange={save} /><span>{s.reviewImportAuto ? 'オン' : 'オフ'}</span></label></div>
+        </div>
+        <div class="row">
+          <div class="lbl"><strong>保存・検索するフォルダー</strong><span>空欄なら文書と同じフォルダー。書き出しの保存先にもなります。</span></div>
+          <div class="ctl dirctl">
+            <input class="input" bind:value={s.reviewFolder} onchange={save} placeholder="文書と同じフォルダー" spellcheck="false" />
+            <button class="btn small" onclick={pickReviewFolder}><Icon name="folderOpen" size={14} />参照</button>
+            <button class="btn subtle small" disabled={!s.reviewFolder} onclick={() => app.update('reviewFolder', '')}>クリア</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="lbl"><strong>比較のときに付ける側</strong><span>旧の指摘を旧に付けるか、新に付けて直ったか確かめるか。</span></div>
+          <div class="ctl">
+            <select class="select" bind:value={s.reviewImportSide} onchange={save}>
+              <option value="left">左（旧）に付ける</option>
+              <option value="right">右（新）に付ける</option>
+            </select>
+          </div>
         </div>
       </section>
       {/if}
@@ -667,6 +702,16 @@
     border-bottom: 1px solid var(--stroke3);
     font-size: 13px;
     vertical-align: top;
+  }
+  .dirctl {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .dirctl .input {
+    width: 280px;
+    min-width: 0;
   }
   .kv td.dir {
     display: flex;

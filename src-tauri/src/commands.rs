@@ -146,14 +146,18 @@ pub fn save_review(key: String, data: Value) -> Result<(), String> {
 
 /// コメント一覧を Markdown として保存（保存先は Rust 側のダイアログでユーザーが選ぶ）
 #[tauri::command]
-pub async fn export_markdown(app: AppHandle, default_name: String, content: String) -> Result<Option<String>, String> {
-    let picked = app
+pub async fn export_markdown(app: AppHandle, default_name: String, content: String, default_dir: Option<String>) -> Result<Option<String>, String> {
+    let mut dlg = app
         .dialog()
         .file()
         .set_title("コメント一覧を Markdown で保存")
         .set_file_name(&default_name)
-        .add_filter("Markdown", &["md"])
-        .blocking_save_file();
+        .add_filter("Markdown", &["md"]);
+    // 保存先フォルダー（設定、または文書と同じフォルダー）があれば、そこを最初に開く
+    if let Some(dir) = default_dir.filter(|d| Path::new(d).is_dir()) {
+        dlg = dlg.set_directory(dir);
+    }
+    let picked = dlg.blocking_save_file();
     let Some(fp) = picked else { return Ok(None) };
     let path = fp.into_path().map_err(|e| e.to_string())?;
     std::fs::write(&path, content.as_bytes()).map_err(|e| format!("保存に失敗しました: {}", e))?;

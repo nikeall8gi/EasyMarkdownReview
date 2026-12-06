@@ -8,6 +8,7 @@ import { SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
 import { folderExtOptions, type ExtFilter } from '../fileFilter';
+import { isReviewFileFor, looksLikeReviewMarkdown, mergeImported, parseReviewMarkdown, type ImportTarget } from '../importMd';
 import type { CommentAnchor, FolderCompareResult, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabTreeItem, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
 import type { IconName } from '../icons';
 import type { PreviewOptions } from '../../components/PreviewPane.svelte';
@@ -353,7 +354,10 @@ class AppState {
     // GitLab のファイルは読み取り専用
     if (isGitlabPath(left?.path) || isGitlabPath(right?.path)) tab.readonly = { left: isGitlabPath(left?.path), right: isGitlabPath(right?.path) };
     this.pushTab(tab);
-    if (left && right) this.remember('compare', [left.path, right.path]);
+    if (left && right) {
+      this.remember('compare', [left.path, right.path]);
+      void this.offerPastReviews(tab);
+    }
   }
 
   /** 右側（または左側）のファイルを後から設定する */
@@ -378,7 +382,7 @@ class AppState {
     const doc = await this.loadDoc(path);
     if (!doc) return;
     const key = `doc:${doc.path}`;
-    this.pushTab({
+    const tab: PreviewTab = {
       id: newId('pv'),
       kind: 'preview',
       title: doc.name,
@@ -389,8 +393,10 @@ class AppState {
       diffIndex: -1,
       diffCount: 0,
       version: 0,
-    });
+    };
+    this.pushTab(tab);
     this.remember('preview', [doc.path]);
+    void this.offerPastReviews(tab);
     if (!this.settings.treeRoot && !isGitlabPath(doc.path)) this.update('treeRoot', dirname(doc.path));
   }
 
@@ -828,7 +834,12 @@ class AppState {
     return [...new Set(t.comments.map((c) => c.categoryName).filter((n) => n && !known.has(n)))];
   }
 
-  saveComment(tabId: string, anchor: CommentAnchor, input: { category: string; author?: string; body: string }, editing: ReviewComment | null) {
+  saveComment(
+    tabId: string,
+    anchor: CommentAnchor,
+    input: { category: string; author?: string; body: string; status?: 'open' | 'done'; response?: string },
+    editing: ReviewComment | null,
+  ) {
     const t = this.tabs.find((x) => x.id === tabId);
     if (!isDocTab(t)) return;
     const body = input.body;
@@ -846,6 +857,12 @@ class AppState {
         c.author = author;
         c.body = body;
         c.updatedAt = new Date().toISOString();
+        if (input.status) c.status = input.status;
+        if (input.response !== undefined && input.response !== (c.response ?? '')) {
+          c.response = input.response || undefined;
+          c.respondedBy = input.response ? this.settings.userName : undefined;
+          c.respondedAt = input.response ? c.updatedAt : undefined;
+        }
       }
     } else {
       const doc = anchor.side === 'single' && t.kind === 'preview' ? t.doc : t.kind === 'compare' ? t[anchor.side === 'left' ? 'left' : 'right'] : null;
@@ -936,11 +953,98 @@ class AppState {
       return;
     }
     try {
-      const saved = await api.exportMarkdown(exportFileName(t.kind === 'preview' ? t.doc.name : t.title), md);
+      const docPath = t.kind === 'preview' ? t.doc.path : (t.right ?? t.left)?.path;
+      const dir = this.settings.reviewFolder || (docPath && !isGitlabPath(docPath) && !isTourPath(docPath) ? dirname(docPath) : '');
+      const saved = await api.exportMarkdown(exportFileName(t.kind === 'preview' ? t.doc.name : t.title), md, dir || null);
       if (saved) this.toast(`書き出しました: ${saved}`, 'success', 5000);
     } catch (e) {
       this.toast(String(e), 'error');
     }
+  }
+
+  // ------------------------------------------------------------------ 過去の指摘（レビュー md）の取り込み
+  /** 開いたときに見つかった過去のレビュー md（タブ ID ごと。取り込むか閉じると消える） */
+  reviewOffers = $state<Record<string, { path: string; name: string }[]>>({});
+
+  /** 取り込み先の文書（比較なら side の側、プレビューなら本文） */
+  private importTarget(t: DocTab, side: 'left' | 'right'): ImportTarget | null {
+    if (t.kind === 'preview') return { side: 'single', path: t.doc.path, fileName: t.doc.name, text: t.doc.text };
+    const d = t[side];
+    return d ? { side, path: d.path, fileName: d.name, text: d.text } : null;
+  }
+
+  /**
+   * 文書に対応するレビュー md（「名前_レビュー_日付.md」）を探す。新しい順。
+   * 探す場所：指定したフォルダー → 設定の保存先フォルダー → 文書と同じフォルダー。
+   */
+  async findReviewFiles(t: DocTab, side: 'left' | 'right', dir?: string): Promise<{ path: string; name: string }[]> {
+    const target = this.importTarget(t, side);
+    const local = target && !isGitlabPath(target.path) && !isTourPath(target.path) ? dirname(target.path) : '';
+    const docName = target?.fileName ?? '';
+    const dirs = dir ? [dir] : [...new Set([this.settings.reviewFolder, local].filter(Boolean))];
+    const found = new Map<string, { path: string; name: string; modified: number; own: boolean }>();
+    for (const d of dirs) {
+      try {
+        for (const e of await api.listDir(d, true)) {
+          if (e.isDir) continue;
+          const own = isReviewFileFor(docName, e.name);
+          // フォルダーを指定したときは、ほかの文書のレビュー md も候補に出す（名前の合うものが先）
+          if (own || (dir && /_レビュー_.*\.md$/i.test(e.name))) found.set(e.path.toLowerCase(), { path: e.path, name: e.name, modified: e.modified, own });
+        }
+      } catch {
+        /* 見つからないフォルダーは飛ばす */
+      }
+    }
+    return [...found.values()].sort((a, b) => Number(b.own) - Number(a.own) || b.name.localeCompare(a.name) || b.modified - a.modified).map(({ path, name }) => ({ path, name }));
+  }
+
+  /** 設定がオンなら、開いた文書の過去のレビュー md を探して取り込みを提案する */
+  async offerPastReviews(t: DocTab) {
+    if (!this.settings.reviewImportAuto || t.demo) return;
+    const files = await this.findReviewFiles(t, this.settings.reviewImportSide);
+    // すでに取り込んだファイルは提案しない
+    const done = new Set(t.comments.map((c) => c.importedFrom).filter(Boolean));
+    const rest = files.filter((f) => !done.has(f.name));
+    if (rest.length) this.reviewOffers[t.id] = rest;
+  }
+
+  dismissReviewOffer(tabId: string) {
+    delete this.reviewOffers[tabId];
+  }
+
+  /** レビュー md を読み、コメントへ取り込む（同じ指摘は状態と対応内容を更新） */
+  async importReviewFile(t: DocTab, path: string, side: 'left' | 'right' = this.settings.reviewImportSide) {
+    const target = this.importTarget(t, side);
+    if (!target) return this.toast('取り込み先の文書が開かれていません', 'warning');
+    let md: string;
+    try {
+      md = (await api.readTextFile(path)).text;
+    } catch (e) {
+      return this.toast(`読み込めません: ${e}`, 'error');
+    }
+    if (!looksLikeReviewMarkdown(md)) return this.toast('このアプリで書き出したコメント一覧ではありません', 'warning', 5000);
+    const parsed = parseReviewMarkdown(md);
+    const live = this.tabs.find((x) => x.id === t.id);
+    if (!isDocTab(live)) return;
+    const r = mergeImported(live.comments, parsed, target, {
+      sourceName: basename(path),
+      newId: () => newId('c'),
+      categoryIdOf: (name) => resolveCategory(this.settings.categories, name).id,
+    });
+    this.dismissReviewOffer(t.id);
+    this.saveReviewSoon(live);
+    if (!this.settings.showRightPanel) this.update('showRightPanel', true);
+    if (r.added + r.updated === 0) return this.toast('新しい指摘や、状態・対応の変更はありませんでした', 'info', 5000);
+    const sideText = target.side === 'single' ? '' : target.side === 'left' ? '（左・旧へ）' : '（右・新へ）';
+    const parts = [`追加 ${r.added} 件${sideText}`, `更新 ${r.updated} 件`];
+    if (r.notFound) parts.push(`位置が見つからず元の行に付けた ${r.notFound} 件`);
+    this.toast(`過去の指摘を取り込みました：${parts.join('・')}`, 'success', 6000);
+  }
+
+  /** ファイルを選んで取り込む */
+  async pickAndImportReview(t: DocTab, side?: 'left' | 'right') {
+    const [p] = await api.pickPaths(false, false, '取り込むコメント一覧（レビュー md）を選択');
+    if (p) await this.importReviewFile(t, p, side);
   }
 
   // ------------------------------------------------------------------ 操作

@@ -84,6 +84,13 @@ export interface Settings {
   gitlabProjects: string[];
   /** ID・パスワードでのログインに使う OAuth アプリケーション ID（管理者から指定された場合のみ） */
   gitlabClientId: string;
+  // ---- 過去の指摘（書き出したレビュー md）の取り込み
+  /** 文書を開いたとき、過去のレビュー md を探して取り込みを提案する */
+  reviewImportAuto: boolean;
+  /** レビュー md を保存・検索するフォルダー（空なら文書と同じフォルダー） */
+  reviewFolder: string;
+  /** 比較のとき、過去の指摘を付ける側（left＝旧、right＝新） */
+  reviewImportSide: 'left' | 'right';
 }
 
 /** WQHD (2560x1440) で読みやすい既定フォント。いずれも Windows 10 (1809) 以降に標準搭載 */
@@ -179,6 +186,9 @@ export function defaultSettings(userName = ''): Settings {
     gitlabUrl: '',
     gitlabProjects: [],
     gitlabClientId: '',
+    reviewImportAuto: false,
+    reviewFolder: '',
+    reviewImportSide: 'left',
   };
 }
 
@@ -209,6 +219,7 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   // 旧設定 treeShowAll からの移行
   s.treeFilter = 'treeFilter' in (saved ?? {}) ? sanitizeExtFilter(s.treeFilter) : { mode: s.treeShowAll ? 'all' : 'md', exts: '' };
   s.gitlabFilter = sanitizeExtFilter(s.gitlabFilter);
+  if (s.reviewImportSide !== 'left' && s.reviewImportSide !== 'right') s.reviewImportSide = 'left';
   s.diffContext = Math.min(20, Math.max(0, Math.round(Number.isFinite(s.diffContext) ? s.diffContext : 3)));
   return s;
 }

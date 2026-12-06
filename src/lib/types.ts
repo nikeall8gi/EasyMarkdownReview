@@ -109,6 +109,15 @@ export interface ReviewComment {
   updatedAt?: string;
   status: 'open' | 'done';
   origin: 'text' | 'preview';
+  /** 対応内容（修正した内容・回答など。任意） */
+  response?: string;
+  /** 対応内容を書いた人と日時 */
+  respondedBy?: string;
+  respondedAt?: string;
+  /** 過去の書き出し（レビュー md）から取り込んだときの元ファイル名 */
+  importedFrom?: string;
+  /** 取り込み元でのコメント ID（同じ指摘を二重に取り込まないため） */
+  sourceId?: string;
 }
 
 export interface ReviewData {

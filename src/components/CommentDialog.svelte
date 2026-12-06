@@ -4,6 +4,9 @@
     category: string;
     author: string;
     body: string;
+    /** 編集時のみ：対応状況と対応内容 */
+    status?: 'open' | 'done';
+    response?: string;
   }
 </script>
 
@@ -34,12 +37,16 @@
   let category = $state('');
   let who = $state('');
   let body = $state('');
+  let status = $state<'open' | 'done'>('open');
+  let response = $state('');
   let area: HTMLTextAreaElement;
 
   $effect.pre(() => {
     category = editing?.categoryName ?? categories[0]?.name ?? '';
     who = editing?.author ?? author;
     body = editing?.body ?? '';
+    status = editing?.status ?? 'open';
+    response = editing?.response ?? '';
   });
 
   $effect(() => {
@@ -56,7 +63,7 @@
       (!body.trim() ? area : document.querySelector<HTMLInputElement>(!category.trim() ? '#cd-cat' : '#cd-author'))?.focus();
       return;
     }
-    onSave({ category: category.trim(), author: who.trim(), body: body.trim() });
+    onSave({ category: category.trim(), author: who.trim(), body: body.trim(), ...(editing ? { status, response: response.trim() } : {}) });
     onClose();
   }
 
@@ -115,6 +122,18 @@
       <datalist id="cd-author-list">{#each authorList as n}<option value={n}></option>{/each}</datalist>
     </div>
     <textarea class="textarea" rows="6" placeholder="コメントを入力（Markdown 可）" bind:value={body} bind:this={area}></textarea>
+    {#if editing}
+      <div class="resp">
+        <div class="rhead">
+          <span>対応</span>
+          <div class="seg" role="radiogroup" aria-label="対応状況">
+            <button class:on={status === 'open'} role="radio" aria-checked={status === 'open'} onclick={() => (status = 'open')}>未対応</button>
+            <button class:on={status === 'done'} role="radio" aria-checked={status === 'done'} onclick={() => (status = 'done')}><Icon name="check" size={14} />対応済</button>
+          </div>
+        </div>
+        <textarea class="textarea small" rows="3" placeholder="対応内容（どう直したか・回答など。任意）" bind:value={response} aria-label="対応内容"></textarea>
+      </div>
+    {/if}
     <footer>
       <span class="muted hint">分類・記入者は一覧から選ぶか、直接入力できます</span>
       <span class="spacer"></span>
@@ -236,6 +255,45 @@
   .textarea {
     min-height: 120px;
     font-size: 14px;
+  }
+  .resp {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border-radius: var(--radius-l);
+    background: var(--bg3);
+  }
+  .rhead {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--fg2);
+  }
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--stroke1);
+    border-radius: var(--radius-m, 4px);
+    overflow: hidden;
+  }
+  .seg button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 12px;
+    border: 0;
+    background: var(--bg1);
+  }
+  .seg button.on {
+    background: var(--bg-selected);
+    color: var(--brand-fg);
+    font-weight: 600;
+  }
+  .textarea.small {
+    min-height: 64px;
+    font-size: 13px;
   }
   footer {
     display: flex;

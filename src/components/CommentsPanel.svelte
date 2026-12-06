@@ -3,6 +3,7 @@
   import { app, isDocTab, type DocTab } from '../lib/state/app.svelte';
   import { lineLabel, sortComments } from '../lib/exportMd';
   import type { ReviewComment } from '../lib/types';
+  import { api } from '../lib/api';
   import Icon from './Icon.svelte';
 
   let filterCat = $state<string>('all');
@@ -43,13 +44,50 @@
     if (!tab) return;
     app.openMenu(e.clientX, e.clientY, [
       { label: '該当箇所へ移動', icon: 'goTo', action: () => select(c) },
-      { label: '編集', icon: 'edit', action: () => edit(c) },
+      { label: '編集・対応を記入', icon: 'edit', action: () => edit(c) },
       { label: c.status === 'done' ? '未対応に戻す' : '対応済みにする', icon: 'check', action: () => app.toggleDone(tab!, c.id) },
       { separator: true },
       { label: 'コメントをコピー', icon: 'copy', action: () => navigator.clipboard.writeText(`[${c.categoryName}] ${c.fileName} ${lineLabel(c)}\n> ${c.quote}\n${c.body}`) },
       { separator: true },
       { label: '削除', icon: 'trash', danger: true, action: () => remove(c) },
     ]);
+  }
+
+  // ---- 過去の指摘（書き出したレビュー md）の取り込み
+  const offer = $derived(tab ? app.reviewOffers[tab.id] : undefined);
+  const importSide = $derived(app.settings.reviewImportSide);
+
+  async function importMenu(e: MouseEvent) {
+    if (!tab) return;
+    const t = tab;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const files = await app.findReviewFiles(t, importSide);
+    const sideItems =
+      t.kind === 'compare'
+        ? [
+            { label: '取り込み先：左（旧）', icon: importSide === 'left' ? ('check' as const) : undefined, action: () => app.update('reviewImportSide', 'left') },
+            { label: '取り込み先：右（新）', icon: importSide === 'right' ? ('check' as const) : undefined, action: () => app.update('reviewImportSide', 'right') },
+            { separator: true },
+          ]
+        : [];
+    app.openMenu(r.left, r.top, [
+      ...sideItems,
+      ...(files.length
+        ? files.slice(0, 8).map((f) => ({ label: f.name, icon: 'fileMd' as const, action: () => app.importReviewFile(t, f.path) }))
+        : [{ label: '保存先フォルダーに過去の指摘はありません', disabled: true }]),
+      { separator: true },
+      { label: 'ファイルを選んで取り込む…', icon: 'file', action: () => app.pickAndImportReview(t) },
+      { label: 'フォルダーを選んで探す…', icon: 'folderOpen', action: () => pickFolder(t, r) },
+    ]);
+  }
+
+  async function pickFolder(t: DocTab, r: DOMRect) {
+    const [dir] = await api.pickPaths(true, false, '過去の指摘（レビュー md）を探すフォルダーを選択');
+    if (!dir) return;
+    const files = await app.findReviewFiles(t, importSide, dir);
+    if (files.length === 0) return app.toast('このフォルダーにレビュー md（名前_レビュー_日付.md）はありません', 'info', 5000);
+    if (files.length === 1) return app.importReviewFile(t, files[0].path);
+    app.openMenu(r.left, r.top, files.slice(0, 12).map((f) => ({ label: f.name, icon: 'fileMd' as const, action: () => app.importReviewFile(t, f.path) })));
   }
 
   const sideShort = (s: string) => (s === 'left' ? '左' : s === 'right' ? '右' : '');
@@ -94,6 +132,18 @@
       </select>
     </div>
 
+    {#if offer?.length}
+      <div class="offer" role="status">
+        <Icon name="import" size={16} />
+        <div class="otext">
+          <b>過去の指摘があります</b>
+          <span title={offer[0].path}>{offer[0].name}{offer.length > 1 ? ` ほか ${offer.length - 1} 件` : ''}</span>
+        </div>
+        <button class="btn small primary" onclick={() => app.importReviewFile(tab!, offer[0].path)}>取り込む</button>
+        <button class="btn subtle icon small" title="閉じる" onclick={() => app.dismissReviewOffer(tab!.id)}><Icon name="close" size={14} /></button>
+      </div>
+    {/if}
+
     <div class="list">
       {#if list.length === 0}
         <div class="empty muted">
@@ -113,6 +163,7 @@
             <span class="cat"><span class="dot"></span>{c.categoryName}</span>
             <span class="loc">{sideShort(c.side)} {lineLabel(c)}</span>
             {#if c.origin === 'preview'}<span class="from" title="プレビューから指摘">P</span>{/if}
+            {#if c.importedFrom}<span class="from" title="過去の指摘（{c.importedFrom}）から取り込み">取込</span>{/if}
             <span class="sp"></span>
             <button class="btn subtle icon small" title={c.status === 'done' ? '未対応に戻す' : '対応済みにする'} onclick={(e) => (e.stopPropagation(), app.toggleDone(tab!, c.id))}>
               <Icon name="check" size={14} />
@@ -121,6 +172,7 @@
           </div>
           {#if c.quote}<div class="quote">{c.quote}</div>{/if}
           <div class="body">{c.body}</div>
+          {#if c.response}<div class="resp"><b>対応</b>{c.response}</div>{/if}
           <div class="meta">{c.author}・{fmt(c.createdAt)}{c.updatedAt ? '（編集済）' : ''}{c.status === 'done' ? '・対応済' : ''}</div>
         </div>
       {/each}
@@ -130,6 +182,7 @@
       <button class="btn primary" onclick={() => app.exportComments(tab!)} disabled={tab.comments.length === 0} title="Ctrl+Shift+E">
         <Icon name="export" size={16} />Markdown で書き出し
       </button>
+      <button class="btn icon" title="過去の指摘（書き出した md）を取り込む" aria-label="過去の指摘を取り込む" onclick={importMenu} data-tour="comment-import"><Icon name="import" size={16} /></button>
       <button class="btn icon" title="Markdown をクリップボードへコピー" onclick={() => app.exportComments(tab!, true)} disabled={tab.comments.length === 0}><Icon name="copy" size={16} /></button>
     </footer>
   {/if}
@@ -284,10 +337,47 @@
     word-break: break-word;
     user-select: text;
   }
+  .resp {
+    margin-top: 6px;
+    padding: 4px 8px;
+    border-radius: var(--radius-m, 4px);
+    background: color-mix(in srgb, #107c10 10%, transparent);
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
+  }
+  .resp b {
+    margin-right: 6px;
+    color: #107c10;
+  }
   .meta {
     margin-top: 4px;
     font-size: 11px;
     color: var(--fg4);
+  }
+  .offer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 8px 0;
+    padding: 8px 10px;
+    border-radius: var(--radius-l);
+    border: 1px solid var(--brand-stroke);
+    background: var(--bg-selected);
+    font-size: 12px;
+  }
+  .otext {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .otext span {
+    color: var(--fg3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   footer {
     display: flex;
