@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, basename } from '../lib/api';
+  import { api, displayPath, shortName } from '../lib/api';
   import { app } from '../lib/state/app.svelte';
   import type { RecentItem } from '../lib/settings';
   import Icon from './Icon.svelte';
@@ -54,6 +54,11 @@
         <strong>2 つのフォルダーを比較</strong>
         <span class="muted">どのファイルが変わったかを一覧で確認します</span>
       </button>
+      <button class="card act" onclick={() => app.openGitLab()}>
+        <Icon name="branch" size={28} />
+        <strong>GitLab の資料を比較</strong>
+        <span class="muted">リポジトリ上のファイルの版どうし、マージリクエストの変更を比較します</span>
+      </button>
       <button class="card act help" onclick={() => (app.overlay = 'help')}>
         <Icon name="help" size={28} />
         <strong>はじめての方へ</strong>
@@ -73,8 +78,8 @@
           <li>
             <button onclick={() => openRecent(r)} title={r.paths.join('\n')}>
               <Icon name={r.kind === 'compare' ? 'compare' : r.kind === 'folder' ? 'folderCompare' : 'book'} size={16} />
-              <span class="nm">{r.paths.map(basename).join('  ⇔  ')}</span>
-              <span class="pth muted">{r.paths[0]}</span>
+              <span class="nm">{r.paths.map(shortName).join('  ⇔  ')}</span>
+              <span class="pth muted">{displayPath(r.paths[0])}</span>
               <span class="ago muted">{ago(r.at)}</span>
             </button>
           </li>

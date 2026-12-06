@@ -2,10 +2,10 @@
  * アプリ全体の状態（タブ・設定・コメント・ダイアログ）。
  * CodeMirror などの重いオブジェクトはリアクティブにせず controllers に保持する。
  */
-import { api, basename, dirname, isTauri } from '../api';
+import { api, basename, dirname, displayPath, isGitlabPath, isTauri, parseGitlabDocPath } from '../api';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
-import type { CommentAnchor, FolderCompareResult, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
+import type { CommentAnchor, FolderCompareResult, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabTreeItem, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
 import type { IconName } from '../icons';
 import type { PreviewOptions } from '../../components/PreviewPane.svelte';
 
@@ -90,7 +90,36 @@ export interface SelectTab {
   diffCount: number;
 }
 
-export type Tab = CompareTab | PreviewTab | FolderTab | SelectTab;
+/** GitLab のファイルの版・マージリクエストを選んで比較する画面 */
+export interface GitLabTab {
+  id: string;
+  kind: 'gitlab';
+  title: string;
+  version: number;
+  diffIndex: number;
+  diffCount: number;
+  mode: 'file' | 'mr';
+  /** 開いているプロジェクト（group/repo） */
+  project: string;
+  /** フォルダーツリー・履歴の基準にするブランチ */
+  ref: string;
+  filePath: string;
+  /** 比較する版（ハッシュ・ブランチ・タグ） */
+  leftRef: string;
+  rightRef: string;
+  // ---- 取得済みの内容（タブを切り替えても再取得しない）
+  tree: Record<string, GitLabTreeItem[]>;
+  expanded: string[];
+  commits: GitLabCommit[];
+  commitsMore: boolean;
+  commitsPage: number;
+  mrState: 'opened' | 'merged' | 'all';
+  mrSearch: string;
+  mrs: GitLabMergeRequest[] | null;
+  mr: GitLabMrDetail | null;
+}
+
+export type Tab = CompareTab | PreviewTab | FolderTab | SelectTab | GitLabTab;
 export type DocTab = CompareTab | PreviewTab;
 
 export interface FindQuery {
@@ -256,7 +285,9 @@ class AppState {
 
   async loadDoc(path: string): Promise<DocState | null> {
     try {
-      const d = await api.readTextFile(path);
+      const g = parseGitlabDocPath(path);
+      if (isGitlabPath(path) && !g) throw new Error(`GitLab のファイルの指定が正しくありません: ${path}`);
+      const d = g ? await api.gitlabReadFile(g.project, g.sha, g.filePath) : await api.readTextFile(path);
       if (d.binary) {
         this.toast(`バイナリファイルは開けません: ${d.name}`, 'warning');
         return null;
@@ -298,6 +329,8 @@ class AppState {
       diffCount: 0,
       version: 0,
     };
+    // GitLab のファイルは読み取り専用
+    if (isGitlabPath(left?.path) || isGitlabPath(right?.path)) tab.readonly = { left: isGitlabPath(left?.path), right: isGitlabPath(right?.path) };
     this.pushTab(tab);
     if (left && right) this.remember('compare', [left.path, right.path]);
   }
@@ -337,7 +370,7 @@ class AppState {
       version: 0,
     });
     this.remember('preview', [doc.path]);
-    if (!this.settings.treeRoot) this.update('treeRoot', dirname(doc.path));
+    if (!this.settings.treeRoot && !isGitlabPath(doc.path)) this.update('treeRoot', dirname(doc.path));
   }
 
   /** 「ファイルまたはフォルダーの選択」タブを開く（既にあればそこへ値を入れる） */
@@ -434,6 +467,38 @@ class AppState {
     }
   }
 
+  /** GitLab 画面を開く（既にあればそこへ移動） */
+  openGitLab(mode?: 'file' | 'mr') {
+    const existing = this.tabs.find((t) => t.kind === 'gitlab') as GitLabTab | undefined;
+    if (existing) {
+      if (mode) existing.mode = mode;
+      return this.activate(existing.id);
+    }
+    this.pushTab({
+      id: newId('gl'),
+      kind: 'gitlab',
+      title: 'GitLab',
+      version: 0,
+      diffIndex: -1,
+      diffCount: 0,
+      mode: mode ?? 'file',
+      project: this.settings.gitlabProjects[0] ?? '',
+      ref: '',
+      filePath: '',
+      leftRef: '',
+      rightRef: '',
+      tree: {},
+      expanded: [],
+      commits: [],
+      commitsMore: false,
+      commitsPage: 1,
+      mrState: 'opened',
+      mrSearch: '',
+      mrs: null,
+      mr: null,
+    });
+  }
+
   async closeTab(id: string) {
     const t = this.tabs.find((x) => x.id === id);
     if (!t) return;
@@ -450,6 +515,10 @@ class AppState {
     if (!t) return;
     if (t.kind === 'folder') return this.runFolderCompare(t.id);
     if (t.kind === 'select') return;
+    if (t.kind === 'gitlab') {
+      t.version++;
+      return;
+    }
     if (tabDirty(t) && !window.confirm('保存していない変更を破棄して再読み込みしますか？')) return;
     if (t.kind === 'compare') {
       if (t.left) t.left = (await this.loadDoc(t.left.path)) ?? t.left;
@@ -499,6 +568,10 @@ class AppState {
     let saved = 0;
     for (const d of docs) {
       if (!d || !d.dirty) continue;
+      if (isGitlabPath(d.path)) {
+        this.toast('GitLab のファイルは保存できません（読み取り専用）', 'warning');
+        continue;
+      }
       try {
         d.modified = await api.writeTextFile(d.path, d.text, d.encoding, d.bom, d.eol);
         d.saved = d.text;
@@ -719,9 +792,9 @@ class AppState {
   async exportComments(t: DocTab, toClipboard = false) {
     const md = buildCommentsMarkdown($state.snapshot(t.comments) as ReviewComment[], {
       title: t.title,
-      leftPath: t.kind === 'compare' ? t.left?.path : undefined,
-      rightPath: t.kind === 'compare' ? t.right?.path : undefined,
-      singlePath: t.kind === 'preview' ? t.doc.path : undefined,
+      leftPath: t.kind === 'compare' && t.left ? displayPath(t.left.path) : undefined,
+      rightPath: t.kind === 'compare' && t.right ? displayPath(t.right.path) : undefined,
+      singlePath: t.kind === 'preview' ? displayPath(t.doc.path) : undefined,
       reviewer: this.settings.userName,
       categories: this.settings.categories,
     });

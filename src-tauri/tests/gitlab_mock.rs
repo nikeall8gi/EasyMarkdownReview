@@ -1,0 +1,534 @@
+//! GitLab 連携のテスト（実際の GitLab の代わりに、このテストの中だけで動く偽の GitLab サーバーを使う）。
+//!
+//! - 偽サーバーは 127.0.0.1 だけで待ち受け、外部とは通信しない
+//! - 応答の中身は、テスト中に git コマンドで作った本物のリポジトリから返す（ハッシュ・ファイル・差分が本物）
+//! - アプリ側は本番と同じ WinHTTP の通信部分を使う
+#![cfg(windows)]
+
+use emr_lib::gitlab::api::{self, Client, NULL_SHA};
+use emr_lib::gitlab::{approve_with, http, Approved, Auth};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use tauri::Url;
+
+const TOKEN: &str = "glpat-test-token";
+const PROJECT: &str = "grp/sub/docs";
+
+#[derive(Clone, Debug)]
+struct Seen {
+    method: String,
+    target: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+// ------------------------------------------------------------------ テスト用リポジトリ
+
+struct Repo {
+    dir: PathBuf,
+    base: String,
+    head: String,
+    first: String,
+}
+
+fn git(dir: &Path, args: &[&str]) -> Vec<u8> {
+    let out = Command::new("git")
+        .args(["-c", "user.name=Tester", "-c", "user.email=tester@example.invalid", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("git を実行できません");
+    assert!(out.status.success(), "git {:?}: {}", args, String::from_utf8_lossy(&out.stderr));
+    out.stdout
+}
+
+fn git_s(dir: &Path, args: &[&str]) -> String {
+    String::from_utf8_lossy(&git(dir, args)).trim().to_string()
+}
+
+fn write(dir: &Path, rel: &str, bytes: &[u8]) {
+    let p = dir.join(rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, bytes).unwrap();
+}
+
+fn repo() -> &'static Repo {
+    static R: OnceLock<Repo> = OnceLock::new();
+    R.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("emr-gitlab-mock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-q", "-b", "main"]);
+        write(&dir, "README.md", "# 資料\n".as_bytes());
+        write(&dir, "docs/a.md", "# 仕様書\n\n第1版\n".as_bytes());
+        write(&dir, "docs/old.md", "# 旧名\n\n内容\n".as_bytes());
+        // Shift_JIS の文書（「経費精算」）
+        write(&dir, "docs/sjis.md", &[0x8C, 0x6F, 0x94, 0xEF, 0x90, 0xB8, 0x8E, 0x5A, 0x0D, 0x0A]);
+        write(&dir, "docs/z/b.md", b"b\n");
+        write(&dir, "docs/img.png", &[0x89, b'P', b'N', b'G', 0, 0, 0, 0]);
+        git(&dir, &["add", "-A"]);
+        git(&dir, &["commit", "-q", "-m", "初版"]);
+        let first = git_s(&dir, &["rev-parse", "HEAD"]);
+        write(&dir, "docs/a.md", "# 仕様書\n\n第2版\n".as_bytes());
+        git(&dir, &["commit", "-q", "-am", "第2版"]);
+        let base = git_s(&dir, &["rev-parse", "HEAD"]);
+        git(&dir, &["checkout", "-q", "-b", "feature/review"]);
+        write(&dir, "docs/a.md", "# 仕様書\n\n第3版（レビュー中）\n".as_bytes());
+        git(&dir, &["mv", "docs/old.md", "docs/new.md"]);
+        write(&dir, "docs/added.md", "# 追加\n".as_bytes());
+        git(&dir, &["rm", "-q", "docs/z/b.md"]);
+        git(&dir, &["add", "-A"]);
+        git(&dir, &["commit", "-q", "-m", "レビュー用の変更"]);
+        let head = git_s(&dir, &["rev-parse", "HEAD"]);
+        git(&dir, &["checkout", "-q", "main"]);
+        Repo { dir, base, head, first }
+    })
+}
+
+// ------------------------------------------------------------------ 偽の GitLab サーバー
+
+struct Server {
+    port: u16,
+    seen: Arc<Mutex<Vec<Seen>>>,
+}
+
+fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() + 0 && i + 2 <= b.len() - 1 {
+            out.push(u8::from_str_radix(&s[i + 1..i + 3], 16).unwrap());
+            i += 3;
+        } else {
+            out.push(if b[i] == b'+' { b' ' } else { b[i] });
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap()
+}
+
+fn json(v: serde_json::Value) -> (u16, Vec<(String, String)>, Vec<u8>) {
+    (200, vec![("Content-Type".into(), "application/json".into())], v.to_string().into_bytes())
+}
+
+fn status(code: u16) -> (u16, Vec<(String, String)>, Vec<u8>) {
+    (code, vec![("Content-Type".into(), "application/json".into())], br#"{"message":"error"}"#.to_vec())
+}
+
+fn commit_json(r: &Repo, sha: &str) -> serde_json::Value {
+    let line = git_s(&r.dir, &["log", "-1", "--format=%H%x1f%h%x1f%s%x1f%an%x1f%cI", sha]);
+    let f: Vec<&str> = line.split('\x1f').collect();
+    serde_json::json!({"id": f[0], "short_id": f[1], "title": f[2], "author_name": f[3], "committed_date": f[4]})
+}
+
+/// ページ分割（偽サーバーは 1 ページ 2 件にして、ページ送りを確かめる）
+fn paged(items: Vec<serde_json::Value>, page: usize) -> (u16, Vec<(String, String)>, Vec<u8>) {
+    let per = 2;
+    let chunk: Vec<_> = items.iter().skip((page - 1) * per).take(per).cloned().collect();
+    let next = if page * per < items.len() { (page + 1).to_string() } else { String::new() };
+    let (c, mut h, b) = json(serde_json::Value::Array(chunk));
+    h.push(("X-Next-Page".into(), next));
+    (c, h, b)
+}
+
+fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String, String)>, Vec<u8>) {
+    let r = repo();
+    let url = Url::parse(&format!("http://x{}", req.target)).unwrap();
+    let q = |k: &str| url.query_pairs().find(|(a, _)| a == k).map(|(_, v)| v.to_string());
+    let page: usize = q("page").and_then(|p| p.parse().ok()).unwrap_or(1);
+    let path = url.path().to_string();
+
+    if path == "/oauth/token" {
+        let body = String::from_utf8_lossy(&req.body).to_string();
+        let form: Vec<(String, String)> = body.split('&').filter_map(|kv| kv.split_once('=').map(|(k, v)| (k.to_string(), decode(v)))).collect();
+        let f = |k: &str| form.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone()).unwrap_or_default();
+        return match (f("grant_type").as_str(), f("username").as_str(), f("password").as_str()) {
+            ("password", "alice", "p@ss word&日本") => json(serde_json::json!({"access_token": "acc-1", "refresh_token": "ref-1", "token_type": "Bearer"})),
+            ("refresh_token", _, _) if f("refresh_token") == "ref-1" => json(serde_json::json!({"access_token": "acc-2", "refresh_token": "ref-2"})),
+            _ => status(400),
+        };
+    }
+    let authed = req.headers.iter().any(|(k, v)| {
+        (k.eq_ignore_ascii_case("private-token") && v == TOKEN) || (k.eq_ignore_ascii_case("authorization") && (v == "Bearer acc-1" || v == "Bearer acc-2"))
+    });
+    if !authed {
+        return status(401);
+    }
+    let Some(rest) = path.strip_prefix("/api/v4/") else { return status(404) };
+    if rest == "version" {
+        return json(serde_json::json!({"version": "16.3.8-ee", "revision": "abc"}));
+    }
+    if rest == "user" {
+        return json(serde_json::json!({"username": "alice", "name": "テスト 太郎"}));
+    }
+    let Some(rest) = rest.strip_prefix("projects/") else { return status(404) };
+    let (proj, sub) = rest.split_once('/').unwrap_or((rest, ""));
+    let proj = decode(proj);
+    match proj.as_str() {
+        "grp/busy" => return status(429),
+        "grp/moved" => {
+            return (302, vec![("Location".into(), format!("http://127.0.0.1:{}/api/v4/projects/1", redirect_port))], vec![]);
+        }
+        PROJECT => {}
+        _ => return status(404),
+    }
+    let segs: Vec<&str> = sub.split('/').collect();
+    match segs.as_slice() {
+        [""] => json(serde_json::json!({"id": 7, "name": "docs", "path_with_namespace": PROJECT, "default_branch": "main", "web_url": "http://gitlab.invalid/grp/sub/docs"})),
+        ["repository", "branches"] => json(serde_json::json!([{"name": "main", "default": true}, {"name": "feature/review", "default": false}])),
+        ["repository", "tree"] => {
+            let rf = q("ref").unwrap_or_default();
+            let dir = q("path").unwrap_or_default();
+            let spec = if dir.is_empty() { rf.clone() } else { format!("{}:{}", rf, dir) };
+            let out = git_s(&r.dir, &["ls-tree", &spec]);
+            let items = out
+                .lines()
+                .map(|l| {
+                    let (meta, name) = l.split_once('\t').unwrap();
+                    let kind = meta.split_whitespace().nth(1).unwrap();
+                    let p = if dir.is_empty() { name.to_string() } else { format!("{}/{}", dir, name) };
+                    serde_json::json!({"id": "x", "name": name, "type": kind, "path": p, "mode": "100644"})
+                })
+                .collect();
+            paged(items, page)
+        }
+        ["repository", "commits"] => {
+            let rf = q("ref_name").unwrap_or_default();
+            let p = q("path").unwrap_or_default();
+            let shas = git_s(&r.dir, &["log", "--format=%H", &rf, "--", &p]);
+            let items: Vec<_> = shas.lines().map(|s| commit_json(r, s)).collect();
+            let (c, mut h, b) = json(serde_json::Value::Array(items));
+            h.push(("X-Next-Page".into(), String::new()));
+            (c, h, b)
+        }
+        ["repository", "commits", rf] => {
+            let rf = decode(rf);
+            match Command::new("git").args(["rev-parse", "--verify", "-q", &format!("{}^{{commit}}", rf)]).current_dir(&r.dir).output() {
+                Ok(o) if o.status.success() => json(commit_json(r, String::from_utf8_lossy(&o.stdout).trim())),
+                _ => status(404),
+            }
+        }
+        ["repository", "files", fp, "raw"] => {
+            let fp = decode(fp);
+            let sha = q("ref").unwrap_or_default();
+            let o = Command::new("git").args(["show", &format!("{}:{}", sha, fp)]).current_dir(&r.dir).output().unwrap();
+            if o.status.success() {
+                (200, vec![("Content-Type".into(), "text/plain".into())], o.stdout)
+            } else {
+                status(404)
+            }
+        }
+        ["merge_requests"] => json(serde_json::json!([{"iid": 1, "title": "仕様書の第3版", "state": "opened", "source_branch": "feature/review", "target_branch": "main", "author": {"name": "テスト 太郎", "username": "alice"}, "updated_at": "2026-12-01T00:00:00Z", "web_url": "http://gitlab.invalid/mr/1"}])),
+        ["merge_requests", "1"] => json(serde_json::json!({"iid": 1, "title": "仕様書の第3版", "state": "opened", "source_branch": "feature/review", "target_branch": "main", "author": {"name": "テスト 太郎", "username": "alice"}, "diff_refs": {"base_sha": r.base, "head_sha": r.head, "start_sha": r.base}})),
+        ["merge_requests", "2"] => json(serde_json::json!({"iid": 2, "title": "準備中", "diff_refs": null})),
+        ["merge_requests", "1", which] if (*which == "diffs" && !old_gitlab) || (*which == "changes" && old_gitlab) => {
+            let out = git_s(&r.dir, &["diff", "--name-status", "-M", &r.base, &r.head]);
+            let items: Vec<_> = out
+                .lines()
+                .map(|l| {
+                    let f: Vec<&str> = l.split('\t').collect();
+                    let st = f[0];
+                    let (old, new) = if f.len() == 3 { (f[1], f[2]) } else { (f[1], f[1]) };
+                    serde_json::json!({"old_path": old, "new_path": new, "new_file": st == "A", "deleted_file": st == "D", "renamed_file": st.starts_with('R'), "diff": "@@ -1 +1 @@"})
+                })
+                .collect();
+            if old_gitlab {
+                json(serde_json::json!({"iid": 1, "changes": items}))
+            } else {
+                paged(items, page)
+            }
+        }
+        _ => status(404),
+    }
+}
+
+fn read_request(s: &mut TcpStream) -> Option<Seen> {
+    let mut rd = BufReader::new(s.try_clone().ok()?);
+    let mut line = String::new();
+    rd.read_line(&mut line).ok()?;
+    let mut parts = line.split_whitespace();
+    let method = parts.next()?.to_string();
+    let target = parts.next()?.to_string();
+    let mut headers = Vec::new();
+    loop {
+        let mut h = String::new();
+        rd.read_line(&mut h).ok()?;
+        let h = h.trim_end();
+        if h.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = h.split_once(':') {
+            headers.push((k.trim().to_string(), v.trim().to_string()));
+        }
+    }
+    let len: usize = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-length")).and_then(|(_, v)| v.parse().ok()).unwrap_or(0);
+    let mut body = vec![0u8; len];
+    rd.read_exact(&mut body).ok()?;
+    Some(Seen { method, target, headers, body })
+}
+
+fn start(old_gitlab: bool, redirect_port: u16) -> Server {
+    start_with(TcpListener::bind("127.0.0.1:0").unwrap(), old_gitlab, redirect_port)
+}
+
+fn start_on(port: u16, old_gitlab: bool) -> Server {
+    start_with(TcpListener::bind(("127.0.0.1", port)).unwrap(), old_gitlab, 0)
+}
+
+fn start_with(l: TcpListener, old_gitlab: bool, redirect_port: u16) -> Server {
+    let port = l.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let seen2 = seen.clone();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let Ok(mut s) = s else { continue };
+            // 1 接続で複数の要求（keep-alive）に答える
+            while let Some(req) = read_request(&mut s) {
+                seen2.lock().unwrap().push(req.clone());
+                let (code, headers, body) = route(old_gitlab, redirect_port, &req);
+                let mut resp = format!("HTTP/1.1 {} X\r\nContent-Length: {}\r\n", code, body.len());
+                for (k, v) in headers {
+                    resp.push_str(&format!("{}: {}\r\n", k, v));
+                }
+                resp.push_str("\r\n");
+                if s.write_all(resp.as_bytes()).and_then(|_| s.write_all(&body)).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    Server { port, seen }
+}
+
+/// 接続されたら数えるだけのサーバー（転送先・承認していない接続先の代わり）
+fn counter() -> (u16, Arc<AtomicUsize>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let n = Arc::new(AtomicUsize::new(0));
+    let n2 = n.clone();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            n2.fetch_add(1, Ordering::SeqCst);
+            drop(s);
+        }
+    });
+    (port, n)
+}
+
+fn approved(port: u16) -> Approved {
+    approve_with(&format!("http://127.0.0.1:{}", port), |_| true).unwrap().unwrap()
+}
+
+fn client(port: u16) -> Client {
+    Client::new(approved(port), Auth::Token(TOKEN.into()))
+}
+
+// ------------------------------------------------------------------ テスト
+
+#[test]
+fn no_request_without_approval() {
+    let srv = start(false, 0);
+    let asked = AtomicUsize::new(0);
+    let r = approve_with(&format!("http://127.0.0.1:{}", srv.port), |m| {
+        asked.fetch_add(1, Ordering::SeqCst);
+        assert!(m.contains(&format!("127.0.0.1:{}", srv.port)), "承認ダイアログに接続先が表示されていません");
+        false
+    })
+    .unwrap();
+    assert!(r.is_none(), "拒否したのに承認扱いになっています");
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(srv.seen.lock().unwrap().is_empty(), "承認していないのに通信しました");
+}
+
+#[test]
+fn only_approved_host_is_contacted() {
+    let srv = start(false, 0);
+    let (other, hits) = counter();
+    let a = approved(srv.port);
+    for url in [
+        format!("http://127.0.0.1:{}/api/v4/version", other),
+        format!("http://localhost:{}/api/v4/version", srv.port),
+        format!("https://127.0.0.1:{}/api/v4/version", srv.port),
+        format!("http://user:pw@127.0.0.1:{}/api/v4/version", srv.port),
+    ] {
+        let u = Url::parse(&url).unwrap();
+        assert!(http::send(&a, "GET", &u, &[], None).is_err(), "{url} へ送れてしまいました");
+    }
+    // GET に本文を付けない・GET/POST 以外は送らない
+    let ok = Url::parse(&format!("http://127.0.0.1:{}/api/v4/version", srv.port)).unwrap();
+    assert!(http::send(&a, "GET", &ok, &[], Some(b"secret")).is_err());
+    assert!(http::send(&a, "PUT", &ok, &[], None).is_err());
+    assert!(http::send(&a, "DELETE", &ok, &[], None).is_err());
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "承認していない接続先に接続しました");
+    assert!(srv.seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn redirects_are_not_followed() {
+    let (other, hits) = counter();
+    let srv = start(false, other);
+    let e = client(srv.port).project("grp/moved").unwrap_err();
+    assert!(e.message.contains("転送"), "{}", e.message);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "転送先に接続しました");
+}
+
+#[test]
+fn file_at_commit_and_history() {
+    let r = repo();
+    let srv = start(false, 0);
+    let c = client(srv.port);
+    assert_eq!(c.version().unwrap().version, "16.3.8-ee");
+    assert_eq!(c.project(PROJECT).unwrap().default_branch.as_deref(), Some("main"));
+
+    // ブランチ名・短いハッシュを完全なハッシュに解決
+    assert_eq!(c.resolve(PROJECT, "main").unwrap().id, r.base);
+    assert_eq!(c.resolve(PROJECT, &r.first[..8]).unwrap().id, r.first);
+    assert_eq!(c.resolve(PROJECT, "nothing").unwrap_err().status, Some(404));
+
+    // ファイルの履歴（新しい順）
+    let h = c.file_commits(PROJECT, "main", "docs/a.md", 1).unwrap();
+    assert_eq!(h.commits.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec![r.base.as_str(), r.first.as_str()]);
+    assert_eq!(h.commits[0].title, "第2版");
+    assert!(!h.has_more);
+
+    // 特定コミットのファイル
+    let d = c.read_file(PROJECT, &r.first, "docs/a.md").unwrap();
+    assert_eq!(d.text, "# 仕様書\n\n第1版\n");
+    assert_eq!(d.name, format!("a.md@{}", &r.first[..8]));
+    assert_eq!(d.path, format!("gitlab:{}:{}:docs/a.md", r.first, PROJECT));
+    assert!(d.readonly);
+    let d2 = c.read_file(PROJECT, &r.base, "docs/a.md").unwrap();
+    assert_eq!(d2.text, "# 仕様書\n\n第2版\n");
+
+    // Shift_JIS・CRLF も判定できる
+    let s = c.read_file(PROJECT, &r.first, "docs/sjis.md").unwrap();
+    assert_eq!(s.text.trim_end(), "経費精算");
+    assert_eq!(s.encoding, "Shift_JIS");
+    assert_eq!(s.eol, "CRLF");
+
+    // 画像などはバイナリとして返す・存在しないファイルは 404
+    assert!(c.read_file(PROJECT, &r.first, "docs/img.png").unwrap().binary);
+    assert_eq!(c.read_file(PROJECT, &r.first, "docs/none.md").unwrap_err().status, Some(404));
+    // ハッシュ以外（ブランチ名）は取得前に拒否
+    assert!(c.read_file(PROJECT, "main", "docs/a.md").is_err());
+    // 追加・削除の反対側は通信せずに空
+    let before = srv.seen.lock().unwrap().len();
+    assert_eq!(c.read_file(PROJECT, NULL_SHA, "docs/added.md").unwrap().text, "");
+    assert_eq!(srv.seen.lock().unwrap().len(), before);
+}
+
+#[test]
+fn folder_tree_is_loaded_one_level_with_paging() {
+    let srv = start(false, 0);
+    let c = client(srv.port);
+    let root = c.tree(PROJECT, "main", "").unwrap();
+    let names: Vec<_> = root.iter().map(|i| (i.kind.as_str(), i.name.as_str())).collect();
+    assert_eq!(names, vec![("tree", "docs"), ("blob", "README.md")]);
+    let docs = c.tree(PROJECT, "main", "docs").unwrap();
+    let names: Vec<_> = docs.iter().map(|i| i.path.as_str()).collect();
+    // 1 ページ 2 件なので 3 ページにまたがる。フォルダーが先
+    assert_eq!(names, vec!["docs/z", "docs/a.md", "docs/img.png", "docs/old.md", "docs/sjis.md"]);
+    let pages: Vec<_> = srv.seen.lock().unwrap().iter().filter(|s| s.target.contains("path=docs&")).map(|s| s.target.clone()).collect();
+    assert_eq!(pages.len(), 3, "{:?}", pages);
+}
+
+#[test]
+fn merge_request_changes() {
+    let r = repo();
+    for old in [false, true] {
+        let srv = start(old, 0);
+        let c = client(srv.port);
+        let list = c.merge_requests(PROJECT, "opened", "").unwrap();
+        assert_eq!(list[0].iid, 1);
+        assert_eq!(list[0].source_branch, "feature/review");
+        let d = c.merge_request(PROJECT, 1).unwrap();
+        assert_eq!(d.base_sha, r.base);
+        assert_eq!(d.head_sha, r.head);
+        let mut ch: Vec<_> = d.changes.iter().map(|c| (c.old_path.as_str(), c.new_path.as_str(), c.new_file, c.deleted_file, c.renamed_file)).collect();
+        ch.sort();
+        assert_eq!(
+            ch,
+            vec![
+                ("docs/a.md", "docs/a.md", false, false, false),
+                ("docs/added.md", "docs/added.md", true, false, false),
+                ("docs/old.md", "docs/new.md", false, false, true),
+                ("docs/z/b.md", "docs/z/b.md", false, true, false),
+            ],
+            "GitLab {}",
+            if old { "15.7 より前（/changes）" } else { "15.7 以降（/diffs）" }
+        );
+        // 変更前後の内容を取得できる
+        assert!(c.read_file(PROJECT, &d.head_sha, "docs/a.md").unwrap().text.contains("第3版"));
+        assert!(c.read_file(PROJECT, &d.base_sha, "docs/a.md").unwrap().text.contains("第2版"));
+        assert_eq!(c.read_file(PROJECT, &d.head_sha, "docs/new.md").unwrap().text, "# 旧名\n\n内容\n");
+        // 差分の準備ができていない MR
+        assert!(c.merge_request(PROJECT, 2).unwrap_err().message.contains("準備"));
+    }
+}
+
+#[test]
+fn auth_and_errors() {
+    let srv = start(false, 0);
+    // トークンはヘッダーで送り、URL には入れない
+    let c = client(srv.port);
+    c.user().unwrap();
+    let wrong = Client::new(approved(srv.port), Auth::Token("bad".into()));
+    let e = wrong.user().unwrap_err();
+    assert_eq!(e.status, Some(401));
+    assert!(e.message.contains("認証"));
+    assert_eq!(c.project("grp/busy").unwrap_err().status, Some(429));
+    assert_eq!(c.project("grp/none").unwrap_err().status, Some(404));
+
+    // ID・パスワードでのログイン（記号・日本語を含むパスワード）
+    let a = approved(srv.port);
+    assert!(api::login_password(&a, "alice", "wrong", "", "").unwrap_err().message.contains("ログインできません"));
+    let auth = api::login_password(&a, "alice", "p@ss word&日本", "", "").unwrap();
+    let bc = Client::new(a.clone(), auth.clone());
+    assert_eq!(bc.user().unwrap().username, "alice");
+    let Auth::Bearer { refresh: Some(rt), .. } = auth else { panic!("refresh token がありません") };
+    let fresh = api::refresh(&a, &rt).unwrap();
+    Client::new(a, fresh).user().unwrap();
+
+    let seen = srv.seen.lock().unwrap().clone();
+    for s in &seen {
+        assert!(!s.target.contains(TOKEN) && !s.target.contains("acc-") && !s.target.contains("p%40ss"), "URL に認証情報があります: {}", s.target);
+        if s.method == "GET" {
+            assert!(s.body.is_empty(), "GET に本文があります");
+        } else {
+            assert_eq!(s.method, "POST");
+            assert_eq!(s.target, "/oauth/token", "POST はログインのみ");
+        }
+        assert!(s.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("user-agent") && v == "EasyMarkdownReview"));
+    }
+    assert!(seen.iter().any(|s| s.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("private-token") && v == TOKEN)));
+    assert!(seen.iter().any(|s| s.method == "POST"));
+}
+
+/// 実際のアプリで確認するための偽 GitLab サーバー（通常のテストでは実行しない）。
+/// `cargo test --test gitlab_mock manual_server -- --ignored --nocapture` で起動し、
+/// アプリの GitLab の URL に `http://127.0.0.1:18080`、トークンに `glpat-test-token` を設定する。
+#[test]
+#[ignore]
+fn manual_server() {
+    let r = repo();
+    let srv = start_on(18080, false);
+    println!("偽 GitLab: http://127.0.0.1:{} プロジェクト {} MR !1（base {} / head {}）", srv.port, PROJECT, &r.base[..8], &r.head[..8]);
+    let secs: u64 = std::env::var("EMR_MOCK_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(600);
+    let mut last = 0;
+    for _ in 0..secs {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let seen = srv.seen.lock().unwrap();
+        for s in seen.iter().skip(last) {
+            println!("{} {}", s.method, s.target);
+        }
+        last = seen.len();
+    }
+}

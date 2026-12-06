@@ -3,7 +3,7 @@
   import type { IconName } from '../lib/icons';
   import Icon from './Icon.svelte';
 
-  const icon = (t: Tab): IconName => (t.kind === 'compare' ? 'compare' : t.kind === 'folder' ? 'folderCompare' : t.kind === 'select' ? 'folderOpen' : 'book');
+  const icon = (t: Tab): IconName => (t.kind === 'compare' ? 'compare' : t.kind === 'folder' ? 'folderCompare' : t.kind === 'select' ? 'folderOpen' : t.kind === 'gitlab' ? 'branch' : 'book');
 
   function menu(e: MouseEvent, t: Tab) {
     e.preventDefault();

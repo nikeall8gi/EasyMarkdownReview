@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Fluent 2 のコマンドバー */
-  import { api, basename } from '../lib/api';
+  import { api, basename, shortName } from '../lib/api';
   import { app, isDocTab, tabDirty, type MenuItem } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
 
@@ -17,10 +17,11 @@
       { label: 'ファイルまたはフォルダーを選択して比較…', icon: 'compare', shortcut: 'Ctrl+N', action: () => app.openSelect() },
       { separator: true },
       { label: 'フォルダーをツリーに開く…', icon: 'folderOpen', action: openFolder },
+      { label: 'GitLab から開く（版の比較・マージリクエスト）…', icon: 'branch', shortcut: 'Ctrl+Shift+G', action: () => app.openGitLab() },
       ...(app.settings.recent.length ? [{ separator: true } as MenuItem] : []),
       ...app.settings.recent.slice(0, 6).map(
         (r): MenuItem => ({
-          label: r.paths.map(basename).join(' ⇔ '),
+          label: r.paths.map(shortName).join(' ⇔ '),
           icon: r.kind === 'compare' ? 'compare' : r.kind === 'folder' ? 'folderCompare' : 'fileMd',
           action: () => (r.kind === 'compare' ? app.openCompare(r.paths[0], r.paths[1]) : r.kind === 'folder' ? app.openFolderCompare(r.paths[0], r.paths[1]) : app.openPreview(r.paths[0])),
         }),

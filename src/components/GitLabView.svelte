@@ -1,0 +1,805 @@
+<script lang="ts">
+  /**
+   * GitLab 画面：リポジトリ上のファイルの版どうし、またはマージリクエストの変更前後を比較する。
+   * - 接続先は設定の GitLab の URL だけ。初回の通信の前に Rust 側の承認ダイアログが出る
+   * - フォルダーツリーは開いたフォルダーの 1 階層ずつ取得する（clone しない・全体を読まない）
+   * - 取得した内容はタブに保持し、タブを切り替えても再取得しない
+   */
+  import { onMount } from 'svelte';
+  import { api, gitlabDocPath, NULL_SHA } from '../lib/api';
+  import { app, type GitLabTab } from '../lib/state/app.svelte';
+  import type { GitLabMrChange, GitLabStatus, GitLabTreeItem } from '../lib/types';
+  import Icon from './Icon.svelte';
+
+  let { tab }: { tab: GitLabTab } = $props();
+
+  let status = $state<GitLabStatus | null>(null);
+  let showConn = $state(false);
+  let authMode = $state<'token' | 'password'>('token');
+  let token = $state('');
+  let username = $state('');
+  let password = $state('');
+  let clientSecret = $state('');
+  let checkMsg = $state('');
+  let busy = $state('');
+  let error = $state('');
+  let branches = $state<string[]>([]);
+  let selectedChange = $state(-1);
+  let mdOnly = $state(true);
+  let urlInput = $state(app.settings.gitlabUrl);
+
+  const authed = $derived(!!status && (status.tokenSaved || status.loggedIn));
+  const ready = $derived(!!status?.configured && authed);
+  const isMd = (p: string) => /\.(md|markdown|mdown|mkd)$/i.test(p);
+
+  onMount(async () => {
+    await refreshStatus();
+    if (!ready) showConn = true;
+  });
+
+  async function refreshStatus() {
+    try {
+      status = await api.gitlabStatus();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /** 通信する処理の共通部分（実行中表示とエラー表示） */
+  async function run<T>(label: string, f: () => Promise<T>): Promise<T | undefined> {
+    busy = label;
+    error = '';
+    try {
+      return await f();
+    } catch (e) {
+      error = String(e).replace(/^Error: /, '');
+      return undefined;
+    } finally {
+      busy = '';
+      refreshStatus();
+    }
+  }
+
+  // ------------------------------------------------------------------ 接続設定
+  async function saveUrl() {
+    const v = urlInput.trim().replace(/\/+$/, '');
+    if (v === app.settings.gitlabUrl) return;
+    app.settings.gitlabUrl = v;
+    // Rust 側が URL を読むので、すぐに保存する
+    await api.saveSettings($state.snapshot(app.settings));
+    urlInput = v;
+    checkMsg = '';
+    await refreshStatus();
+  }
+
+  async function saveToken() {
+    await saveUrl();
+    const r = await run('保存中', () => api.gitlabSaveToken(token));
+    token = '';
+    if (r) {
+      status = r;
+      app.toast('アクセストークンを Windows の資格情報マネージャーに保存しました', 'success');
+    }
+  }
+
+  async function deleteToken() {
+    if (!window.confirm('保存したアクセストークンを資格情報マネージャーから削除しますか？')) return;
+    status = await api.gitlabDeleteToken();
+  }
+
+  async function login() {
+    await saveUrl();
+    if (app.settings.gitlabClientId !== app.settings.gitlabClientId.trim()) app.update('gitlabClientId', app.settings.gitlabClientId.trim());
+    const r = await run('ログイン中', () => api.gitlabLogin(username, password, app.settings.gitlabClientId, clientSecret));
+    password = '';
+    clientSecret = '';
+    if (r) {
+      status = r;
+      app.toast(`${r.loginUser} としてログインしました（アプリを閉じるまで有効）`, 'success');
+    }
+  }
+
+  async function logout() {
+    status = await api.gitlabLogout();
+  }
+
+  async function check() {
+    await saveUrl();
+    const r = await run('接続を確認中', () => api.gitlabCheck());
+    checkMsg = r ? `接続できました：GitLab ${r.version || '（バージョン不明）'}／ユーザー ${r.name || r.username}（${r.username}）` : '';
+  }
+
+  // ------------------------------------------------------------------ プロジェクト
+  async function openProject() {
+    const p = tab.project.trim().replace(/^\/+|\/+$/g, '');
+    if (!p) return (error = 'プロジェクトを入力してください（例: group/subgroup/repo）');
+    const info = await run('プロジェクトを確認中', () => api.gitlabProject(p));
+    if (!info) return;
+    tab.project = info.pathWithNamespace || p;
+    tab.ref = info.defaultBranch ?? 'main';
+    tab.tree = {};
+    tab.expanded = [];
+    tab.commits = [];
+    tab.mrs = null;
+    tab.mr = null;
+    app.update('gitlabProjects', [tab.project, ...app.settings.gitlabProjects.filter((x) => x !== tab.project)].slice(0, 10));
+    showConn = false;
+    await loadBranches();
+    if (tab.mode === 'file') await loadTree('');
+    else await loadMrs();
+  }
+
+  async function loadBranches() {
+    const r = await run('ブランチを取得中', () => api.gitlabBranches(tab.project, ''));
+    if (r) branches = r.map((b) => b.name);
+  }
+
+  // ------------------------------------------------------------------ フォルダーツリー
+  async function loadTree(path: string) {
+    const r = await run('フォルダーを取得中', () => api.gitlabTree(tab.project, tab.ref, path));
+    if (r) tab.tree[path] = r;
+  }
+
+  async function changeRef() {
+    tab.tree = {};
+    tab.expanded = [];
+    if (tab.project) await loadTree('');
+  }
+
+  async function toggle(item: GitLabTreeItem) {
+    const i = tab.expanded.indexOf(item.path);
+    if (i >= 0) tab.expanded.splice(i, 1);
+    else {
+      tab.expanded.push(item.path);
+      if (!tab.tree[item.path]) await loadTree(item.path);
+    }
+  }
+
+  /** 表示する行（開いているフォルダーの中身を並べる） */
+  const rows = $derived.by(() => {
+    const out: { item: GitLabTreeItem; depth: number }[] = [];
+    const walk = (path: string, depth: number) => {
+      for (const it of tab.tree[path] ?? []) {
+        if (it.kind === 'blob' && mdOnly && !isMd(it.name)) continue;
+        out.push({ item: it, depth });
+        if (it.kind === 'tree' && tab.expanded.includes(it.path)) walk(it.path, depth + 1);
+      }
+    };
+    walk('', 0);
+    return out;
+  });
+
+  async function pickFile(path: string) {
+    tab.filePath = path;
+    await loadHistory();
+  }
+
+  function treeMenu(e: MouseEvent, it: GitLabTreeItem) {
+    if (it.kind !== 'blob') return;
+    e.preventDefault();
+    app.openMenu(e.clientX, e.clientY, [
+      { label: '履歴を表示（版を選んで比較）', icon: 'compare', action: () => pickFile(it.path) },
+      { label: `この版（${tab.ref}）をプレビュー`, icon: 'book', action: () => previewAt(tab.ref, it.path) },
+    ]);
+  }
+
+  // ------------------------------------------------------------------ 履歴と比較
+  async function loadHistory(more = false) {
+    if (!tab.filePath.trim()) return (error = 'ファイルのパスを指定してください');
+    const page = more ? tab.commitsPage + 1 : 1;
+    const r = await run('履歴を取得中', () => api.gitlabFileCommits(tab.project, tab.ref, tab.filePath.trim(), page));
+    if (!r) return;
+    tab.commits = more ? [...tab.commits, ...r.commits] : r.commits;
+    tab.commitsMore = r.hasMore;
+    tab.commitsPage = page;
+    if (!more) {
+      // 既定：1 つ前の版 ⇔ 最新の版
+      tab.rightRef = tab.commits[0]?.id ?? '';
+      tab.leftRef = tab.commits[1]?.id ?? tab.commits[0]?.id ?? '';
+      if (tab.commits.length === 0) error = 'このブランチでは、このファイルの履歴が見つかりません（パスを確認してください）';
+    }
+  }
+
+  /** ブランチ名・タグ・短いハッシュを完全なハッシュにする */
+  async function resolveSha(ref: string): Promise<string> {
+    const r = ref.trim();
+    if (/^[0-9a-f]{40}$|^[0-9a-f]{64}$/i.test(r)) return r.toLowerCase();
+    const c = await api.gitlabResolve(tab.project, r);
+    return c.id;
+  }
+
+  async function compareVersions() {
+    const path = tab.filePath.trim();
+    if (!path || !tab.leftRef.trim() || !tab.rightRef.trim()) return (error = 'ファイルと、左右の版を指定してください');
+    const shas = await run('版を確認中', () => Promise.all([resolveSha(tab.leftRef), resolveSha(tab.rightRef)]));
+    if (!shas) return;
+    busy = 'ファイルを取得中';
+    try {
+      await app.openCompare(gitlabDocPath(tab.project, shas[0], path), gitlabDocPath(tab.project, shas[1], path));
+    } finally {
+      busy = '';
+    }
+  }
+
+  async function compareWithLocal() {
+    const path = tab.filePath.trim();
+    if (!path || !tab.rightRef.trim()) return (error = 'ファイルと、比較する版（右）を指定してください');
+    const local = await api.pickPaths(false, false, 'GitLab の版と比較する手元のファイルを選択');
+    if (!local[0]) return;
+    const sha = await run('版を確認中', () => resolveSha(tab.rightRef));
+    if (!sha) return;
+    await app.openCompare(local[0], gitlabDocPath(tab.project, sha, path));
+  }
+
+  async function previewAt(ref: string, path: string) {
+    const sha = await run('版を確認中', () => resolveSha(ref));
+    if (sha) await app.openPreview(gitlabDocPath(tab.project, sha, path));
+  }
+
+  // ------------------------------------------------------------------ マージリクエスト
+  async function loadMrs() {
+    const r = await run('マージリクエストを取得中', () => api.gitlabMergeRequests(tab.project, tab.mrState, tab.mrSearch));
+    if (r) tab.mrs = r;
+  }
+
+  async function openMr(iid: number) {
+    const r = await run('変更されたファイルを取得中', () => api.gitlabMergeRequest(tab.project, iid));
+    if (r) {
+      tab.mr = r;
+      selectedChange = -1;
+    }
+  }
+
+  const changes = $derived((tab.mr?.changes ?? []).filter((c) => !mdOnly || isMd(c.newPath) || isMd(c.oldPath)));
+  const changeKind = (c: GitLabMrChange) => (c.newFile ? '追加' : c.deletedFile ? '削除' : c.renamedFile ? '名前変更' : '変更');
+
+  async function openChange(c: GitLabMrChange) {
+    const mr = tab.mr;
+    if (!mr) return;
+    const left = gitlabDocPath(tab.project, c.newFile ? NULL_SHA : mr.baseSha, c.oldPath);
+    const right = gitlabDocPath(tab.project, c.deletedFile ? NULL_SHA : mr.headSha, c.newPath);
+    busy = 'ファイルを取得中';
+    try {
+      await app.openCompare(left, right);
+    } finally {
+      busy = '';
+    }
+  }
+
+  async function openAllChanges() {
+    const list = changes.filter((c) => isMd(c.newPath) || isMd(c.oldPath));
+    if (list.length === 0) return;
+    if (list.length > 10 && !window.confirm(`${list.length} 個のファイルをタブで開きます。よろしいですか？`)) return;
+    const back = tab.id;
+    for (const c of list) await openChange(c);
+    app.toast(`${list.length} 個のファイルの比較を開きました`, 'success');
+    void back;
+  }
+
+  const fmtDate = (s: string) => {
+    const d = new Date(s);
+    return Number.isNaN(d.getTime()) ? s : `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+</script>
+
+<div class="gl">
+  <header class="bar">
+    <Icon name="branch" size={20} />
+    <strong>GitLab</strong>
+    <span class="chip" class:ok={ready} class:ng={!ready} title={status?.url}>
+      {#if !status?.configured}URL 未設定
+      {:else if status.loggedIn}{status.url}（{status.loginUser} でログイン中）
+      {:else if status.tokenSaved}{status.url}（アクセストークン保存済み）
+      {:else}{status.url}（未ログイン）{/if}
+      {#if status?.approved}<span class="ap" title="このアプリを閉じるまで、この接続先への通信を許可しています">・接続許可中</span>{/if}
+    </span>
+    <span class="sp"></span>
+    {#if busy}<span class="busy" role="status"><span class="spin"></span>{busy}…</span>{/if}
+    <button class="btn small" class:on={showConn} onclick={() => (showConn = !showConn)} data-tour="gitlab-conn"><Icon name="settings" size={16} />接続設定</button>
+  </header>
+
+  {#if showConn}
+    <section class="conn card">
+      <div class="row">
+        <label for="gl-url">GitLab の URL</label>
+        <input id="gl-url" class="input grow" spellcheck="false" placeholder="社内の GitLab のアドレス（ブラウザーで開くときの URL）" bind:value={urlInput} onchange={saveUrl} />
+      </div>
+      <div class="seg" role="tablist">
+        <button class="btn small" class:on={authMode === 'token'} role="tab" aria-selected={authMode === 'token'} onclick={() => (authMode = 'token')}>アクセストークン</button>
+        <button class="btn small" class:on={authMode === 'password'} role="tab" aria-selected={authMode === 'password'} onclick={() => (authMode = 'password')}>ID とパスワード</button>
+      </div>
+      {#if authMode === 'token'}
+        <div class="row">
+          <label for="gl-token">アクセストークン</label>
+          <input id="gl-token" class="input grow" type="password" autocomplete="off" placeholder={status?.tokenSaved ? '（保存済み。変更する場合だけ入力）' : 'glpat-…'} bind:value={token} />
+          <button class="btn primary small" disabled={!token.trim() || !urlInput.trim()} onclick={saveToken}>保存</button>
+          {#if status?.tokenSaved}<button class="btn small" onclick={deleteToken}>削除</button>{/if}
+        </div>
+        <p class="note muted">GitLab の［ユーザー設定］→［アクセストークン］で、スコープ <code>read_api</code> のトークンを作成して貼り付けます。Windows の資格情報マネージャーに保存し、設定ファイルには書きません。</p>
+      {:else}
+        <div class="row">
+          <label for="gl-user">ID</label>
+          <input id="gl-user" class="input" autocomplete="username" bind:value={username} />
+          <label for="gl-pass">パスワード</label>
+          <input id="gl-pass" class="input" type="password" autocomplete="current-password" bind:value={password} onkeydown={(e) => e.key === 'Enter' && login()} />
+          {#if status?.loggedIn}
+            <button class="btn small" onclick={logout}>ログアウト</button>
+          {:else}
+            <button class="btn primary small" disabled={!username.trim() || !password || !urlInput.trim()} onclick={login}>ログイン</button>
+          {/if}
+        </div>
+        <details class="adv">
+          <summary class="muted">管理者から OAuth アプリケーション ID を指定された場合</summary>
+          <div class="row">
+            <label for="gl-cid">アプリケーション ID</label>
+            <input id="gl-cid" class="input grow" spellcheck="false" bind:value={app.settings.gitlabClientId} onchange={() => app.saveSettingsSoon()} />
+            <label for="gl-csec">シークレット</label>
+            <input id="gl-csec" class="input" type="password" autocomplete="off" bind:value={clientSecret} />
+          </div>
+        </details>
+        <p class="note muted">ID・パスワードは保存しません。ログインはアプリを閉じるまで有効です。2 要素認証を有効にしている場合や、管理者が ID・パスワードでのログインを無効にしている場合は、アクセストークンを使ってください。</p>
+      {/if}
+      <div class="row">
+        <button class="btn small" disabled={!urlInput.trim()} onclick={check}><Icon name="refresh" size={16} />接続を確認</button>
+        {#if checkMsg}<span class="okmsg"><Icon name="check" size={16} />{checkMsg}</span>{/if}
+      </div>
+      <p class="note muted sec"><Icon name="shield" size={16} /><span>最初に通信するときに承認ダイアログが出ます（アプリを閉じるまで、この接続先だけ有効）。送るのはプロジェクト名・パス・ハッシュ・ブランチ名と認証情報だけで、開いている文書の内容やコメントは送りません。社内プロキシと証明書は Windows の設定をそのまま使います。</span></p>
+    </section>
+  {/if}
+
+  <section class="proj">
+    <label for="gl-proj">プロジェクト</label>
+    <input
+      id="gl-proj"
+      class="input grow"
+      list="gl-projects"
+      spellcheck="false"
+      placeholder="group/subgroup/repo"
+      bind:value={tab.project}
+      onkeydown={(e) => e.key === 'Enter' && openProject()}
+      data-tour="gitlab-project"
+    />
+    <datalist id="gl-projects">{#each app.settings.gitlabProjects as p}<option value={p}></option>{/each}</datalist>
+    <button class="btn primary small" disabled={!ready || !tab.project.trim() || !!busy} onclick={openProject}>開く</button>
+    <span class="sp"></span>
+    <div class="seg" role="tablist" data-tour="gitlab-mode">
+      <button class="btn small" class:on={tab.mode === 'file'} role="tab" aria-selected={tab.mode === 'file'} onclick={() => ((tab.mode = 'file'), tab.project && tab.ref && !tab.tree[''] && loadTree(''))}><Icon name="compare" size={16} />ファイルの版を比較</button>
+      <button class="btn small" class:on={tab.mode === 'mr'} role="tab" aria-selected={tab.mode === 'mr'} onclick={() => ((tab.mode = 'mr'), tab.project && tab.ref && !tab.mrs && loadMrs())}><Icon name="merge" size={16} />マージリクエスト</button>
+    </div>
+    <label class="ck" title="フォルダーツリー・変更ファイルの一覧を Markdown だけにします"><input type="checkbox" bind:checked={mdOnly} />Markdown のみ</label>
+  </section>
+
+  {#if error}<div class="err" role="alert"><Icon name="warning" size={16} />{error}</div>{/if}
+
+  {#if !ready}
+    <div class="empty muted">「接続設定」で GitLab の URL と認証（アクセストークン、または ID とパスワード）を設定してください。</div>
+  {:else if !tab.ref}
+    <div class="empty muted">プロジェクト（例: <code>group/subgroup/repo</code>）を入力して［開く］を押してください。</div>
+  {:else if tab.mode === 'file'}
+    <div class="cols">
+      <div class="tree card" data-tour="gitlab-tree">
+        <div class="thead">
+          <label for="gl-ref">ブランチ</label>
+          <input id="gl-ref" class="input grow" list="gl-branches" spellcheck="false" bind:value={tab.ref} onchange={changeRef} />
+          <datalist id="gl-branches">{#each branches as b}<option value={b}></option>{/each}</datalist>
+        </div>
+        <div class="tlist" role="tree">
+          {#each rows as r (r.item.path)}
+            <button
+              class="trow"
+              class:sel={r.item.path === tab.filePath}
+              style="padding-left:{8 + r.depth * 16}px"
+              role="treeitem"
+              aria-selected={r.item.path === tab.filePath}
+              aria-expanded={r.item.kind === 'tree' ? tab.expanded.includes(r.item.path) : undefined}
+              title={r.item.path}
+              onclick={() => (r.item.kind === 'tree' ? toggle(r.item) : pickFile(r.item.path))}
+              oncontextmenu={(e) => treeMenu(e, r.item)}
+            >
+              {#if r.item.kind === 'tree'}
+                <Icon name={tab.expanded.includes(r.item.path) ? 'chevronDown' : 'chevronRight'} size={14} />
+                <Icon name="folder" size={16} />
+              {:else}
+                <span class="tw"></span>
+                <Icon name={isMd(r.item.name) ? 'fileMd' : 'file'} size={16} />
+              {/if}
+              <span class="tn">{r.item.name}</span>
+            </button>
+          {:else}
+            <div class="muted pad">{tab.tree[''] ? 'ファイルがありません' : '読み込み中…'}</div>
+          {/each}
+        </div>
+      </div>
+
+      <div class="hist card" data-tour="gitlab-history">
+        <div class="row">
+          <label for="gl-path">ファイル</label>
+          <input id="gl-path" class="input grow" spellcheck="false" placeholder="docs/仕様書.md（左のツリーから選べます）" bind:value={tab.filePath} onkeydown={(e) => e.key === 'Enter' && loadHistory()} />
+          <button class="btn small" disabled={!tab.filePath.trim() || !!busy} onclick={() => loadHistory()}>履歴を表示</button>
+        </div>
+        <div class="tablewrap">
+          <table class="commits">
+            <thead><tr><th title="左（旧）にする版">左</th><th title="右（新）にする版">右</th><th>ハッシュ</th><th>日時</th><th>作成者</th><th>内容</th></tr></thead>
+            <tbody>
+              {#each tab.commits as c (c.id)}
+                <tr class:l={tab.leftRef === c.id} class:r={tab.rightRef === c.id}>
+                  <td><input type="radio" name="gl-left" aria-label="左にする" checked={tab.leftRef === c.id} onchange={() => (tab.leftRef = c.id)} /></td>
+                  <td><input type="radio" name="gl-right" aria-label="右にする" checked={tab.rightRef === c.id} onchange={() => (tab.rightRef = c.id)} /></td>
+                  <td><code>{c.shortId || c.id.slice(0, 8)}</code></td>
+                  <td class="nowrap">{fmtDate(c.committedDate)}</td>
+                  <td class="nowrap">{c.authorName}</td>
+                  <td class="title" title={c.title}>{c.title}</td>
+                </tr>
+              {:else}
+                <tr><td colspan="6" class="muted pad">ファイルを選ぶと、そのファイルを変更したコミットが新しい順に表示されます。</td></tr>
+              {/each}
+            </tbody>
+          </table>
+          {#if tab.commitsMore}<button class="btn subtle small more" onclick={() => loadHistory(true)}>さらに読み込む</button>{/if}
+        </div>
+        <div class="row refs">
+          <label for="gl-left">左（旧）</label>
+          <input id="gl-left" class="input" spellcheck="false" placeholder="ハッシュ・ブランチ・タグ" bind:value={tab.leftRef} />
+          <button class="btn subtle small icon" title="左右を入れ替え" aria-label="左右を入れ替え" onclick={() => ([tab.leftRef, tab.rightRef] = [tab.rightRef, tab.leftRef])}><Icon name="swap" size={16} /></button>
+          <label for="gl-right">右（新）</label>
+          <input id="gl-right" class="input" spellcheck="false" placeholder="ハッシュ・ブランチ・タグ" bind:value={tab.rightRef} />
+        </div>
+        <div class="row acts">
+          <button class="btn primary" disabled={!tab.filePath.trim() || !tab.leftRef.trim() || !tab.rightRef.trim() || !!busy} onclick={compareVersions}><Icon name="compare" size={16} />比較</button>
+          <button class="btn" disabled={!tab.filePath.trim() || !tab.rightRef.trim() || !!busy} onclick={compareWithLocal}>手元のファイルと比較…</button>
+          <button class="btn subtle" disabled={!tab.filePath.trim() || !tab.rightRef.trim() || !!busy} onclick={() => previewAt(tab.rightRef, tab.filePath.trim())}><Icon name="book" size={16} />右の版をプレビュー</button>
+        </div>
+      </div>
+    </div>
+  {:else}
+    <div class="cols">
+      <div class="mrs card" data-tour="gitlab-mrs">
+        <div class="thead">
+          <select class="select" bind:value={tab.mrState} onchange={loadMrs} aria-label="状態">
+            <option value="opened">オープン</option>
+            <option value="merged">マージ済み</option>
+            <option value="all">すべて</option>
+          </select>
+          <input class="input grow" placeholder="タイトルで検索" bind:value={tab.mrSearch} onkeydown={(e) => e.key === 'Enter' && loadMrs()} />
+          <button class="btn small icon" title="更新" aria-label="更新" onclick={loadMrs}><Icon name="refresh" size={16} /></button>
+        </div>
+        <div class="tlist">
+          {#each tab.mrs ?? [] as m (m.iid)}
+            <button class="mrrow" class:sel={tab.mr?.mr.iid === m.iid} onclick={() => openMr(m.iid)}>
+              <span class="iid">!{m.iid}</span>
+              <span class="mt">{m.title}</span>
+              <span class="muted small">{m.sourceBranch} → {m.targetBranch}・{m.author.name}{m.updatedAt ? `・${fmtDate(m.updatedAt)}` : ''}</span>
+            </button>
+          {:else}
+            <div class="muted pad">{tab.mrs ? 'マージリクエストがありません' : '読み込み中…'}</div>
+          {/each}
+        </div>
+      </div>
+      <div class="hist card">
+        {#if tab.mr}
+          <div class="mrhead">
+            <strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong>
+            <span class="muted small">{tab.mr.mr.sourceBranch} → {tab.mr.mr.targetBranch}　比較：<code>{tab.mr.baseSha.slice(0, 8)}</code>（マージ先）⇔ <code>{tab.mr.headSha.slice(0, 8)}</code>（変更後）</span>
+          </div>
+          <div class="tablewrap">
+            <table class="commits">
+              <thead><tr><th>状態</th><th>ファイル</th></tr></thead>
+              <tbody>
+                {#each changes as c, i (c.oldPath + '>' + c.newPath)}
+                  <tr class:sel={selectedChange === i} onclick={() => (selectedChange = i)} ondblclick={() => openChange(c)}>
+                    <td class="nowrap"><span class="kind k-{changeKind(c)}">{changeKind(c)}</span></td>
+                    <td class="title" title={c.renamedFile ? `${c.oldPath} → ${c.newPath}` : c.newPath}>{c.renamedFile ? `${c.oldPath} → ${c.newPath}` : c.newPath}</td>
+                  </tr>
+                {:else}
+                  <tr><td colspan="2" class="muted pad">{mdOnly ? '変更された Markdown ファイルはありません（「Markdown のみ」を外すとすべて表示します）' : '変更されたファイルはありません'}</td></tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+          <div class="row acts">
+            <button class="btn primary" disabled={selectedChange < 0 || !!busy} onclick={() => changes[selectedChange] && openChange(changes[selectedChange])}><Icon name="compare" size={16} />選んだファイルを比較</button>
+            <button class="btn" disabled={!changes.some((c) => isMd(c.newPath) || isMd(c.oldPath)) || !!busy} onclick={openAllChanges}>Markdown をすべて開く</button>
+            <span class="muted small">ダブルクリックでも比較を開きます</span>
+          </div>
+        {:else}
+          <div class="empty muted">左の一覧からマージリクエストを選ぶと、変更されたファイルが表示されます。</div>
+        {/if}
+      </div>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .gl {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 16px;
+    overflow: auto;
+    background: var(--bg3);
+    container-type: inline-size;
+  }
+  .bar,
+  .proj,
+  .row,
+  .thead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .thead {
+    flex-wrap: nowrap;
+  }
+  .thead .grow {
+    min-width: 60px;
+  }
+  .bar strong {
+    font-size: 16px;
+  }
+  .chip {
+    font-size: 12px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--stroke2);
+    background: var(--bg1);
+    max-width: 60%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chip.ok {
+    border-color: var(--brand-stroke);
+  }
+  .chip.ng {
+    color: var(--fg2);
+  }
+  .ap {
+    color: var(--brand-fg);
+  }
+  .sp {
+    flex: 1;
+  }
+  .busy {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--fg2);
+  }
+  .spin {
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--stroke1);
+    border-top-color: var(--brand-fg);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .conn {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+  }
+  .grow {
+    flex: 1;
+    min-width: 160px;
+  }
+  .seg {
+    display: inline-flex;
+    gap: 2px;
+  }
+  .seg .btn.on,
+  .btn.on {
+    background: var(--brand-bg-subtle, var(--bg-selected));
+    border-color: var(--brand-stroke);
+    color: var(--brand-fg);
+  }
+  .note.sec {
+    display: flex;
+    gap: 6px;
+    align-items: flex-start;
+  }
+  .note {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .adv summary {
+    cursor: pointer;
+    font-size: 12.5px;
+  }
+  .adv .row {
+    margin-top: 6px;
+  }
+  .okmsg {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--success-fg, #107c10);
+    font-size: 13px;
+  }
+  .err {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: var(--radius-m);
+    background: var(--danger-bg, #fde7e9);
+    color: var(--danger-fg, #a4262c);
+    font-size: 13px;
+  }
+  .ck {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .empty {
+    padding: 32px;
+    text-align: center;
+  }
+  .cols {
+    flex: 1;
+    min-height: 320px;
+    display: grid;
+    grid-template-columns: minmax(240px, 32%) 1fr;
+    gap: 10px;
+  }
+  .tree,
+  .mrs,
+  .hist {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 8px;
+    gap: 8px;
+  }
+  .tlist {
+    flex: 1;
+    overflow: auto;
+    min-height: 0;
+  }
+  .trow,
+  .mrrow {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--fg1);
+    text-align: left;
+    padding: 3px 8px;
+    border-radius: var(--radius-s, 4px);
+    cursor: pointer;
+  }
+  .mrrow {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 6px 8px;
+  }
+  .trow:hover,
+  .mrrow:hover {
+    background: var(--bg-hover);
+  }
+  .trow.sel,
+  .mrrow.sel {
+    background: var(--bg-selected);
+  }
+  .tw {
+    width: 14px;
+  }
+  .tn,
+  .mt {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+  .iid {
+    font-size: 12px;
+    color: var(--fg2);
+  }
+  .pad {
+    padding: 10px;
+  }
+  .small {
+    font-size: 12px;
+  }
+  .tablewrap {
+    flex: 1;
+    overflow: auto;
+    min-height: 120px;
+    border: 1px solid var(--stroke2);
+    border-radius: var(--radius-m);
+    background: var(--bg1);
+  }
+  table.commits {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .commits th {
+    white-space: nowrap;
+    position: sticky;
+    top: 0;
+    background: var(--bg2);
+    text-align: left;
+    font-weight: 600;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--stroke2);
+  }
+  .commits td {
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--stroke3);
+  }
+  .commits tr.l td:nth-child(3) {
+    box-shadow: inset 3px 0 0 #d13438;
+  }
+  .commits tr.r td:nth-child(3) {
+    box-shadow: inset -3px 0 0 #107c10;
+  }
+  .commits tr.sel td {
+    background: var(--bg-selected);
+  }
+  .commits tbody tr:hover td {
+    background: var(--bg-hover);
+  }
+  .nowrap {
+    white-space: nowrap;
+  }
+  .title {
+    max-width: 0;
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .more {
+    margin: 6px;
+  }
+  .refs .input {
+    flex: 1;
+    min-width: 140px;
+    font-family: var(--code-font, monospace);
+  }
+  .mrhead {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .kind {
+    font-size: 12px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--bg2);
+  }
+  .k-追加 {
+    color: #107c10;
+  }
+  .k-削除 {
+    color: #d13438;
+  }
+  .k-名前変更 {
+    color: #8764b8;
+  }
+  code {
+    font-size: 12px;
+  }
+  /* 幅が狭いときはツリー（一覧）と履歴を縦に並べる（後に書いて上の指定より優先） */
+  @container (max-width: 760px) {
+    .cols {
+      grid-template-columns: 1fr;
+      grid-template-rows: minmax(220px, 40%) auto;
+    }
+  }
+</style>

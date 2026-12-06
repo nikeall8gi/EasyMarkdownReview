@@ -2,6 +2,9 @@
 //!
 //! 「ユーザーの承認なしに外部へアクセスしない」「開いた情報を外部へ送らない」ことを、
 //! 依存関係・ソースコード・WebView の設定・承認フローの各層で確認する。
+//!
+//! 例外は GitLab 連携だけ。Windows 標準の WinHTTP を src/gitlab/http.rs の 1 か所からだけ使い、
+//! 接続先の承認（Approved）なしには呼び出せない。実際の通信の検査は tests/gitlab_mock.rs。
 
 use emr_lib::netpolicy::{self, Target};
 use std::cell::Cell;
@@ -93,7 +96,25 @@ fn production_source(path: &Path) -> String {
     }
 }
 
-/// Rust ソースでソケットや HTTP を直接使っていないこと
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let p = entry.unwrap().path();
+        if p.is_dir() {
+            rust_files(&p, out);
+        } else if p.extension().and_then(|e| e.to_str()) == Some("rs") {
+            out.push(p);
+        }
+    }
+}
+
+/// 通信を許すファイル（GitLab 連携の通信部分）
+const HTTP_FILE: &str = "gitlab/http.rs";
+
+fn rel(p: &Path) -> String {
+    p.strip_prefix(crate_dir().join("src")).unwrap().to_string_lossy().replace('\\', "/")
+}
+
+/// Rust ソースでソケットや HTTP を直接使っていないこと（GitLab 連携の通信部分を除く）
 #[test]
 fn rust_sources_do_not_open_sockets() {
     let forbidden = [
@@ -109,16 +130,20 @@ fn rust_sources_do_not_open_sockets() {
         "URLDownloadToFile",
         "InternetOpen",
     ];
-    let dir = crate_dir().join("src");
+    let mut files = Vec::new();
+    rust_files(&crate_dir().join("src"), &mut files);
     let mut checked = 0;
-    for entry in fs::read_dir(&dir).unwrap() {
-        let p = entry.unwrap().path();
-        if p.extension().and_then(|e| e.to_str()) != Some("rs") {
-            continue;
-        }
+    for p in files {
         let src = production_source(&p);
         for f in forbidden {
+            if rel(&p) == HTTP_FILE && (f == "WinHttp") {
+                continue;
+            }
             assert!(!src.contains(f), "{} で通信 API `{}` が使われています", p.display(), f);
+        }
+        if rel(&p) != HTTP_FILE {
+            assert!(!src.to_lowercase().contains("\"winhttp"), "{} で WinHTTP が使われています（通信は {} だけ）", p.display(), HTTP_FILE);
+            assert!(!src.contains("wininet") && !src.contains("urlmon"), "{} で通信用 DLL が使われています", p.display());
         }
         // 本番コードに外部 URL を埋め込まない（アプリ内部の ipc.localhost のみ可）
         for (i, line) in src.lines().enumerate() {
@@ -137,7 +162,46 @@ fn rust_sources_do_not_open_sockets() {
         }
         checked += 1;
     }
-    assert!(checked >= 5);
+    assert!(checked >= 10);
+}
+
+/// GitLab の通信は「承認済みの接続先」を必要とし、送る要求は読み取り（GET）とログイン（POST）だけであること
+#[test]
+fn gitlab_network_is_confined() {
+    let http = production_source(&crate_dir().join("src/gitlab/http.rs"));
+    assert!(http.contains("pub fn send(approved: &Approved,"), "通信関数が承認済みの接続先を受け取っていません");
+    assert!(http.contains("check_target(approved, url)?;"), "接続先の照合がありません");
+    assert!(http.contains("REDIRECT_POLICY_NEVER"), "転送に従わない設定がありません");
+    assert!(!http.contains("SECURITY_FLAG_IGNORE"), "証明書の検証を無効にしてはいけません");
+    // Approved は承認関数以外で作れない（フィールドが非公開）
+    let m = production_source(&crate_dir().join("src/gitlab/mod.rs"));
+    assert!(m.contains("pub struct Approved {\n    base: Url,\n}"), "Approved のフィールドが公開されています");
+    assert_eq!(m.matches("Approved { base }").count(), 1, "Approved を作る場所は approve_with だけ");
+    // 通信関数を呼ぶのは GitLab API の部分だけ。POST はログインだけ
+    let mut files = Vec::new();
+    rust_files(&crate_dir().join("src"), &mut files);
+    for p in &files {
+        let src = production_source(p);
+        let r = rel(p);
+        if r != "gitlab/api.rs" && r != HTTP_FILE {
+            assert!(!src.contains("http::send"), "{r} から通信関数が呼ばれています");
+        }
+        if r != HTTP_FILE {
+            let posts = src.matches("\"POST\"").count();
+            assert_eq!(posts, if r == "gitlab/api.rs" { 1 } else { 0 }, "{r} で POST が使われています");
+        }
+    }
+    // 接続先は設定の gitlabUrl だけ（画面側から URL を渡すコマンドがない）
+    let cmd = production_source(&crate_dir().join("src/gitlab/cmd.rs"));
+    for sig in cmd.lines().filter(|l| l.contains("fn gitlab_")) {
+        assert!(!sig.to_lowercase().contains("url"), "画面から接続先 URL を受け取るコマンドがあります: {sig}");
+    }
+    assert!(cmd.contains(".get(\"gitlabUrl\")"));
+    assert!(cmd.contains("blocking_show()"), "承認はネイティブダイアログで行うこと");
+    // トークンを設定ファイルに書かない・画面へ返さない
+    assert!(!cmd.contains("-> Result<String") && !cmd.contains("-> String"), "トークンを返すコマンドがないこと");
+    let store = production_source(&crate_dir().join("src/store.rs"));
+    assert!(!store.to_lowercase().contains("token"));
 }
 
 fn config() -> serde_json::Value {
@@ -293,10 +357,11 @@ fn classify_external_hosts() {
     assert!(matches!(netpolicy::classify("http://asset.localhost.evil.example/"), Target::External { .. }));
     assert_eq!(netpolicy::classify("http://asset.localhost/C%3A/a.png"), Target::Local);
     let s = netpolicy::status();
-    assert!(!s.http_client_built_in && !s.automatic_network_access && s.approval_required);
+    assert!(!s.automatic_network_access && s.approval_required);
+    assert!(s.http_client.contains("GitLab"));
 }
 
-/// 将来の GitLab 連携も「通信が必要」と判定され、承認なしに取得しない設計であること
+/// GitLab のファイルは「通信が必要」と判定され、DocumentRef からは勝手に取得しないこと（取得は承認後の GitLab コマンドのみ）
 #[test]
 fn gitlab_source_requires_network_and_is_not_fetched_silently() {
     use emr_lib::sources::DocumentRef;
@@ -307,7 +372,7 @@ fn gitlab_source_requires_network_and_is_not_fetched_silently() {
         file_path: "docs/a.md".into(),
     };
     assert!(r.requires_network());
-    assert!(r.load().is_err(), "GitLab からの取得は承認フロー実装まで無効であること");
+    assert!(r.load().is_err(), "GitLab からの取得は承認フローを通すこと");
     let local = DocumentRef::Local { path: "C:/a.md".into() };
     assert!(!local.requires_network());
 }

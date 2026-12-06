@@ -8,6 +8,13 @@ import type {
   DirEntryInfo,
   FolderCompareOptions,
   FolderCompareResult,
+  GitLabBranch,
+  GitLabCommit,
+  GitLabMergeRequest,
+  GitLabMrDetail,
+  GitLabProject,
+  GitLabStatus,
+  GitLabTreeItem,
   IntegrationStatus,
   LaunchRequest,
   NetworkStatus,
@@ -55,7 +62,49 @@ export const api = {
   pinTaskbar: () => invoke<'pinned' | 'manual'>('pin_taskbar'),
   appInfo: () => invoke<AppInfo>('app_info'),
   openPopupPreview: () => invoke<void>('open_popup_preview'),
+  // ---- GitLab 連携（接続先は設定の gitlabUrl。初回の通信前に Rust 側で承認ダイアログを表示）
+  gitlabStatus: () => invoke<GitLabStatus>('gitlab_status'),
+  gitlabSaveToken: (token: string) => invoke<GitLabStatus>('gitlab_save_token', { token }),
+  gitlabDeleteToken: () => invoke<GitLabStatus>('gitlab_delete_token'),
+  gitlabLogin: (username: string, password: string, clientId: string, clientSecret: string) =>
+    invoke<GitLabStatus>('gitlab_login', { username, password, clientId, clientSecret }),
+  gitlabLogout: () => invoke<GitLabStatus>('gitlab_logout'),
+  gitlabCheck: () => invoke<{ version: string; username: string; name: string }>('gitlab_check'),
+  gitlabProject: (project: string) => invoke<GitLabProject>('gitlab_project', { project }),
+  gitlabBranches: (project: string, search: string) => invoke<GitLabBranch[]>('gitlab_branches', { project, search }),
+  gitlabTree: (project: string, gitRef: string, path: string) => invoke<GitLabTreeItem[]>('gitlab_tree', { project, gitRef, path }),
+  gitlabResolve: (project: string, gitRef: string) => invoke<GitLabCommit>('gitlab_resolve', { project, gitRef }),
+  gitlabFileCommits: (project: string, gitRef: string, path: string, page: number) =>
+    invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_file_commits', { project, gitRef, path, page }),
+  gitlabReadFile: (project: string, sha: string, path: string) => invoke<TextDoc>('gitlab_read_file', { project, sha, path }),
+  gitlabMergeRequests: (project: string, state: string, search: string) =>
+    invoke<GitLabMergeRequest[]>('gitlab_merge_requests', { project, state, search }),
+  gitlabMergeRequest: (project: string, iid: number) => invoke<GitLabMrDetail>('gitlab_merge_request', { project, iid }),
 };
+
+/** GitLab 上のファイルを表す画面用のパス（Rust の gitlab::api::doc_path と同じ形式） */
+export const NULL_SHA = '0000000000000000000000000000000000000000';
+export function gitlabDocPath(project: string, sha: string, filePath: string): string {
+  return `gitlab:${sha}:${project}:${filePath}`;
+}
+export function parseGitlabDocPath(path: string): { sha: string; project: string; filePath: string } | null {
+  const m = /^gitlab:([0-9a-f]{7,64}):([^:]+):(.+)$/.exec(path);
+  return m ? { sha: m[1], project: m[2], filePath: m[3] } : null;
+}
+export const isGitlabPath = (path: string | null | undefined) => !!path && path.startsWith('gitlab:');
+
+/** 一覧などに出す短い名前（GitLab のファイルは「ファイル名@短いハッシュ」） */
+export function shortName(path: string): string {
+  const g = parseGitlabDocPath(path);
+  return g ? `${basename(g.filePath)}@${g.sha.slice(0, 8)}` : basename(path);
+}
+
+/** 表示用：「プロジェクト@短いハッシュ:パス」 */
+export function displayPath(path: string): string {
+  const g = parseGitlabDocPath(path);
+  if (!g) return path;
+  return g.sha === NULL_SHA ? `${g.project}:${g.filePath}（なし）` : `${g.project}@${g.sha.slice(0, 8)}:${g.filePath}`;
+}
 
 /** ローカル画像を WebView で表示するための URL（asset プロトコル。外部通信ではない） */
 export function localFileUrl(path: string): string {

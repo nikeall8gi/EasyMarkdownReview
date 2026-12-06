@@ -24,6 +24,8 @@ pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartSc
 pub struct AppState {
     pub settings: Mutex<Value>,
     pub launch: Mutex<Option<LaunchRequest>>,
+    /// GitLab の接続状態（承認・ログイン。保存しない）
+    pub gitlab: Mutex<crate::gitlab::Session>,
 }
 
 fn exe_path() -> PathBuf {

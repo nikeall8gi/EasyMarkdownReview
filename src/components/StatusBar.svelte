@@ -14,6 +14,7 @@
       return s ? `相違 ${s.different}・左のみ ${s.leftOnly}・右のみ ${s.rightOnly}・同一 ${s.identical}` : t.loading ? '比較中…' : '';
     }
     if (t.kind === 'select') return 'ファイルまたはフォルダーを選択してください';
+    if (t.kind === 'gitlab') return 'GitLab：ファイルの版、またはマージリクエストを選んで比較します';
     if (t.kind === 'compare') {
       if (!t.left || !t.right) return '比較するファイルを指定してください';
       return t.diffCount ? `差分 ${t.diffCount} 箇所${t.diffIndex >= 0 ? `（${t.diffIndex + 1} 番目を選択中）` : ''}` : '差分なし';

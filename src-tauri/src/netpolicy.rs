@@ -1,10 +1,11 @@
 //! 外部通信ポリシー。
 //!
 //! 方針:
-//! 1. 本アプリは HTTP クライアントを内蔵しない（Cargo 依存に含めない。tests/no_network.rs で検査）。
+//! 1. 汎用の HTTP クライアントを内蔵しない（Cargo 依存に含めない。tests/no_network.rs で検査）。
+//!    例外は GitLab 連携のみ（Windows 標準の WinHTTP を src/gitlab/http.rs からだけ使う）。
 //! 2. WebView 側は CSP で `connect-src` を IPC のみに制限し、外部画像・外部スクリプトも読み込まない。
 //! 3. 開いた文書の内容をアプリが外部へ送信する経路は存在しない。
-//! 4. どうしても外部へ出る操作（文書内リンクを既定ブラウザで開く、将来の GitLab 連携）は、
+//! 4. どうしても外部へ出る操作（文書内リンクを既定ブラウザで開く、GitLab 連携）は、
 //!    必ず Rust 側のネイティブ確認ダイアログでユーザーの承認を得てから行う。
 //!    （JavaScript から確認を省略できないよう、承認ダイアログは Rust 側で表示する）
 
@@ -92,8 +93,8 @@ where
 #[derive(serde::Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct NetworkStatus {
-    /// アプリ内蔵の HTTP クライアントの有無（常に false）
-    pub http_client_built_in: bool,
+    /// アプリ内蔵の通信機能の範囲
+    pub http_client: String,
     /// 自動通信の有無（常に false）
     pub automatic_network_access: bool,
     /// 外部アクセス時の承認必須（常に true）
@@ -103,7 +104,7 @@ pub struct NetworkStatus {
 
 pub fn status() -> NetworkStatus {
     NetworkStatus {
-        http_client_built_in: false,
+        http_client: "GitLab 連携のみ（Windows 標準の WinHTTP・接続先ごとに承認）".into(),
         automatic_network_access: false,
         approval_required: true,
         csp_connect_src: "ipc: http://ipc.localhost".into(),
@@ -150,7 +151,7 @@ mod tests {
     #[test]
     fn status_is_locked_down() {
         let s = status();
-        assert!(!s.http_client_built_in);
+        assert!(s.http_client.starts_with("GitLab 連携のみ"));
         assert!(!s.automatic_network_access);
         assert!(s.approval_required);
     }

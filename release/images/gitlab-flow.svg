@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="400" viewBox="0 0 1000 400" role="img" aria-labelledby="t d">
+  <title id="t">GitLab 連携の流れ</title>
+  <desc id="d">接続設定で URL と認証を設定し、最初の通信で承認すると、ファイルの版の比較またはマージリクエストの変更ファイルから、いつもの比較画面が開く。送るのはプロジェクト名・パス・ハッシュと認証情報だけ</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", sans-serif; fill: #242424; }
+      .h { font-size: 15px; font-weight: 700; }
+      .s { font-size: 13px; }
+      .xs { font-size: 12px; fill: #616161; }
+      .k { font-size: 12px; font-weight: 600; fill: #0f6cbd; }
+      .w { font-size: 12px; font-weight: 600; fill: #a4262c; }
+    </style>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0f6cbd"/></marker>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-opacity="0.14"/></filter>
+  </defs>
+  <rect width="1000" height="400" fill="#f5f5f5"/>
+
+  <!-- 1. 接続設定 -->
+  <g filter="url(#sh)"><rect x="24" y="40" width="210" height="190" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="40" y="68" class="h">① 接続設定（最初だけ）</text>
+  <rect x="40" y="82" width="178" height="26" rx="4" fill="#fafafa" stroke="#c7c7c7"/>
+  <text x="48" y="100" class="xs">GitLab の URL</text>
+  <rect x="40" y="116" width="86" height="24" rx="4" fill="#ebf3fc" stroke="#0f6cbd"/>
+  <text x="46" y="133" class="k">アクセストークン</text>
+  <rect x="132" y="116" width="86" height="24" rx="4" fill="#fff" stroke="#c7c7c7"/>
+  <text x="140" y="133" class="xs">ID とパスワード</text>
+  <text x="40" y="164" class="xs">トークン → 資格情報マネージャー</text>
+  <text x="40" y="184" class="xs">パスワード → 保存しない</text>
+  <text x="40" y="210" class="xs">［接続を確認］で版とユーザー名</text>
+
+  <path d="M240 135 H282" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+
+  <!-- 2. 承認 -->
+  <g filter="url(#sh)"><rect x="290" y="40" width="220" height="190" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="306" y="68" class="h">② 承認ダイアログ</text>
+  <text x="306" y="94" class="s">接続先：社内の GitLab</text>
+  <text x="306" y="116" class="xs">送る：プロジェクト名・パス・</text>
+  <text x="306" y="134" class="xs">　　　ハッシュ・ブランチ名・認証情報</text>
+  <text x="306" y="156" class="w">文書の内容・コメントは送らない</text>
+  <rect x="306" y="176" width="100" height="28" rx="4" fill="#0f6cbd"/>
+  <text x="318" y="195" class="s" style="fill:#fff">許可して接続</text>
+  <text x="414" y="195" class="xs">アプリを閉じるまで</text>
+
+  <path d="M516 100 C 560 100, 560 80, 590 80" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+  <path d="M516 170 C 560 170, 560 200, 590 200" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+
+  <!-- 3a. ファイルの版 -->
+  <g filter="url(#sh)"><rect x="596" y="24" width="190" height="112" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="610" y="50" class="h">③ ファイルの版を比較</text>
+  <text x="610" y="74" class="xs">ツリーからファイルを選ぶ</text>
+  <text x="610" y="94" class="xs">履歴の［左］［右］で版を選ぶ</text>
+  <text x="610" y="116" class="k">ハッシュ・ブランチ・タグも可</text>
+
+  <!-- 3b. MR -->
+  <g filter="url(#sh)"><rect x="596" y="150" width="190" height="112" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="610" y="176" class="h">③ マージリクエスト</text>
+  <text x="610" y="200" class="xs">一覧から選ぶ</text>
+  <text x="610" y="220" class="xs">変更ファイルをダブルクリック</text>
+  <text x="610" y="242" class="k">マージ先 ⇔ 変更後</text>
+
+  <path d="M792 80 C 830 80, 830 130, 858 135" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+  <path d="M792 206 C 830 206, 830 150, 858 145" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+
+  <!-- 4. 比較画面 -->
+  <g filter="url(#sh)"><rect x="864" y="70" width="116" height="150" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="876" y="96" class="h">④ 比較</text>
+  <rect x="876" y="108" width="44" height="56" rx="3" fill="#fde7e9" stroke="#d13438"/>
+  <rect x="924" y="108" width="44" height="56" rx="3" fill="#dff6dd" stroke="#107c10"/>
+  <text x="876" y="184" class="xs">いつもの比較・</text>
+  <text x="876" y="202" class="xs">コメント・書き出し</text>
+
+  <!-- 補足 -->
+  <rect x="24" y="290" width="956" height="86" rx="8" fill="#ebf3fc" stroke="#b4d6fa"/>
+  <text x="44" y="318" class="s">・clone はしません。開いたフォルダーの 1 階層・選んだファイルだけを取得します（10GB を超えるリポジトリでも軽快）。</text>
+  <text x="44" y="342" class="s">・社内プロキシと社内の証明書は Windows の設定をそのまま使います。GitLab から別サイトへの転送には従いません。</text>
+  <text x="44" y="366" class="s">・GitLab のファイルは読み取り専用です。コメントは「プロジェクト・ハッシュ・パス」ごとに PC 内に保存されます。</text>
+</svg>

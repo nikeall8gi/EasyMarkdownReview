@@ -32,7 +32,7 @@
   import { blockIndexAtLine, lineFraction } from '../lib/markdown/lineMap';
   import { renderMermaid, type MermaidOptions, type MermaidRender } from '../lib/mermaid/engine';
   import { diffMermaidTerms, highlightSvg, type MermaidTerms } from '../lib/mermaid/highlight';
-  import { api, dirname, localFileUrl, resolvePath } from '../lib/api';
+  import { api, dirname, displayPath, gitlabDocPath, localFileUrl, parseGitlabDocPath, resolvePath } from '../lib/api';
   import type { CommentAnchor, ReviewComment, Side } from '../lib/types';
   import type { FindQuery, MenuItem, ViewController } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
@@ -132,7 +132,10 @@
 
   function resolver(path: string) {
     const base = dirname(path);
+    // GitLab のファイルの画像は取得しない（画像のために通信しない）
+    const gitlab = !!parseGitlabDocPath(path);
     return (src: string): string | null => {
+      if (gitlab) return null;
       let p = src.trim();
       if (/^file:/i.test(p)) p = p.replace(/^file:\/*/i, '');
       else if (/^[a-z][a-z0-9+.-]*:/i.test(p) && !/^[a-z]:[\\/]/i.test(p)) return null;
@@ -199,7 +202,7 @@
       if (effMode === 'side') {
         const grid = el('div', 'pv-side');
         const head = el('div', 'pv-row pv-head');
-        head.append(Object.assign(el('div', 'pv-cell pv-l'), { textContent: `左（旧）: ${left!.path}` }), Object.assign(el('div', 'pv-cell pv-r'), { textContent: `右（新）: ${right!.path}` }));
+        head.append(Object.assign(el('div', 'pv-cell pv-l'), { textContent: `左（旧）: ${displayPath(left!.path)}` }), Object.assign(el('div', 'pv-cell pv-r'), { textContent: `右（新）: ${displayPath(right!.path)}` }));
         grid.append(head);
         let gap: HTMLElement | null = null;
         let gapN = 0;
@@ -577,6 +580,24 @@
     const side = blk?.dataset.side;
     const doc = side === 'left' ? left : side === 'right' ? right : (single ?? right ?? left);
     if (!doc) return;
+    const g = parseGitlabDocPath(doc.path);
+    if (g) {
+      // GitLab の文書内の相対リンク：同じコミットのファイルを開く
+      let rel = href.split('#')[0];
+      try {
+        rel = decodeURIComponent(rel);
+      } catch {
+        /* noop */
+      }
+      const parts = rel.startsWith('/') ? [] : g.filePath.split('/').slice(0, -1);
+      for (const seg of rel.split('/')) {
+        if (seg === '..') parts.pop();
+        else if (seg && seg !== '.') parts.push(seg);
+      }
+      const fp = parts.join('/');
+      if (/\.(md|markdown|mdown|mkd|mdx)$/i.test(fp)) onOpenLocal?.(gitlabDocPath(g.project, g.sha, fp));
+      return;
+    }
     const p = resolvePath(dirname(doc.path), href.split('#')[0]);
     if (/\.(md|markdown|mdown|mkd|mdx)$/i.test(p)) onOpenLocal?.(p);
   }

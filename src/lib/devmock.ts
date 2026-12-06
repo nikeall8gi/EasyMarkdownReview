@@ -138,6 +138,105 @@ function doc(path: string): TextDoc {
   };
 }
 
+// ---------------------------------------------------------------- GitLab（偽のプロジェクト）
+const SHA = { v1: '1111111111111111111111111111111111111111', v2: '2222222222222222222222222222222222222222', v3: '3333333333333333333333333333333333333333' };
+let glApproved = false;
+let glToken = false;
+let glLogin = '';
+function glStatus() {
+  const url = String(settings.gitlabUrl ?? '').trim();
+  return { url, configured: !!url, approved: glApproved, tokenSaved: glToken, loggedIn: !!glLogin, loginUser: glLogin, error: url ? '' : 'GitLab の URL を設定してください' };
+}
+function glText(sha: string, path: string): string {
+  if (sha.startsWith('0000000')) return '';
+  if (!path.endsWith('.md')) return 'binary';
+  if (sha === SHA.v1) return OLD;
+  if (sha === SHA.v2) return NEW;
+  return NEW.replace('3営業日', '2営業日');
+}
+async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
+  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_login'];
+  if (net.includes(cmd)) {
+    if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
+    if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
+    if (!glApproved) {
+      if (!window.confirm(`GitLab への接続の確認（開発用の模擬）\n${glStatus().url}`)) throw new Error('GitLab への接続を許可しなかったため、取得しませんでした');
+      glApproved = true;
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  const commits = [
+    { id: SHA.v3, shortId: '33333333', title: '承認期間を2営業日に変更', authorName: '佐藤 花子', committedDate: '2026-12-03T10:00:00+09:00' },
+    { id: SHA.v2, shortId: '22222222', title: '第2版（立替経費を追加）', authorName: '山田 太郎', committedDate: '2026-11-20T15:30:00+09:00' },
+    { id: SHA.v1, shortId: '11111111', title: '初版', authorName: '山田 太郎', committedDate: '2026-11-01T09:00:00+09:00' },
+  ];
+  switch (cmd) {
+    case 'gitlab_status':
+      return glStatus();
+    case 'gitlab_save_token':
+      glToken = true;
+      return glStatus();
+    case 'gitlab_delete_token':
+      glToken = false;
+      return glStatus();
+    case 'gitlab_login':
+      if (String(a.password) !== 'test') throw new Error('ログインできません（ID・パスワードを確認してください）');
+      glLogin = String(a.username);
+      return glStatus();
+    case 'gitlab_logout':
+      glLogin = '';
+      return glStatus();
+    case 'gitlab_check':
+      return { version: '16.3.8-ee', username: glLogin || 'yamada', name: '山田 太郎' };
+    case 'gitlab_project':
+      if (!String(a.project).includes('/')) throw new Error('見つかりません（プロジェクト名・パス・ハッシュ・番号を確認してください）');
+      return { id: 7, name: 'docs', pathWithNamespace: String(a.project), defaultBranch: 'main', webUrl: '' };
+    case 'gitlab_branches':
+      return [{ name: 'main', default: true }, { name: 'feature/keihi-v3', default: false }];
+    case 'gitlab_tree': {
+      const p = String(a.path);
+      if (p === '') return [{ name: 'docs', path: 'docs', kind: 'tree' }, { name: 'README.md', path: 'README.md', kind: 'blob' }];
+      if (p === 'docs') return [{ name: '設計', path: 'docs/設計', kind: 'tree' }, { name: 'img.png', path: 'docs/img.png', kind: 'blob' }, { name: '要件定義書.md', path: 'docs/要件定義書.md', kind: 'blob' }];
+      if (p === 'docs/設計') return [{ name: '基本設計書.md', path: 'docs/設計/基本設計書.md', kind: 'blob' }];
+      return [];
+    }
+    case 'gitlab_resolve': {
+      const r = String(a.gitRef);
+      const hit = r === 'main' || r === 'feature/keihi-v3' ? commits[0] : commits.find((c) => c.id.startsWith(r));
+      if (!hit) throw new Error('見つかりません（プロジェクト名・パス・ハッシュ・番号を確認してください）');
+      return hit;
+    }
+    case 'gitlab_file_commits':
+      return { commits, hasMore: false };
+    case 'gitlab_read_file': {
+      const path = String(a.path);
+      const sha = String(a.sha);
+      const text = glText(sha, path);
+      const name = path.split('/').pop()!;
+      return { path: `gitlab:${sha}:${a.project}:${path}`, name: sha.startsWith('0000000') ? `${name}（なし）` : `${name}@${sha.slice(0, 8)}`, text, encoding: 'UTF-8', bom: false, eol: 'LF', size: text.length, modified: 0, readonly: true, binary: !path.endsWith('.md') };
+    }
+    case 'gitlab_merge_requests':
+      return [
+        { iid: 12, title: '経費精算 要件定義書 第3版', state: 'opened', sourceBranch: 'feature/keihi-v3', targetBranch: 'main', author: { name: '佐藤 花子', username: 'sato' }, updatedAt: '2026-12-03T10:00:00+09:00', webUrl: '' },
+        { iid: 9, title: 'README の誤字修正', state: 'opened', sourceBranch: 'fix/readme', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, updatedAt: '2026-11-28T10:00:00+09:00', webUrl: '' },
+      ];
+    case 'gitlab_merge_request':
+      return {
+        mr: { iid: Number(a.iid), title: '経費精算 要件定義書 第3版', state: 'opened', sourceBranch: 'feature/keihi-v3', targetBranch: 'main', author: { name: '佐藤 花子', username: 'sato' }, updatedAt: '', webUrl: '' },
+        baseSha: SHA.v2,
+        headSha: SHA.v3,
+        changes: [
+          { oldPath: 'docs/要件定義書.md', newPath: 'docs/要件定義書.md', newFile: false, renamedFile: false, deletedFile: false },
+          { oldPath: 'docs/追加資料.md', newPath: 'docs/追加資料.md', newFile: true, renamedFile: false, deletedFile: false },
+          { oldPath: 'docs/旧資料.md', newPath: 'docs/旧資料.md', newFile: false, renamedFile: false, deletedFile: true },
+          { oldPath: 'docs/設計/設計.md', newPath: 'docs/設計/基本設計書.md', newFile: false, renamedFile: true, deletedFile: false },
+          { oldPath: 'docs/img.png', newPath: 'docs/img.png', newFile: false, renamedFile: false, deletedFile: false },
+        ],
+      };
+  }
+  throw new Error(`mock: 未対応のコマンド ${cmd}`);
+}
+
 export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 30));
   switch (cmd) {
@@ -203,7 +302,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'open_external':
       return window.confirm(`外部アクセスの承認\n${args.url}`);
     case 'network_status':
-      return { httpClientBuiltIn: false, automaticNetworkAccess: false, approvalRequired: true, cspConnectSrc: 'ipc: http://ipc.localhost' };
+      return { httpClient: 'GitLab 連携のみ（Windows 標準の WinHTTP・接続先ごとに承認）', automaticNetworkAccess: false, approvalRequired: true, cspConnectSrc: 'ipc: http://ipc.localhost' };
     case 'integration_status':
     case 'set_context_menu':
     case 'set_start_menu':
@@ -219,6 +318,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'reveal_in_explorer':
       return null;
     default:
+      if (cmd.startsWith('gitlab_')) return mockGitLab(cmd, args);
       throw new Error(`mock: 未対応のコマンド ${cmd}`);
   }
 }

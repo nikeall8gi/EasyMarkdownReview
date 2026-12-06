@@ -73,7 +73,8 @@ export interface IntegrationStatus {
 }
 
 export interface NetworkStatus {
-  httpClientBuiltIn: boolean;
+  /** アプリ内蔵の通信機能の範囲（GitLab 連携のみ） */
+  httpClient: string;
   automaticNetworkAccess: boolean;
   approvalRequired: boolean;
   cspConnectSrc: string;
@@ -121,4 +122,69 @@ export interface CommentAnchor {
   lineEnd: number;
   quote: string;
   origin: 'text' | 'preview';
+}
+
+// ---- GitLab 連携
+export interface GitLabStatus {
+  url: string;
+  configured: boolean;
+  approved: boolean;
+  tokenSaved: boolean;
+  loggedIn: boolean;
+  loginUser: string;
+  error: string;
+}
+
+export interface GitLabProject {
+  id: number;
+  name: string;
+  pathWithNamespace: string;
+  defaultBranch: string | null;
+  webUrl: string;
+}
+
+export interface GitLabBranch {
+  name: string;
+  default: boolean;
+}
+
+export interface GitLabTreeItem {
+  name: string;
+  path: string;
+  /** tree = フォルダー / blob = ファイル */
+  kind: 'tree' | 'blob';
+}
+
+export interface GitLabCommit {
+  id: string;
+  shortId: string;
+  title: string;
+  authorName: string;
+  committedDate: string;
+}
+
+export interface GitLabMergeRequest {
+  iid: number;
+  title: string;
+  state: string;
+  sourceBranch: string;
+  targetBranch: string;
+  author: { name: string; username: string };
+  updatedAt: string;
+  webUrl: string;
+}
+
+export interface GitLabMrChange {
+  oldPath: string;
+  newPath: string;
+  newFile: boolean;
+  renamedFile: boolean;
+  deletedFile: boolean;
+}
+
+export interface GitLabMrDetail {
+  mr: GitLabMergeRequest;
+  baseSha: string;
+  headSha: string;
+  changes: GitLabMrChange[];
 }
