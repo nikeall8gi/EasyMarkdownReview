@@ -74,6 +74,8 @@ export interface FolderTab {
   /** フォルダー比較の条件（未指定は設定の値） */
   markdownOnly?: boolean;
   recursive?: boolean;
+  /** 名前（またはフォルダーを含む相対パス）での絞り込み */
+  nameFilter?: string;
 }
 
 /** WinMerge の「ファイルまたはフォルダーの選択」に相当する画面 */

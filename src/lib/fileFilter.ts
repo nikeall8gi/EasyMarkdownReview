@@ -123,3 +123,13 @@ export function filterTree<T>(
   walk(rootKey, 0, true);
   return out;
 }
+
+/**
+ * フォルダー比較の一覧の名前の絞り込み：ファイル名、またはフォルダーを含む相対パスに一致するもの。
+ * 区切りは / と \ のどちらでもよい。空なら null（すべて表示）
+ */
+export function pathMatcher(query: string): ((name: string, relPath: string) => boolean) | null {
+  const m = nameMatcher(query.replace(/\\/g, '/'));
+  if (!m) return null;
+  return (name, relPath) => m(name) || m(relPath.replace(/\\/g, '/'));
+}

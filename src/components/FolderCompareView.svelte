@@ -7,6 +7,7 @@
   import { api } from '../lib/api';
   import { app, type FolderTab, type ViewController } from '../lib/state/app.svelte';
   import type { EntryStatus, FolderEntry } from '../lib/types';
+  import { pathMatcher } from '../lib/fileFilter';
   import Icon from './Icon.svelte';
 
   let { tab }: { tab: FolderTab } = $props();
@@ -32,13 +33,16 @@
     const r = tab.result;
     if (!r) return [] as FolderEntry[];
     const f = tab.show;
+    // 名前の絞り込み：ファイル名、またはフォルダーを含む相対パスに一致するもの
+    const m = pathMatcher(tab.nameFilter ?? '');
     const list = r.entries.filter(
       (e) =>
-        (e.status === 'identical' && f.identical) ||
+        (!m || m(e.name, e.relPath)) &&
+        ((e.status === 'identical' && f.identical) ||
         (e.status === 'different' && f.different) ||
         (e.status === 'leftOnly' && f.leftOnly) ||
         (e.status === 'rightOnly' && f.rightOnly) ||
-        e.status === 'error',
+        e.status === 'error'),
     );
     const dir = sortAsc ? 1 : -1;
     const key = (e: FolderEntry): string | number => {
@@ -62,6 +66,19 @@
       const kb = key(b);
       return (ka < kb ? -1 : ka > kb ? 1 : 0) * dir || a.relPath.localeCompare(b.relPath);
     });
+  });
+
+  // 絞り込みを変えたら、選択位置（一覧の何行目か）を先頭に戻す
+  let lastFilter: string | null = null;
+  $effect(() => {
+    const q = tab.nameFilter ?? '';
+    if (lastFilter === null || q === lastFilter) {
+      lastFilter = q;
+      return;
+    }
+    lastFilter = q;
+    tab.selected = 0;
+    if (body) body.scrollTop = 0;
   });
 
   const diffIdx = $derived(visible.map((e, i) => (e.status !== 'identical' ? i : -1)).filter((i) => i >= 0));
@@ -216,6 +233,24 @@
       <span class="root" title={tab.right}><span class="lr">右</span>{tab.right}</span>
     </div>
     <span class="sp"></span>
+    <label class="search" title="ファイル名、またはフォルダーを含む相対パスの一部で絞り込みます（大文字・小文字は区別しません）。* は任意の文字列、? は任意の 1 文字、空白で区切るとすべてを含むもの">
+      <Icon name="search" size={14} />
+      <input
+        class="input"
+        type="search"
+        spellcheck="false"
+        placeholder="名前で絞り込み（* ? も可）"
+        aria-label="名前で絞り込み"
+        value={tab.nameFilter ?? ''}
+        oninput={(e) => (tab.nameFilter = (e.currentTarget as HTMLInputElement).value)}
+        onkeydown={(e) => {
+          if (e.key === 'Escape' && tab.nameFilter) {
+            tab.nameFilter = '';
+            e.stopPropagation();
+          }
+        }}
+      />
+    </label>
     {#each filters as f}
       <button class="btn small filt {f.cls}" class:on={tab.show[f.k]} onclick={() => (tab.show[f.k] = !tab.show[f.k])} title="{f.label}の項目を{tab.show[f.k] ? '隠す' : '表示'}">
         <span class="sw"></span>{f.label}
@@ -241,7 +276,7 @@
     <div class="tbody" role="grid" tabindex="0" bind:this={body} bind:clientHeight={viewH} onscroll={() => (scrollTop = body.scrollTop)} onkeydown={onKey}>
       {#if visible.length === 0}
         <div class="state muted">
-          {tab.result.entries.length === 0 ? (app.settings.folderMarkdownOnly ? '比較対象の Markdown ファイルがありません' : 'ファイルがありません') : '表示条件に一致する項目はありません'}
+          {tab.result.entries.length === 0 ? (app.settings.folderMarkdownOnly ? '比較対象の Markdown ファイルがありません' : 'ファイルがありません') : tab.nameFilter?.trim() ? '名前に一致する項目はありません' : '表示条件に一致する項目はありません'}
         </div>
       {/if}
       <div class="spacer" style="height:{visible.length * ROW_H}px">
@@ -282,6 +317,17 @@
 </div>
 
 <style>
+  .search {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--fg3);
+  }
+  .search .input {
+    width: 200px;
+    height: 26px;
+    font-size: 12px;
+  }
   .fcv {
     height: 100%;
     display: flex;
