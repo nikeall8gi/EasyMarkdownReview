@@ -39,7 +39,7 @@
       <button class="card act" onclick={onCompareFiles}>
         <Icon name="compare" size={28} />
         <strong>2 つのファイルを比較</strong>
-        <span class="muted">旧版と新版の違いを、赤字・取消線・点滅で表示します</span>
+        <span class="muted">旧版と新版の違いを、赤字・取消線で表示します</span>
       </button>
       <button
         class="card act"
@@ -62,7 +62,7 @@
       <button class="card act help" onclick={() => (app.overlay = 'help')}>
         <Icon name="help" size={28} />
         <strong>はじめての方へ</strong>
-        <span class="muted">3 分でわかる使い方と画面ツアー</span>
+        <span class="muted">使い方と画面ツアー</span>
       </button>
     </div>
 
