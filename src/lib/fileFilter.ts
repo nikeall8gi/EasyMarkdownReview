@@ -54,6 +54,15 @@ export function extMatches(name: string, f: ExtFilter): boolean {
   return list.some((x) => (x.includes('.') ? name.toLowerCase().endsWith('.' + x) : x === e));
 }
 
+/**
+ * フォルダー比較に渡す拡張子の条件。
+ * 指定した拡張子が空（または正しくない）ときは、すべてのファイルを比較する
+ */
+export function folderExtOptions(f: ExtFilter): { markdownOnly: boolean; extensions: string[] } {
+  if (f.mode === 'md') return { markdownOnly: true, extensions: [] };
+  return { markdownOnly: false, extensions: f.mode === 'custom' ? parseExts(f.exts) : [] };
+}
+
 /** 名前の条件（空なら常に一致） */
 export function nameMatcher(query: string): ((name: string) => boolean) | null {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);

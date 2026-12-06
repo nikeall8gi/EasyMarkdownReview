@@ -155,7 +155,7 @@ function glText(sha: string, path: string): string {
   return NEW.replace('3営業日', '2営業日');
 }
 async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
-  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_login'];
+  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_login'];
   if (net.includes(cmd)) {
     if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
     if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
@@ -166,9 +166,9 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
     await new Promise((r) => setTimeout(r, 150));
   }
   const commits = [
-    { id: SHA.v3, shortId: '33333333', title: '承認期間を2営業日に変更', authorName: '佐藤 花子', committedDate: '2026-12-03T10:00:00+09:00' },
-    { id: SHA.v2, shortId: '22222222', title: '第2版（立替経費を追加）', authorName: '山田 太郎', committedDate: '2026-11-20T15:30:00+09:00' },
-    { id: SHA.v1, shortId: '11111111', title: '初版', authorName: '山田 太郎', committedDate: '2026-11-01T09:00:00+09:00' },
+    { id: SHA.v3, shortId: '33333333', title: '承認期間を2営業日に変更', authorName: '佐藤 花子', committedDate: '2026-12-03T10:00:00+09:00', parentIds: [SHA.v2] },
+    { id: SHA.v2, shortId: '22222222', title: '第2版（立替経費を追加）', authorName: '山田 太郎', committedDate: '2026-11-20T15:30:00+09:00', parentIds: [SHA.v1] },
+    { id: SHA.v1, shortId: '11111111', title: '初版', authorName: '山田 太郎', committedDate: '2026-11-01T09:00:00+09:00', parentIds: [] },
   ];
   switch (cmd) {
     case 'gitlab_status':
@@ -192,7 +192,7 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       if (!String(a.project).includes('/')) throw new Error('見つかりません（プロジェクト名・パス・ハッシュ・番号を確認してください）');
       return { id: 7, name: 'docs', pathWithNamespace: String(a.project), defaultBranch: 'main', webUrl: '' };
     case 'gitlab_branches':
-      return [{ name: 'main', default: true }, { name: 'feature/keihi-v3', default: false }];
+      return [{ name: 'main', default: true, commit: { id: SHA.v2 } }, { name: 'feature/keihi-v3', default: false, commit: { id: SHA.v3 } }];
     case 'gitlab_tree': {
       const p = String(a.path);
       if (p === '') return [{ name: 'docs', path: 'docs', kind: 'tree' }, { name: 'README.md', path: 'README.md', kind: 'blob' }];
@@ -207,6 +207,8 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       return hit;
     }
     case 'gitlab_file_commits':
+      return { commits, hasMore: false };
+    case 'gitlab_all_commits':
       return { commits, hasMore: false };
     case 'gitlab_read_file': {
       const path = String(a.path);

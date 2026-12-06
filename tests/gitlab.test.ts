@@ -93,8 +93,10 @@ describe('GitLab の通信は Rust 側の承認を通す', () => {
 
 describe('ツアー・ヘルプ・README', () => {
   it('ツアーに GitLab の手順があり、指す部品が GitLab 画面にある', () => {
-    expect(src('../src/components/Tour.svelte')).toContain('[data-tour="gitlab-project"]');
-    expect(src('../src/components/GitLabView.svelte')).toContain('data-tour="gitlab-project"');
+    for (const sel of ['gitlab-file-area', 'gitlab-mr-area']) {
+      expect(src('../src/components/Tour.svelte')).toContain(`[data-tour="${sel}"]`);
+      expect(src('../src/components/GitLabView.svelte')).toContain(`data-tour="${sel}"`);
+    }
   });
 
   it('GitLab を承認している間はステータスバーに表示する', () => {

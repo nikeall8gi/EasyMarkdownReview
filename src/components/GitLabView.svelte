@@ -11,6 +11,8 @@
   import type { GitLabMrChange, GitLabStatus, GitLabTreeItem } from '../lib/types';
   import { extMatches, filterTree, isMarkdownName, nameMatcher, type ExtFilter } from '../lib/fileFilter';
   import FileFilterBar from './FileFilterBar.svelte';
+  import GraphCell from './GraphCell.svelte';
+  import { branchKind, graphColor, layoutGraph } from '../lib/gitGraph';
   import Icon from './Icon.svelte';
 
   let { tab }: { tab: GitLabTab } = $props();
@@ -39,11 +41,14 @@
     if (status) app.gitlabApproved = status.approved;
   });
 
+  /** ツアー・使い方用のサンプル画面（通信しない） */
+  const demo = $derived(!!tab.demo);
   const authed = $derived(!!status && (status.tokenSaved || status.loggedIn));
-  const ready = $derived(!!status?.configured && authed);
+  const ready = $derived(demo || (!!status?.configured && authed));
   const isMd = (p: string) => isMarkdownName(p);
 
   onMount(async () => {
+    if (tab.demo) return;
     await refreshStatus();
     if (!ready) showConn = true;
   });
@@ -58,6 +63,7 @@
 
   /** 通信する処理の共通部分（実行中表示とエラー表示） */
   async function run<T>(label: string, f: () => Promise<T>): Promise<T | undefined> {
+    if (demoOnly()) return undefined;
     busy = label;
     error = '';
     try {
@@ -69,6 +75,13 @@
       busy = '';
       refreshStatus();
     }
+  }
+
+  /** サンプル画面では通信する操作をしない */
+  function demoOnly(): boolean {
+    if (!tab.demo) return false;
+    app.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
+    return true;
   }
 
   // ------------------------------------------------------------------ 接続設定
@@ -133,17 +146,46 @@
     tab.commits = [];
     tab.mrs = null;
     tab.mr = null;
+    tab.graph = undefined;
+    tab.heads = {};
     app.update('gitlabProjects', [tab.project, ...app.settings.gitlabProjects.filter((x) => x !== tab.project)].slice(0, 10));
     showConn = false;
     await loadBranches();
-    if (tab.mode === 'file') await loadTree('');
+    if (tab.mode === 'file') {
+      await loadTree('');
+      if (tab.histView === 'graph') await loadGraph();
+    }
     else await loadMrs();
   }
 
   async function loadBranches() {
     const r = await run('ブランチを取得中', () => api.gitlabBranches(tab.project, ''));
-    if (r) branches = r.map((b) => b.name);
+    if (!r) return;
+    branches = r.map((b) => b.name);
+    const heads: Record<string, string[]> = {};
+    for (const b of r) if (b.commit?.id) (heads[b.commit.id] ??= []).push(b.name);
+    tab.heads = heads;
   }
+
+  // ------------------------------------------------------------------ ブランチの流れ（すべてのブランチのコミット）
+  async function loadGraph(more = false) {
+    const page = more ? (tab.graphPage ?? 1) + 1 : 1;
+    const r = await run('ブランチの流れを取得中', () => api.gitlabAllCommits(tab.project, page));
+    if (!r) return;
+    tab.graph = more ? [...(tab.graph ?? []), ...r.commits] : r.commits;
+    tab.graphMore = r.hasMore;
+    tab.graphPage = page;
+  }
+
+  function setHistView(v: 'file' | 'graph') {
+    tab.histView = v;
+    if (v === 'graph' && !tab.graph && tab.project && tab.ref) loadGraph();
+  }
+
+  const graph = $derived(layoutGraph(tab.graph ?? [], tab.heads ?? {}));
+  /** 選んだファイルを変更したコミット（ブランチの流れの図で塗りつぶして示す） */
+  const fileCommitIds = $derived(new Set(tab.commits.map((c) => c.id)));
+
 
   // ------------------------------------------------------------------ フォルダーツリー
   async function loadTree(path: string) {
@@ -218,6 +260,7 @@
   }
 
   async function compareVersions() {
+    if (demoOnly()) return;
     const path = tab.filePath.trim();
     if (!path || !tab.leftRef.trim() || !tab.rightRef.trim()) return (error = 'ファイルと、左右の版を指定してください');
     const shas = await run('版を確認中', () => Promise.all([resolveSha(tab.leftRef), resolveSha(tab.rightRef)]));
@@ -231,6 +274,7 @@
   }
 
   async function compareWithLocal() {
+    if (demoOnly()) return;
     const path = tab.filePath.trim();
     if (!path || !tab.rightRef.trim()) return (error = 'ファイルと、比較する版（右）を指定してください');
     const local = await api.pickPaths(false, false, 'GitLab の版と比較する手元のファイルを選択');
@@ -241,6 +285,7 @@
   }
 
   async function previewAt(ref: string, path: string) {
+    if (demoOnly()) return;
     const sha = await run('版を確認中', () => resolveSha(ref));
     if (sha) await app.openPreview(gitlabDocPath(tab.project, sha, path));
   }
@@ -274,6 +319,7 @@
   const changeKind =(c: GitLabMrChange) => (c.newFile ? '追加' : c.deletedFile ? '削除' : c.renamedFile ? '名前変更' : '変更');
 
   async function openChange(c: GitLabMrChange) {
+    if (demoOnly()) return;
     const mr = tab.mr;
     if (!mr) return;
     const left = gitlabDocPath(tab.project, c.newFile ? NULL_SHA : mr.baseSha, c.oldPath);
@@ -287,6 +333,7 @@
   }
 
   async function openAllChanges() {
+    if (demoOnly()) return;
     const list = changes.filter((c) => isMd(c.newPath) || isMd(c.oldPath));
     if (list.length === 0) return;
     if (list.length > 10 && !window.confirm(`${list.length} 個のファイルをタブで開きます。よろしいですか？`)) return;
@@ -307,7 +354,8 @@
     <Icon name="branch" size={20} />
     <strong>GitLab</strong>
     <span class="chip" class:ok={ready} class:ng={!ready} title={status?.url}>
-      {#if !status?.configured}URL 未設定
+      {#if demo}サンプル（ツアー用・通信しません）
+      {:else if !status?.configured}URL 未設定
       {:else if status.loggedIn}{status.url}（{status.loginUser} でログイン中）
       {:else if status.tokenSaved}{status.url}（アクセストークン保存済み）
       {:else}{status.url}（未ログイン）{/if}
@@ -383,7 +431,7 @@
     <button class="btn primary small" disabled={!ready || !tab.project.trim() || !!busy} onclick={openProject}>開く</button>
     <span class="sp"></span>
     <div class="seg" role="tablist" data-tour="gitlab-mode">
-      <button class="btn small" class:on={tab.mode === 'file'} role="tab" aria-selected={tab.mode === 'file'} onclick={() => ((tab.mode = 'file'), tab.project && tab.ref && !tab.tree[''] && loadTree(''))}><Icon name="compare" size={16} />ファイルの版を比較</button>
+      <button class="btn small" class:on={tab.mode === 'file'} role="tab" aria-selected={tab.mode === 'file'} onclick={() => ((tab.mode = 'file'), tab.project && tab.ref && !tab.tree[''] && loadTree(''))}><Icon name="compare" size={16} />ファイルを比較</button>
       <button class="btn small" class:on={tab.mode === 'mr'} role="tab" aria-selected={tab.mode === 'mr'} onclick={() => ((tab.mode = 'mr'), tab.project && tab.ref && !tab.mrs && loadMrs())}><Icon name="merge" size={16} />マージリクエスト</button>
     </div>
   </section>
@@ -395,7 +443,7 @@
   {:else if !tab.ref}
     <div class="empty muted">プロジェクト（例: <code>group/subgroup/repo</code>）を入力して［開く］を押してください。</div>
   {:else if tab.mode === 'file'}
-    <div class="cols">
+    <div class="cols" data-tour="gitlab-file-area">
       <div class="tree card" data-tour="gitlab-tree">
         <div class="thead">
           <label for="gl-ref">ブランチ</label>
@@ -437,6 +485,39 @@
           <input id="gl-path" class="input grow" spellcheck="false" placeholder="docs/仕様書.md（左のツリーから選べます）" bind:value={tab.filePath} onkeydown={(e) => e.key === 'Enter' && loadHistory()} />
           <button class="btn small" disabled={!tab.filePath.trim() || !!busy} onclick={() => loadHistory()}>履歴を表示</button>
         </div>
+        <div class="row">
+          <div class="seg" role="tablist" aria-label="一覧の表示">
+            <button class="btn small" class:on={(tab.histView ?? 'file') === 'file'} role="tab" aria-selected={(tab.histView ?? 'file') === 'file'} onclick={() => setHistView('file')}>このファイルの履歴</button>
+            <button class="btn small" class:on={tab.histView === 'graph'} role="tab" aria-selected={tab.histView === 'graph'} onclick={() => setHistView('graph')} data-tour="gitlab-graph"><Icon name="branch" size={16} />ブランチの流れ</button>
+          </div>
+          {#if tab.histView === 'graph'}<span class="muted small">●（塗りつぶし）＝ 選んだファイルを変更したコミット</span>{/if}
+        </div>
+        {#if tab.histView === 'graph'}
+          <div class="tablewrap">
+            <table class="commits graphtbl">
+              <thead><tr><th title="左（旧）にする版">左</th><th title="右（新）にする版">右</th><th>ブランチの流れ</th><th>内容</th><th>日時</th><th>作成者</th></tr></thead>
+              <tbody>
+                {#each tab.graph ?? [] as c, i (c.id)}
+                  <tr class:l={tab.leftRef === c.id} class:r={tab.rightRef === c.id} class:touch={fileCommitIds.has(c.id)}>
+                    <td><input type="radio" name="gl-left-g" aria-label="左にする" checked={tab.leftRef === c.id} onchange={() => (tab.leftRef = c.id)} /></td>
+                    <td><input type="radio" name="gl-right-g" aria-label="右にする" checked={tab.rightRef === c.id} onchange={() => (tab.rightRef = c.id)} /></td>
+                    <td class="gcell"><GraphCell row={graph.rows[i]} width={graph.maxWidth} mark={fileCommitIds.has(c.id)} /></td>
+                    <td class="title" title={c.title}>
+                      {#each tab.heads?.[c.id] ?? [] as b}<span class="brl" style="background:{graphColor(branchKind(b))}">{b}</span>{/each}
+                      <code>{c.shortId || c.id.slice(0, 8)}</code>
+                      {c.title}
+                    </td>
+                    <td class="nowrap">{fmtDate(c.committedDate)}</td>
+                    <td class="nowrap">{c.authorName}</td>
+                  </tr>
+                {:else}
+                  <tr><td colspan="6" class="muted pad">{tab.graph ? 'コミットがありません' : '読み込み中…'}</td></tr>
+                {/each}
+              </tbody>
+            </table>
+            {#if tab.graphMore}<button class="btn subtle small more" onclick={() => loadGraph(true)}>さらに読み込む</button>{/if}
+          </div>
+        {:else}
         <div class="tablewrap">
           <table class="commits">
             <thead><tr><th title="左（旧）にする版">左</th><th title="右（新）にする版">右</th><th>ハッシュ</th><th>日時</th><th>作成者</th><th>内容</th></tr></thead>
@@ -457,6 +538,7 @@
           </table>
           {#if tab.commitsMore}<button class="btn subtle small more" onclick={() => loadHistory(true)}>さらに読み込む</button>{/if}
         </div>
+        {/if}
         <div class="row refs">
           <label for="gl-left">左（旧）</label>
           <input id="gl-left" class="input" spellcheck="false" placeholder="ハッシュ・ブランチ・タグ" bind:value={tab.leftRef} />
@@ -472,7 +554,7 @@
       </div>
     </div>
   {:else}
-    <div class="cols">
+    <div class="cols" data-tour="gitlab-mr-area">
       <div class="mrs card" data-tour="gitlab-mrs">
         <div class="thead">
           <select class="select" bind:value={tab.mrState} onchange={loadMrs} aria-label="状態">
@@ -743,6 +825,39 @@
     border: 1px solid var(--stroke2);
     border-radius: var(--radius-m);
     background: var(--bg1);
+  }
+  .graphtbl td {
+    height: 28px;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  .graphtbl td.gcell {
+    padding: 0 4px;
+    width: 1%;
+  }
+  /* 左右に選んだ版の印は、図ではなく「内容」の列に付ける */
+  .graphtbl tr.l td:nth-child(3),
+  .graphtbl tr.r td:nth-child(3) {
+    box-shadow: none;
+  }
+  .graphtbl tr.l td:nth-child(4) {
+    box-shadow: inset 3px 0 0 #d13438;
+  }
+  .graphtbl tr.r td:nth-child(4) {
+    box-shadow: inset 3px 0 0 #107c10;
+  }
+  .graphtbl tr.touch .title {
+    font-weight: 600;
+  }
+  .brl {
+    display: inline-block;
+    margin-right: 4px;
+    padding: 0 6px;
+    border-radius: 9px;
+    font-size: 11px;
+    line-height: 18px;
+    color: #1b1b1b;
+    font-weight: 600;
   }
   table.commits {
     width: 100%;

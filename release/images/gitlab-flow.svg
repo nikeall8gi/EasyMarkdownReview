@@ -46,7 +46,7 @@
 
   <!-- 3a. ファイルの版 -->
   <g filter="url(#sh)"><rect x="596" y="24" width="190" height="112" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
-  <text x="610" y="50" class="h">③ ファイルの版を比較</text>
+  <text x="610" y="50" class="h">③ ファイルを比較</text>
   <text x="610" y="74" class="xs">ツリーからファイルを選ぶ</text>
   <text x="610" y="94" class="xs">履歴の［左］［右］で版を選ぶ</text>
   <text x="610" y="116" class="k">ハッシュ・ブランチ・タグも可</text>

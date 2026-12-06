@@ -4,6 +4,11 @@
    */
   import { app } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
+  import GraphCell from './GraphCell.svelte';
+  import type { IconName } from '../lib/icons';
+  import type { GitLabMrChange } from '../lib/types';
+  import { branchKind, graphColor, layoutGraph } from '../lib/gitGraph';
+  import { SAMPLE_COMMITS, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS } from '../lib/gitlabSample';
 
   let { onTour, onSample }: { onTour: () => void; onSample?: () => void } = $props();
 
@@ -55,6 +60,44 @@
     ],
   ];
 
+  // GitLab の説明に出すサンプル画面（ブランチの流れ）
+  const sampleGraph = layoutGraph(SAMPLE_COMMITS, SAMPLE_HEADS);
+  const sampleRows = sampleGraph.rows;
+  const sampleTouch = new Set(SAMPLE_FILE_HISTORY.map((c) => c.id));
+  const sampleLeft = SAMPLE_FILE_HISTORY[1].id;
+  const sampleRight = SAMPLE_FILE_HISTORY[0].id;
+  const changeKind = (c: GitLabMrChange) => (c.newFile ? '追加' : c.deletedFile ? '削除' : c.renamedFile ? '名前変更' : '変更');
+
+  const faq: { title: string; icon: IconName; cls: string; items: [string, string][] }[] = [
+    {
+      title: '安心して使うために',
+      icon: 'shield',
+      cls: 'g1',
+      items: [
+        ['ファイルを書き換えてしまうことは？', '既定は閲覧専用なので書き換えません。編集したいときだけ 設定 → 一般 →「編集モード」をオンにします。'],
+        ['資料の内容がインターネットへ送られることは？', 'ありません。画面からの通信はすべて遮断しています。通信するのは、確認ダイアログで許可した社内 GitLab だけです（送るのはプロジェクト名・パス・ハッシュと認証情報だけ）。外部リンクも、確認で「許可して開く」を選んだときだけブラウザーで開きます。'],
+      ],
+    },
+    {
+      title: 'Windows との連携',
+      icon: 'windows',
+      cls: 'g2',
+      items: [
+        ['エクスプローラーの右クリックに出てきません', '設定 →「Windows 連携」で右クリックメニューを追加します。Windows 11 では「その他のオプションを確認」（Shift+F10）の中に出ます。'],
+        ['タスクバーにピン留めできません', 'スタートメニューのアイコン、または起動中のタスクバーのアイコンを右クリック →「タスクバーにピン留めする」を選んでください。'],
+      ],
+    },
+    {
+      title: '表示・動作',
+      icon: 'eye',
+      cls: 'g3',
+      items: [
+        ['図（Mermaid）が表示されません', '自動補正でも直せない書き方のときは、エラーと元の記述を表示します。設定 →「Mermaid 図」で自動補正を切り替えられます。'],
+        ['動作が重いときは', '点滅を「点滅しない」に、「同じ行を折りたたむ」をオンにすると軽くなります。図は画面に出ている分だけ描きます。'],
+      ],
+    },
+  ];
+
   function onKey(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -81,51 +124,78 @@
 
     <div class="body">
       {#if cur === 'start'}
-        <p class="lead">EasyMarkdownReview は、Markdown で書かれた資料を<b>「見た目（プレビュー）のまま」比較</b>し、<b>右クリックでレビューコメント</b>を付けて、<b>コメント一覧を Markdown で書き出す</b>ためのアプリです。</p>
-        <div class="steps">
-          <div class="step card">
+        <p class="lead">Markdown の資料を<b>見た目のまま比較</b>し、<b>コメント</b>を付けて<b>書き出す</b>アプリです。3 ステップで使えます。</p>
+        <div class="flow">
+          <div class="fstep card">
             <span class="no">1</span>
-            <h3><Icon name="folderOpen" />開く</h3>
-            <p>次のどれかで開きます。</p>
-            <ul>
-              <li>エクスプローラーでファイルを右クリック →「EasyMarkdownReview」→「プレビューで開く」</li>
-              <li>ファイルをウィンドウへ<b>ドラッグ＆ドロップ</b>（1 つ＝読む、2 つ＝比較）</li>
-              <li>左上の「開く」ボタン、または左のフォルダーツリーでダブルクリック</li>
-            </ul>
+            <span class="big"><Icon name="folderOpen" size={28} /></span>
+            <h3>開く</h3>
+            <div class="mini">
+              <div class="mrow"><Icon name="fileMd" size={14} />仕様書_v1.md</div>
+              <div class="mrow"><Icon name="fileMd" size={14} />仕様書_v2.md</div>
+              <div class="drop">ここへドラッグ＆ドロップ</div>
+            </div>
+            <p>ドラッグ＆ドロップ（1 つ＝読む、2 つ＝比較）か、左上の［開く］</p>
           </div>
-          <div class="step card">
+          <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={24} /></span>
+          <div class="fstep card">
             <span class="no">2</span>
-            <h3><Icon name="compare" />比べる</h3>
-            <p>2 つのファイルを比較するには：</p>
-            <ul>
-              <li>古い方を右クリック →「<b>左側として選択</b>」、新しい方を右クリック →「<b>比較</b>」（WinMerge と同じ操作）</li>
-              <li>2 つ選んで右クリック →「比較」でも OK</li>
-              <li>上がテキスト比較（差分ビュー）、下がプレビュー差分です。下のペインはツール バー右の「下表示」ボタン（<kbd>Ctrl</kbd>+<kbd>J</kbd>）で開閉し、見出しで「並列 / 見え消し」「差分箇所のみ」を切り替えられ、上下とも左右の境目をドラッグすると幅を変えられます（ダブルクリックで半分ずつ）。テキスト比較のスクロールに追従します。<kbd>Alt</kbd>+<kbd>↓</kbd> で次の変更へ</li>
-            </ul>
+            <span class="big"><Icon name="compare" size={28} /></span>
+            <h3>比べる</h3>
+            <div class="mini two">
+              <div><span class="ln">メモリ 4GB</span><span class="ln del">10MB まで</span></div>
+              <div><span class="ln">メモリ <span class="ins">8GB</span></span><span class="ln chg">50MB まで</span></div>
+            </div>
+            <p>変わった所が色付きで出ます。<kbd>Alt</kbd>+<kbd>↓</kbd> で次の差分へ</p>
           </div>
-          <div class="step card">
+          <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={24} /></span>
+          <div class="fstep card">
             <span class="no">3</span>
-            <h3><Icon name="commentAdd" />コメントして書き出す</h3>
-            <ul>
-              <li>気になる箇所を<b>右クリック →「コメントを追加」</b></li>
-              <li>分類（指摘・質問など）を選んで内容を入力し <kbd>Ctrl</kbd>+<kbd>Enter</kbd></li>
-              <li>右側の一覧の「<b>Markdown で書き出し</b>」でレビュー結果をファイルに保存</li>
-            </ul>
+            <span class="big"><Icon name="commentAdd" size={28} /></span>
+            <h3>コメントして書き出す</h3>
+            <div class="mini">
+              <div class="mrow"><span class="cat" style="background:#D13438">指摘</span>推奨と必須の違いは？</div>
+              <div class="mrow"><span class="cat" style="background:#0F6CBD">質問</span>上限を上げた理由は？</div>
+              <div class="mrow exp"><Icon name="export" size={14} />Markdown で書き出し</div>
+            </div>
+            <p>右クリック →「コメントを追加」。一覧から書き出し</p>
           </div>
         </div>
 
         <h3 class="sub">画面の見方</h3>
         <div class="layout">
-          <div class="col l"><b>① フォルダーツリー</b><span>資料フォルダーの一覧。右クリックで「左側として選択」「比較」など</span></div>
-          <div class="col c"><b>② 比較・プレビュー</b><span>タブで複数開けます。上のバーで表示切替・差分移動</span></div>
-          <div class="col r"><b>③ コメント一覧</b><span>クリックで該当箇所へ移動。書き出しもここから</span></div>
+          <div class="col l"><b><span class="dot">①</span>フォルダーツリー</b><span>ダブルクリックで開く。右クリックで「左側として選択」→「比較」</span></div>
+          <div class="col c">
+            <b><span class="dot">②</span>比較・プレビュー</b>
+            <div class="cstack"><span class="cbox">上：テキスト比較</span><span class="cbox pv">下：プレビュー差分（Ctrl+J で開閉）</span></div>
+          </div>
+          <div class="col r"><b><span class="dot">③</span>コメント一覧</b><span>クリックで該当箇所へ。書き出しもここ</span></div>
         </div>
-        <p class="muted small">フォルダーツリーの上の欄で、表示するファイルを<b>拡張子</b>（Markdown のみ／すべて／「拡張子を指定…」で <code>md, txt, csv</code> のように指定）と<b>名前で絞り込み</b>（一部だけでよく、<code>*</code> と <code>?</code> も使えます。例: <code>仕様*.md</code>）できます。GitLab 画面のツリー・変更ファイルの一覧でも同じです。フォルダー比較の一覧も、上の欄で名前（フォルダー名を含む相対パスでも可）で絞り込めます。</p>
-        <p class="muted small">［画面ツアー］は、比較やプレビューを開いていなくても、ツアー用のサンプル資料を開いて実際の画面で案内します（終わると閉じます）。</p>
-        <p class="muted small">この画面はいつでも <kbd>F1</kbd> または右上の「使い方」で開けます。</p>
-        {#if onSample}
-          <button class="btn" onclick={onSample}><Icon name="book" size={16} />サンプルで試す</button>
-        {/if}
+
+        <div class="tips">
+          <div class="tip card">
+            <Icon name="filter" size={20} />
+            <div>
+              <b>絞り込み</b>
+              <span>ツリーの上で<b>拡張子</b>（Markdown のみ／すべて／「拡張子を指定…」で <code>md, txt, csv</code>）と<b>名前で絞り込み</b>（例: <code>仕様*.md</code>）。GitLab のツリー・変更ファイルの一覧も同じです。フォルダー比較の一覧も、上の欄で拡張子（変えると比較し直します）と名前で絞り込めます。</span>
+            </div>
+          </div>
+          <div class="tip card">
+            <Icon name="sparkle" size={20} />
+            <div>
+              <b>画面ツアー</b>
+              <span>サンプル資料を開いて、実際の画面で 1 つずつ案内します（終わると閉じます）。</span>
+            </div>
+          </div>
+          <div class="tip card">
+            <Icon name="help" size={20} />
+            <div>
+              <b>いつでも <kbd>F1</kbd></b>
+              <span>この使い方は <kbd>F1</kbd> か右上の「使い方」で開けます。</span>
+              {#if onSample}<button class="btn small" onclick={onSample}><Icon name="book" size={16} />サンプルで試す</button>{/if}
+            </div>
+          </div>
+        </div>
       {:else if cur === 'read'}
         <p class="lead">Markdown の記号をそのまま比べても分かりにくいため、<b>プレビュー上で変化点を赤く</b>表示します。</p>
         <div class="legend">
@@ -135,7 +205,7 @@
           </div>
           <div class="lg card">
             <h3><Icon name="columns" />並列</h3>
-            <p>旧（左）と新（右）のプレビューを段落ごとに横に並べます。変わった段落は<b class="red">左に赤い線</b>、変わった文字は<span class="ins">赤字＋下線</span>、消えた文字は<span class="del">赤の取消線</span>。</p>
+            <p>旧（左）と新（右）のプレビューを段落ごとに横に並べます。変わった段落は<b class="red">左に赤い線</b>、変わった文字は<span class="ins">赤字＋下線</span>、消えた文字は<span class="del">赤の取消線</span>。左右の境目をドラッグすると幅を変えられます（ダブルクリックで半分ずつ）。</p>
           </div>
           <div class="lg card">
             <h3><Icon name="strike" />見え消し</h3>
@@ -147,23 +217,135 @@
           </div>
         </div>
       {:else if cur === 'comment'}
-        <ul class="plain">
-          <li><b>追加</b>：テキスト比較でもプレビューでも、対象の行・段落を<b>右クリック →「コメントを追加」</b>（<kbd>Ctrl</kbd>+<kbd>M</kbd>）。範囲を選択してから右クリックすると、その文章が「該当箇所」として記録されます。</li>
-          <li><b>分類</b>：指摘・質問・提案・誤字脱字・要確認（設定で自由に変更できます）。ダイアログでは <kbd>Alt</kbd>+<kbd>1</kbd>〜<kbd>9</kbd> で選べます。</li>
-          <li><b>一覧</b>：右側に表示されます。クリックで該当箇所へ移動、✓ で対応済み、右クリックで編集・削除。</li>
-          <li><b>書き出し</b>：「Markdown で書き出し」で、表形式の一覧（分類・ファイル・行・該当箇所・コメント・記入者・日時）を保存します。クリップボードへのコピーもできます。</li>
-          <li><b>保存場所</b>：コメントは自動保存され、同じファイル（同じ組み合わせ）を開くと復元されます。保存先はこの PC 内だけです。</li>
-          <li><b>記入者名</b>：既定は Windows のログイン名です（設定 → 一般 → ユーザー名）。</li>
-        </ul>
+        <p class="lead">気になる箇所に<b>コメント</b>を付け、最後に<b>表にして書き出し</b>ます。</p>
+        <div class="flow four">
+          <div class="fstep card">
+            <span class="no">1</span>
+            <h3>右クリック</h3>
+            <div class="mini menu">
+              <div class="mrow">コピー</div>
+              <div class="mrow hit"><Icon name="commentAdd" size={14} />コメントを追加</div>
+              <div class="mrow">左側として選択</div>
+            </div>
+            <p>行・段落を右クリック（<kbd>Ctrl</kbd>+<kbd>M</kbd>）。範囲を選んでおくと「該当箇所」になります</p>
+          </div>
+          <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={22} /></span>
+          <div class="fstep card">
+            <span class="no">2</span>
+            <h3>分類を選んで書く</h3>
+            <div class="mini">
+              <div class="chips">
+                <span class="cat" style="background:#D13438">指摘</span><span class="cat off">質問</span><span class="cat off">提案</span><span class="cat off">誤字脱字</span>
+              </div>
+              <div class="txt">推奨と必須の違いを書いてください。</div>
+            </div>
+            <p><kbd>Alt</kbd>+<kbd>1</kbd>〜<kbd>9</kbd> で分類、<kbd>Ctrl</kbd>+<kbd>Enter</kbd> で保存</p>
+          </div>
+          <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={22} /></span>
+          <div class="fstep card">
+            <span class="no">3</span>
+            <h3>一覧で確認</h3>
+            <div class="mini">
+              <div class="mrow"><span class="cat" style="background:#D13438">指摘</span>8 行目</div>
+              <div class="mrow done"><span class="cat" style="background:#0F6CBD">質問</span>15 行目<Icon name="check" size={14} /></div>
+            </div>
+            <p>右側に並びます。クリックで該当箇所へ、✓ で対応済み、右クリックで編集・削除</p>
+          </div>
+          <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={22} /></span>
+          <div class="fstep card">
+            <span class="no">4</span>
+            <h3>書き出す</h3>
+            <div class="mini mdtable">
+              <div class="tr th"><span>分類</span><span>行</span><span>コメント</span></div>
+              <div class="tr"><span>指摘</span><span>8</span><span>推奨と必須…</span></div>
+              <div class="tr"><span>質問</span><span>15</span><span>上限を上げ…</span></div>
+            </div>
+            <p>「Markdown で書き出し」で表にして保存（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>）。コピーもできます</p>
+          </div>
+        </div>
+        <div class="tips">
+          <div class="tip card"><Icon name="save" size={20} /><div><b>自動で保存</b><span>同じファイル（同じ組み合わせ）を開くと復元します。保存先はこの PC の中だけです。</span></div></div>
+          <div class="tip card"><Icon name="user" size={20} /><div><b>記入者名</b><span>既定は Windows のログイン名です（設定 → 一般 → ユーザー名）。</span></div></div>
+          <div class="tip card"><Icon name="tag" size={20} /><div><b>分類は自由に</b><span>指摘・質問・提案・誤字脱字・要確認。設定で名前と色を変えられます。</span></div></div>
+        </div>
       {:else if cur === 'gitlab'}
-        <p class="lead">社内の GitLab にあるファイルを、<b>clone せずに</b>比較できます。［ファイル］→［GitLab から開く］（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>）、またはスタート画面の「GitLab の資料を比較」で開きます。</p>
-        <ul class="plain">
-          <li><b>最初の設定</b>：［接続設定］で GitLab の URL を入れ、<b>アクセストークン</b>（スコープ <code>read_api</code>。Windows の資格情報マネージャーに保存）を保存するか、<b>ID とパスワード</b>でログインします（保存しません。アプリを閉じるまで有効）。</li>
-          <li><b>承認</b>：最初に通信するとき、接続先と送る内容を示した確認ダイアログが出ます。［許可して接続］を押すと、アプリを閉じるまでその接続先だけ通信します（その間、ステータスバーは「外部通信: GitLab のみ許可中」になります）。資料の内容やコメントは送りません。</li>
-          <li><b>ファイルの版を比較</b>：プロジェクト（<code>group/repo</code>）を開き、左のフォルダーツリーでファイルを選ぶと履歴が出ます。［左］［右］の列で版を選んで［比較］。ハッシュ・ブランチ・タグの直接入力、［手元のファイルと比較…］もできます。ツリーの上の欄で、拡張子（「拡張子を指定…」も可）と名前で絞り込みできます。</li>
-          <li><b>マージリクエスト</b>：一覧から選ぶと変更されたファイルが並びます。ダブルクリックで「マージ先 ⇔ 変更後」の比較を開きます。変更ファイルも拡張子と名前で絞り込みできます。</li>
-          <li>GitLab のファイルは<b>読み取り専用</b>です。コメント・書き出しは手元のファイルと同じように使えます。</li>
-        </ul>
+        <p class="lead">社内 GitLab のファイルを<b>clone せずに</b>比較できます。［ファイル］→［GitLab から開く］（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>）。</p>
+        <div class="flow">
+          <div class="fstep card small-step">
+            <span class="no">1</span>
+            <span class="big"><Icon name="settings" size={24} /></span>
+            <h3>接続設定</h3>
+            <p>GitLab の URL と、<b>アクセストークン</b>（スコープ <code>read_api</code>）か <b>ID とパスワード</b></p>
+          </div>
+          <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={22} /></span>
+          <div class="fstep card small-step">
+            <span class="no">2</span>
+            <span class="big"><Icon name="shield" size={24} /></span>
+            <h3>通信を許可</h3>
+            <p>最初だけ確認が出ます。許可中はステータスバーが「外部通信: GitLab のみ許可中」</p>
+          </div>
+          <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={22} /></span>
+          <div class="fstep card small-step">
+            <span class="no">3</span>
+            <span class="big"><Icon name="folderOpen" size={24} /></span>
+            <h3>プロジェクトを開く</h3>
+            <p><code>group/repo</code> を入れて［開く］</p>
+          </div>
+        </div>
+
+        <h3 class="sub">読み込むと、こう表示されます（サンプル）</h3>
+        <div class="glshots">
+          <figure class="shot card">
+            <figcaption><Icon name="compare" size={16} /><b>ファイルを比較</b><span class="muted">ファイルを選ぶ → 版を 2 つ選ぶ →［比較］</span></figcaption>
+            <div class="scr">
+              <div class="stree">
+                <div class="mrow"><Icon name="folderOpen" size={14} />docs</div>
+                <div class="mrow in sel"><Icon name="fileMd" size={14} />製品仕様書.md</div>
+                <div class="mrow in"><Icon name="fileMd" size={14} />運用手順.md</div>
+                <div class="mrow"><Icon name="fileMd" size={14} />README.md</div>
+              </div>
+              <div class="sgraph">
+                {#each sampleRows as r, i}
+                  <div class="grow" class:touch={sampleTouch.has(SAMPLE_COMMITS[i].id)}>
+                    <span class="lr">{SAMPLE_COMMITS[i].id === sampleLeft ? '左' : SAMPLE_COMMITS[i].id === sampleRight ? '右' : ''}</span>
+                    <GraphCell row={r} width={sampleGraph.maxWidth} h={22} mark={sampleTouch.has(SAMPLE_COMMITS[i].id)} />
+                    {#each SAMPLE_HEADS[SAMPLE_COMMITS[i].id] ?? [] as b}<span class="brl" style="background:{graphColor(branchKind(b))}">{b}</span>{/each}
+                    <span class="gt">{SAMPLE_COMMITS[i].title}</span>
+                  </div>
+                {/each}
+              </div>
+            </div>
+            <p class="cap">右の<b>ブランチの流れ</b>で、main・develop・feature などの枝分かれとマージが分かります。塗りつぶしの ● は選んだファイルを変更したコミット。「このファイルの履歴」に切り替えると、そのファイルを変えたコミットだけが並びます。ハッシュ・ブランチ・タグの直接入力や［手元のファイルと比較…］もできます。</p>
+          </figure>
+          <figure class="shot card">
+            <figcaption><Icon name="merge" size={16} /><b>マージリクエスト</b><span class="muted">選ぶ → 変更ファイルをダブルクリック</span></figcaption>
+            <div class="scr">
+              <div class="stree">
+                {#each SAMPLE_MRS as m, i}
+                  <div class="mrrow" class:sel={i === 0}><b>!{m.iid}</b> {m.title}<span class="muted">{m.sourceBranch} → {m.targetBranch}</span></div>
+                {/each}
+              </div>
+              <div class="schanges">
+                {#each SAMPLE_MR_DETAIL.changes as ch}
+                  <div class="mrow"><span class="kind k-{changeKind(ch)}">{changeKind(ch)}</span>{ch.newPath}</div>
+                {/each}
+              </div>
+            </div>
+            <p class="cap">変更されたファイルが「追加・変更・削除・名前変更」で並びます。ダブルクリックで「マージ先 ⇔ 変更後」の比較を開きます。変更ファイルも拡張子と名前で絞り込めます。</p>
+          </figure>
+        </div>
+        <div class="tips">
+          <div class="tip card"><Icon name="lock" size={20} /><div><b>読み取り専用</b><span>GitLab のファイルは書き換えません。コメント・書き出しは手元のファイルと同じです。</span></div></div>
+          <div class="tip card"><Icon name="shield" size={20} /><div><b>送るのは最小限</b><span>プロジェクト名・パス・ハッシュと認証情報だけ。資料の内容やコメントは送りません。</span></div></div>
+          <div class="tip card">
+            <Icon name="eye" size={20} />
+            <div>
+              <b>サンプル画面で試す</b>
+              <span>接続していなくても、読み込んだときの画面を操作して見られます（通信しません）。</span>
+              <button class="btn small" onclick={() => { app.overlay = 'none'; app.openGitLabSample('file'); }}><Icon name="branch" size={16} />サンプルを開く</button>
+            </div>
+          </div>
+        </div>
       {:else if cur === 'keys'}
         <p class="muted">差分移動・コピーのキーは WinMerge と同じです。</p>
         <div class="keys">
@@ -178,20 +360,20 @@
           {/each}
         </div>
       {:else}
-        <dl class="faq">
-          <dt>ファイルを書き換えてしまうことはありますか？</dt>
-          <dd>既定は<b>閲覧専用</b>のため書き換えません。編集したい場合のみ 設定 → 一般 →「編集モード」をオンにしてください。</dd>
-          <dt>資料の内容がインターネットへ送られることはありますか？</dt>
-          <dd>ありません。画面からの通信はすべて遮断しています。アプリが通信するのは GitLab 連携で、確認ダイアログで許可した社内 GitLab だけです（送るのはプロジェクト名・パス・ハッシュと認証情報だけ）。外部リンクをクリックしたときは、確認ダイアログで「許可して開く」を選んだ場合に既定のブラウザーで開きます。</dd>
-          <dt>エクスプローラーの右クリックに出てきません</dt>
-          <dd>設定 →「Windows 連携」で右クリックメニューを追加してください。Windows 11 では「その他のオプションを確認」（Shift+F10）の中に表示されます。</dd>
-          <dt>タスクバーにピン留めできません</dt>
-          <dd>Windows の仕様でアプリから自動でピン留めできない場合があります。スタートメニューのアイコン、または起動中のタスクバーのアイコンを右クリック →「タスクバーにピン留めする」を選んでください。</dd>
-          <dt>図（Mermaid）が表示されません</dt>
-          <dd>自動補正でも直せない書き方の場合、エラー内容と元の記述を表示します。設定 →「Mermaid 図」で自動補正のオン/オフを切り替えられます。</dd>
-          <dt>動作が重いときは</dt>
-          <dd>点滅を「点滅しない」に、同じ行の折りたたみをオンにすると軽くなります。図は画面に表示された分だけ描画しています。</dd>
-        </dl>
+        <div class="faqgrid">
+          {#each faq as g}
+            <section class="fgroup card {g.cls}">
+              <h3><Icon name={g.icon} size={20} />{g.title}</h3>
+              {#each g.items as [q, a]}
+                <details class="qa">
+                  <summary>{q}</summary>
+                  <p>{a}</p>
+                </details>
+              {/each}
+            </section>
+          {/each}
+        </div>
+        <p class="muted small">質問をクリックすると答えが開きます。</p>
       {/if}
     </div>
   </div>
@@ -272,16 +454,6 @@
     font-size: 15px;
     margin: 0 0 18px;
   }
-  .steps {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 14px;
-  }
-  .step {
-    position: relative;
-    padding: 16px 18px 12px;
-  }
-  .step h3,
   .lg h3 {
     display: flex;
     align-items: center;
@@ -289,14 +461,6 @@
     margin: 0 0 6px;
     font-size: 16px;
     color: var(--brand-fg);
-  }
-  .step p {
-    margin: 0;
-  }
-  .step ul {
-    margin: 4px 0 0;
-    padding-left: 1.2em;
-    font-size: 13px;
   }
   .no {
     position: absolute;
@@ -323,7 +487,7 @@
     border: 1px solid var(--stroke1);
     border-radius: var(--radius-l);
     background: var(--bg3);
-    height: 130px;
+    min-height: 130px;
   }
   .col {
     display: flex;
@@ -378,12 +542,6 @@
     color: var(--del);
     text-decoration: line-through 2px;
   }
-  .plain {
-    padding-left: 1.2em;
-  }
-  .plain li {
-    margin-bottom: 10px;
-  }
   .keys {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -410,12 +568,386 @@
     margin: 0 3px;
     color: var(--fg3);
   }
-  .faq dt {
-    font-weight: 700;
-    margin-top: 14px;
+  /* ---- 手順の図（はじめに・コメント・GitLab） */
+  .flow {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
   }
-  .faq dd {
-    margin: 4px 0 0 1em;
+  .fstep {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 16px 14px 12px;
+    text-align: center;
+  }
+  .fstep h3 {
+    margin: 0;
+    font-size: 16px;
+    color: var(--brand-fg);
+  }
+  .fstep p {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.6;
     color: var(--fg2);
   }
+  .big {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--brand-bg, var(--bg-selected));
+    color: var(--brand-fg);
+  }
+  .small-step .big {
+    width: 40px;
+    height: 40px;
+  }
+  .arrow {
+    align-self: center;
+    color: var(--fg3);
+    flex: none;
+  }
+  .flow.four .fstep {
+    padding-top: 14px;
+  }
+  .mini {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px;
+    border: 1px solid var(--stroke2);
+    border-radius: var(--radius-m);
+    background: var(--bg2);
+    font-size: 12px;
+    text-align: left;
+  }
+  .mrow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mrow.hit {
+    background: var(--bg-selected);
+    border-radius: 4px;
+    font-weight: 700;
+    padding: 0 4px;
+    margin: 0 -4px;
+  }
+  .mrow.exp {
+    justify-content: center;
+    color: var(--brand-fg);
+    font-weight: 600;
+    border-top: 1px dashed var(--stroke1);
+    padding-top: 4px;
+  }
+  .mrow.done {
+    opacity: 0.6;
+  }
+  .mini.menu {
+    box-shadow: var(--shadow8);
+    background: var(--bg1);
+  }
+  .drop {
+    margin-top: 2px;
+    padding: 4px;
+    border: 1.5px dashed var(--brand-stroke, var(--stroke1));
+    border-radius: 6px;
+    text-align: center;
+    color: var(--brand-fg);
+  }
+  .mini.two {
+    flex-direction: row;
+    gap: 6px;
+  }
+  .mini.two > div {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .ln {
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--bg1);
+  }
+  .ln.del {
+    background: var(--diff-line);
+  }
+  .ln.chg {
+    background: var(--diff-line);
+    color: var(--chg);
+    font-weight: 700;
+  }
+  .cat {
+    display: inline-block;
+    flex: none;
+    padding: 0 6px;
+    border-radius: 9px;
+    font-size: 11px;
+    line-height: 18px;
+    color: #fff;
+  }
+  .cat.off {
+    background: var(--bg5);
+    color: var(--fg2);
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .txt {
+    padding: 4px 6px;
+    border: 1px solid var(--stroke1);
+    border-radius: 4px;
+    background: var(--bg1);
+  }
+  .mdtable {
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+  .mdtable .tr {
+    display: grid;
+    grid-template-columns: 3em 2em 1fr;
+    gap: 4px;
+    padding: 2px 6px;
+    border-bottom: 1px solid var(--stroke2);
+    white-space: nowrap;
+  }
+  .mdtable .th {
+    background: var(--bg5);
+    font-weight: 700;
+  }
+  .dot {
+    color: var(--brand-fg);
+    margin-right: 4px;
+  }
+  .cstack {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .cbox {
+    flex: 1;
+    padding: 6px;
+    display: grid;
+    place-items: center;
+    border: 1px dashed var(--stroke1);
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--fg2);
+  }
+  .cbox.pv {
+    background: var(--diff-line);
+  }
+  /* ---- ちょっとした情報（色の付いた小さなカード） */
+  .tips {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-top: 18px;
+  }
+  .tip {
+    display: flex;
+    gap: 10px;
+    padding: 12px 14px;
+    color: var(--brand-fg);
+    border-left: 4px solid var(--brand);
+  }
+  .tip > div {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    align-items: flex-start;
+    color: var(--fg1);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .tip span {
+    color: var(--fg2);
+  }
+  /* ---- GitLab のサンプル画面 */
+  .glshots {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 14px;
+  }
+  .shot {
+    margin: 0;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .shot figcaption {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    color: var(--brand-fg);
+  }
+  .shot figcaption b {
+    color: var(--fg1);
+  }
+  .shot figcaption .muted {
+    font-size: 12px;
+  }
+  .scr {
+    display: flex;
+    gap: 6px;
+    padding: 6px;
+    border: 1px solid var(--stroke1);
+    border-radius: var(--radius-m);
+    background: var(--bg3);
+    font-size: 12px;
+  }
+  .stree {
+    flex: 0 0 38%;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+    border-radius: 6px;
+    background: var(--bg1);
+    min-width: 0;
+  }
+  .stree .in {
+    padding-left: 14px;
+  }
+  .stree .sel,
+  .mrrow.sel {
+    background: var(--bg-selected);
+    border-radius: 4px;
+  }
+  .sgraph,
+  .schanges {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 6px;
+    border-radius: 6px;
+    background: var(--bg1);
+  }
+  .schanges {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .grow {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .grow .lr {
+    width: 14px;
+    flex: none;
+    font-weight: 700;
+    color: var(--brand-fg);
+  }
+  .grow.touch .gt {
+    font-weight: 700;
+  }
+  .gt {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brl {
+    flex: none;
+    padding: 0 5px;
+    border-radius: 8px;
+    font-size: 10.5px;
+    line-height: 16px;
+    color: #1b1b1b;
+    font-weight: 600;
+  }
+  .mrrow {
+    display: flex;
+    flex-direction: column;
+    padding: 4px 6px;
+  }
+  .mrrow .muted {
+    font-size: 11px;
+  }
+  .kind {
+    flex: none;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    line-height: 18px;
+    background: var(--bg5);
+  }
+  .k-追加 {
+    background: #dff6dd;
+    color: #0e700e;
+  }
+  .k-削除 {
+    background: #fde7e9;
+    color: #b10e1c;
+  }
+  .k-変更 {
+    background: #fff4ce;
+    color: #8a5a00;
+  }
+  .cap {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--fg2);
+  }
+  /* ---- よくある質問 */
+  .faqgrid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .fgroup {
+    padding: 14px 16px;
+    border-top: 4px solid var(--brand);
+  }
+  .fgroup.g2 {
+    border-top-color: #0f6cbd;
+  }
+  .fgroup.g3 {
+    border-top-color: #ca5010;
+  }
+  .fgroup h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 8px;
+    font-size: 15px;
+  }
+  .qa {
+    border-top: 1px solid var(--stroke2);
+    padding: 8px 0;
+  }
+  .qa summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 13.5px;
+  }
+  .qa p {
+    margin: 6px 0 0;
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--fg2);
+  }
+
 </style>
