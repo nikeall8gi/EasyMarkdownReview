@@ -7,7 +7,7 @@
   import { api } from '../lib/api';
   import { app, type FolderTab, type ViewController } from '../lib/state/app.svelte';
   import type { EntryStatus, FolderEntry } from '../lib/types';
-  import { pathMatcher } from '../lib/fileFilter';
+  import { describeExtFilter, folderExtOptions, parseExts, pathMatcher, type ExtFilter, type ExtMode } from '../lib/fileFilter';
   import Icon from './Icon.svelte';
 
   let { tab }: { tab: FolderTab } = $props();
@@ -67,6 +67,17 @@
       return (ka < kb ? -1 : ka > kb ? 1 : 0) * dir || a.relPath.localeCompare(b.relPath);
     });
   });
+
+  // 拡張子の絞り込み：比較の対象そのものを変えるので、条件が変わったら比較し直す
+  const ext = $derived<ExtFilter>(tab.extFilter ?? { mode: app.settings.folderMarkdownOnly ? 'md' : 'all', exts: '' });
+  function setExt(f: ExtFilter) {
+    const before = JSON.stringify(folderExtOptions(ext));
+    tab.extFilter = f;
+    if (JSON.stringify(folderExtOptions(f)) === before) return;
+    tab.selected = 0;
+    if (body) body.scrollTop = 0;
+    app.runFolderCompare(tab.id);
+  }
 
   // 絞り込みを変えたら、選択位置（一覧の何行目か）を先頭に戻す
   let lastFilter: string | null = null;
@@ -233,6 +244,31 @@
       <span class="root" title={tab.right}><span class="lr">右</span>{tab.right}</span>
     </div>
     <span class="sp"></span>
+    <label class="vh" for="fc-ext-{tab.id}">拡張子</label>
+    <select
+      id="fc-ext-{tab.id}"
+      class="input ext"
+      title="比較するファイルの拡張子：{describeExtFilter(ext)}（変えると比較し直します）"
+      value={ext.mode}
+      onchange={(e) => setExt({ ...ext, mode: (e.currentTarget as HTMLSelectElement).value as ExtMode })}
+    >
+      <option value="md">Markdown のみ</option>
+      <option value="all">すべてのファイル</option>
+      <option value="custom">拡張子を指定…</option>
+    </select>
+    {#if ext.mode === 'custom'}
+      <input
+        class="input exts"
+        class:bad={ext.exts.trim() !== '' && parseExts(ext.exts).length === 0}
+        spellcheck="false"
+        placeholder="例: md, txt, csv"
+        title="比較する拡張子をカンマか空白で区切って指定し、Enter で比較し直します（例: md, txt, csv）。空欄ならすべてのファイルを比較します"
+        aria-label="比較する拡張子"
+        value={ext.exts}
+        onchange={(e) => setExt({ ...ext, exts: (e.currentTarget as HTMLInputElement).value })}
+        onkeydown={(e) => e.key === 'Enter' && setExt({ ...ext, exts: (e.currentTarget as HTMLInputElement).value })}
+      />
+    {/if}
     <label class="search" title="ファイル名、またはフォルダーを含む相対パスの一部で絞り込みます（大文字・小文字は区別しません）。* は任意の文字列、? は任意の 1 文字、空白で区切るとすべてを含むもの">
       <Icon name="search" size={14} />
       <input
@@ -276,7 +312,7 @@
     <div class="tbody" role="grid" tabindex="0" bind:this={body} bind:clientHeight={viewH} onscroll={() => (scrollTop = body.scrollTop)} onkeydown={onKey}>
       {#if visible.length === 0}
         <div class="state muted">
-          {tab.result.entries.length === 0 ? (app.settings.folderMarkdownOnly ? '比較対象の Markdown ファイルがありません' : 'ファイルがありません') : tab.nameFilter?.trim() ? '名前に一致する項目はありません' : '表示条件に一致する項目はありません'}
+          {tab.result.entries.length === 0 ? (ext.mode === 'all' ? 'ファイルがありません' : `比較対象のファイル（${describeExtFilter(ext)}）がありません`) : tab.nameFilter?.trim() ? '名前に一致する項目はありません' : '表示条件に一致する項目はありません'}
         </div>
       {/if}
       <div class="spacer" style="height:{visible.length * ROW_H}px">
@@ -317,6 +353,26 @@
 </div>
 
 <style>
+  .ext {
+    height: 26px;
+    font-size: 12px;
+    max-width: 140px;
+  }
+  .exts {
+    width: 120px;
+    height: 26px;
+    font-size: 12px;
+  }
+  .bad {
+    border-color: var(--danger);
+  }
+  .vh {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
   .search {
     display: inline-flex;
     align-items: center;

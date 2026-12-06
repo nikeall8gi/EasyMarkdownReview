@@ -21,11 +21,14 @@ pub struct FolderCompareOptions {
     pub ignore_whitespace: bool,
     pub ignore_case: bool,
     pub recursive: bool,
+    /// 比較するファイルの拡張子（大文字小文字は区別しない。空なら markdown_only に従う）。
+    /// 「tar.gz」のような複数の拡張子も指定できる
+    pub extensions: Vec<String>,
 }
 
 impl Default for FolderCompareOptions {
     fn default() -> Self {
-        Self { markdown_only: true, ignore_eol: true, ignore_whitespace: false, ignore_case: false, recursive: true }
+        Self { markdown_only: true, ignore_eol: true, ignore_whitespace: false, ignore_case: false, recursive: true, extensions: Vec::new() }
     }
 }
 
@@ -98,6 +101,18 @@ fn meta_of(m: &fs::Metadata) -> EntryMeta {
     }
 }
 
+/// 拡張子の条件に合うファイルか（extensions の指定があればそちらを優先）
+fn file_wanted(name: &str, rel: &Path, opts: &FolderCompareOptions) -> bool {
+    if !opts.extensions.is_empty() {
+        let lower = name.to_lowercase();
+        return opts.extensions.iter().any(|x| {
+            let x = x.trim().trim_start_matches('*').trim_start_matches('.').to_lowercase();
+            !x.is_empty() && lower.len() > x.len() + 1 && lower.ends_with(&format!(".{}", x))
+        });
+    }
+    !opts.markdown_only || is_markdown(rel)
+}
+
 fn walk(root: &Path, rel: &Path, opts: &FolderCompareOptions, out: &mut BTreeMap<String, Item>) {
     let Ok(rd) = fs::read_dir(root.join(rel)) else { return };
     for entry in rd.flatten() {
@@ -107,7 +122,7 @@ fn walk(root: &Path, rel: &Path, opts: &FolderCompareOptions, out: &mut BTreeMap
             continue;
         }
         let rel_child = rel.join(&name);
-        if !m.is_dir() && opts.markdown_only && !is_markdown(&rel_child) {
+        if !m.is_dir() && !file_wanted(&name, &rel_child, opts) {
             continue;
         }
         let key = rel_child.to_string_lossy().replace('\\', "/");
@@ -337,6 +352,21 @@ mod tests {
         assert_eq!(status_of(&res, "eol.md"), Some(&EntryStatus::Different));
         assert_eq!(status_of(&res, "image.png"), Some(&EntryStatus::LeftOnly));
         assert_eq!(res.summary.left_only, 2);
+    }
+
+    #[test]
+    fn extension_list() {
+        let (l, r) = setup("e");
+        fs::write(l.join("data.csv"), "a,b").unwrap();
+        fs::write(r.join("data.csv"), "a,c").unwrap();
+        fs::write(l.join("arc.tar.gz"), "x").unwrap();
+        let opts = FolderCompareOptions { extensions: vec!["CSV".into(), "png".into(), ".tar.gz".into()], ..Default::default() };
+        let res = compare_folders(&l, &r, &opts).unwrap();
+        assert_eq!(status_of(&res, "data.csv"), Some(&EntryStatus::Different));
+        assert_eq!(status_of(&res, "image.png"), Some(&EntryStatus::LeftOnly));
+        assert_eq!(status_of(&res, "arc.tar.gz"), Some(&EntryStatus::LeftOnly));
+        assert_eq!(status_of(&res, "same.md"), None, "指定外の拡張子は比較しない");
+        assert_eq!(status_of(&res, "only_left"), Some(&EntryStatus::LeftOnly), "フォルダーは表示する");
     }
 
     #[test]

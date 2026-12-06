@@ -62,6 +62,8 @@ export interface FolderCompareOptions {
   ignoreWhitespace: boolean;
   ignoreCase: boolean;
   recursive: boolean;
+  /** 比較するファイルの拡張子（空なら markdownOnly に従う） */
+  extensions?: string[];
 }
 
 export interface IntegrationStatus {

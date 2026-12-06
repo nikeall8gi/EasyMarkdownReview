@@ -2,7 +2,7 @@
  * フォルダーツリー（PC・GitLab）の拡張子・名前の絞り込みと、ツアー用サンプルの検査。
  */
 import { describe, it, expect } from 'vitest';
-import { extMatches, filterTree, nameMatcher, parseExts, pathMatcher, sanitizeExtFilter, describeExtFilter } from '../src/lib/fileFilter';
+import { extMatches, filterTree, nameMatcher, parseExts, pathMatcher, sanitizeExtFilter, describeExtFilter, folderExtOptions } from '../src/lib/fileFilter';
 import { defaultSettings, mergeSettings } from '../src/lib/settings';
 import { displayPath, isTourPath, isVirtualPath, TOUR_PREFIX } from '../src/lib/api';
 
@@ -16,6 +16,8 @@ const SRC = import.meta.glob(
     '../src/components/CompareTabView.svelte',
     '../src/components/HelpView.svelte',
     '../src/lib/state/app.svelte.ts',
+    '../src/lib/types.ts',
+    '../src-tauri/src/folder.rs',
     '../release/README.md',
     '../README.md',
   ],
@@ -187,6 +189,28 @@ describe('フォルダー比較の名前の絞り込み', () => {
     expect(src('../release/README.md')).toMatch(/## 9\. フォルダーを比較する[\s\S]*名前で絞り込み[\s\S]*## 10\./);
     expect(src('../src/components/HelpView.svelte')).toContain('フォルダー比較の一覧も');
     expect(src('../README.md')).toMatch(/フォルダー比較.*名前/);
-    expect(src('../src/components/Tour.svelte')).toContain('フォルダー比較の一覧も名前で絞り込めます');
+    expect(src('../src/components/Tour.svelte')).toContain('フォルダー比較の一覧も拡張子と名前で絞り込めます');
+  });
+});
+
+describe('フォルダー比較の拡張子の絞り込み', () => {
+  it('比較エンジンに渡す条件', () => {
+    expect(folderExtOptions({ mode: 'md', exts: 'csv' })).toEqual({ markdownOnly: true, extensions: [] });
+    expect(folderExtOptions({ mode: 'all', exts: 'csv' })).toEqual({ markdownOnly: false, extensions: [] });
+    expect(folderExtOptions({ mode: 'custom', exts: '.MD, *.csv txt' })).toEqual({ markdownOnly: false, extensions: ['md', 'csv', 'txt'] });
+    // 空・正しくない指定はすべてのファイル（ツリーの「拡張子を指定…」と同じ）
+    expect(folderExtOptions({ mode: 'custom', exts: '' })).toEqual({ markdownOnly: false, extensions: [] });
+  });
+
+  it('画面で選べて、変えると比較し直す。ヘルプ・README で説明している', () => {
+    const v = src('../src/components/FolderCompareView.svelte');
+    expect(v).toContain('<option value="custom">拡張子を指定…</option>');
+    expect(v).toContain('app.runFolderCompare(tab.id)');
+    expect(src('../src/lib/state/app.svelte.ts')).toContain('...folderExtOptions(');
+    expect(src('../src/lib/types.ts')).toContain('extensions?: string[]');
+    expect(src('../src-tauri/src/folder.rs')).toContain('pub extensions: Vec<String>');
+    expect(src('../release/README.md')).toMatch(/## 9\. フォルダーを比較する[\s\S]*［拡張子］[\s\S]*## 10\./);
+    expect(src('../src/components/HelpView.svelte')).toContain('上の欄で拡張子');
+    expect(src('../README.md')).toMatch(/フォルダー比較.*拡張子/);
   });
 });

@@ -6,6 +6,7 @@ import { api, basename, dirname, displayPath, isGitlabPath, isTauri, isTourPath,
 import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME } from '../tourSample';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
+import { folderExtOptions, type ExtFilter } from '../fileFilter';
 import type { CommentAnchor, FolderCompareResult, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabTreeItem, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
 import type { IconName } from '../icons';
 import type { PreviewOptions } from '../../components/PreviewPane.svelte';
@@ -72,7 +73,7 @@ export interface FolderTab {
   diffIndex: number;
   diffCount: number;
   /** フォルダー比較の条件（未指定は設定の値） */
-  markdownOnly?: boolean;
+  extFilter?: ExtFilter;
   recursive?: boolean;
   /** 名前（またはフォルダーを含む相対パス）での絞り込み */
   nameFilter?: string;
@@ -446,7 +447,7 @@ class AppState {
       version: 0,
       diffIndex: -1,
       diffCount: 0,
-      markdownOnly: opts.markdownOnly,
+      extFilter: { mode: (opts.markdownOnly ?? this.settings.folderMarkdownOnly) ? 'md' : 'all', exts: '' },
       recursive: opts.recursive,
     };
     this.pushTab(tab);
@@ -461,7 +462,7 @@ class AppState {
     t.error = '';
     try {
       t.result = await api.compareFolders(t.left, t.right, {
-        markdownOnly: t.markdownOnly ?? this.settings.folderMarkdownOnly,
+        ...folderExtOptions(t.extFilter ?? { mode: this.settings.folderMarkdownOnly ? 'md' : 'all', exts: '' }),
         ignoreEol: this.settings.folderIgnoreEol,
         ignoreWhitespace: this.settings.ignoreWhitespace !== 'none',
         ignoreCase: this.settings.ignoreCase,
