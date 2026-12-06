@@ -128,7 +128,7 @@
           <span>対応</span>
           <div class="seg" role="radiogroup" aria-label="対応状況">
             <button class:on={status === 'open'} role="radio" aria-checked={status === 'open'} onclick={() => (status = 'open')}>未対応</button>
-            <button class:on={status === 'done'} role="radio" aria-checked={status === 'done'} onclick={() => (status = 'done')}><Icon name="check" size={14} />対応済</button>
+            <button class:on={status === 'done'} role="radio" aria-checked={status === 'done'} onclick={() => (status = 'done')}><Icon name="check" size={14} />対応済み</button>
           </div>
         </div>
         <textarea class="textarea small" rows="3" placeholder="対応内容（どう直したか・回答など。任意）" bind:value={response} aria-label="対応内容"></textarea>

@@ -105,7 +105,7 @@
       pinNote =
         r === 'pinned'
           ? 'タスクバーにピン留めしました。'
-          : 'Windows の仕様により、アプリから自動でタスクバーへピン留めすることはできません。スタートメニューに追加した「EasyMarkdownReview」を右クリック →「タスクバーにピン留めする」を選んでください（または起動中のタスクバーのアイコンを右クリック →「タスクバーにピン留めする」）。';
+          : 'Windows の制限で、自動ではピン留めできません。スタートメニューかタスクバーの「EasyMarkdownReview」を右クリック →「タスクバーにピン留めする」を選んでください。';
       integ = await api.integrationStatus();
     } catch (e) {
       app.toast(String(e), 'error', 6000);
@@ -169,7 +169,7 @@
         <div class="row">
           <div class="lbl">
             <strong>編集モード</strong>
-            <span>レビュー用途のため既定は<b>閲覧専用</b>です。有効にするとテキスト比較・ソース表示で編集、差分のコピー（Alt+→/←）、置換（Ctrl+H / Ctrl+R）、保存（Ctrl+S）ができます。</span>
+            <span>既定は<b>閲覧専用</b>です。オンにすると、テキスト比較・ソース表示で編集・差分のコピー・置換・保存ができます。</span>
           </div>
           <div class="ctl">
             <label class="switch"><input type="checkbox" bind:checked={s.editMode} onchange={save} /><span>{s.editMode ? '編集可能' : '閲覧専用'}</span></label>
@@ -230,7 +230,7 @@
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>比較のときに付ける側</strong><span>旧の指摘を旧に付けるか、新に付けて直ったか確かめるか。</span></div>
+          <div class="lbl"><strong>比較のときに付ける側</strong><span>右（新）に付けると、直ったかを新しい版で確かめられます。</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.reviewImportSide} onchange={save}>
               <option value="left">左（旧）に付ける</option>
@@ -295,7 +295,7 @@
       <section id="set-compare">
         <h3>比較</h3>
         <div class="row">
-          <div class="lbl"><strong>比較を開いたときの表示</strong><span>下のペインはツール バーの「下表示」ボタン（Ctrl+J）やペインの見出しでいつでも切り替えられます。</span></div>
+          <div class="lbl"><strong>比較を開いたときの表示</strong><span>開いた後も Ctrl+J で下のプレビュー差分を開閉できます。</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.defaultCompareView} onchange={save}>
               <option value="text">テキスト比較のみ（WinMerge 形式）</option>
@@ -315,7 +315,7 @@
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>変化点の色</strong><span>赤のみ（追加＝赤下線・削除＝赤取消線）か、追加を緑にするかを選びます。</span></div>
+          <div class="lbl"><strong>変化点の色</strong><span>追加は下線、削除は取消線で表示します。</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.diffColors} onchange={save}>
               <option value="red">赤（追加・削除とも赤）</option>
@@ -334,7 +334,7 @@
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>そのほかの無視設定</strong><span></span></div>
+          <div class="lbl"><strong>そのほか</strong><span></span></div>
           <div class="ctl col">
             <label class="chk"><input type="checkbox" bind:checked={s.ignoreCase} onchange={save} />大文字・小文字を無視</label>
             <label class="chk"><input type="checkbox" bind:checked={s.ignoreBlankLines} onchange={save} />空行を無視</label>
@@ -360,10 +360,10 @@
       <section id="set-mermaid">
         <h3>Mermaid 図</h3>
         <p class="desc">
-          図は Mermaid のみ対応しています（内蔵バージョン <b>{MERMAID_VERSION}</b>、外部から読み込みません）。古いバージョン向けに書かれた図や、よくある書き間違いは表示前に自動で補正し、<b>補正した内容を図の上に表示</b>します（ファイル自体は変更しません）。
+          図は Mermaid に対応しています（内蔵 <b>{MERMAID_VERSION}</b>。外部から読み込みません）。
         </p>
         <div class="row">
-          <div class="lbl"><strong>構文を自動補正して表示</strong><span>オフにすると、エラーのある図はエラー内容とソースを表示します。</span></div>
+          <div class="lbl"><strong>構文を自動補正して表示</strong><span>古い書き方や書き間違いを直して表示し、直した内容を図の上に示します（ファイルは変えません）。</span></div>
           <div class="ctl"><label class="switch"><input type="checkbox" checked={s.mermaidAutoFix} onchange={(e) => setMermaid('mermaidAutoFix', e.currentTarget.checked)} /><span>{s.mermaidAutoFix ? 'オン' : 'オフ'}</span></label></div>
         </div>
         <div class="row">
@@ -386,7 +386,7 @@
         <div class="row">
           <div class="lbl">
             <strong>エクスプローラーの右クリックメニュー</strong>
-            <span>ファイル・フォルダーの右クリックに「EasyMarkdownReview」→「左側として選択」「比較」「プレビューで開く」を追加します（現在のユーザーのみ・管理者権限不要）。Windows 11 では「その他のオプションを確認」の中に表示されます。</span>
+            <span>右クリックに「左側として選択」「比較」「プレビューで開く」を追加します（管理者権限は不要）。Windows 11 では「その他のオプションを確認」の中に出ます。</span>
           </div>
           <div class="ctl">
             <label class="switch"><input type="checkbox" checked={integ?.contextMenu ?? false} disabled={busy || !integ} onchange={(e) => run(() => api.setContextMenu(e.currentTarget.checked))} /><span>{integ?.contextMenu ? '追加済み' : '未追加'}</span></label>
@@ -421,11 +421,10 @@
           <div>
             <strong>開いた資料の内容が外部へ送られることはありません。</strong>
             <ul>
-              <li>アプリが自分で通信するのは <b>GitLab 連携だけ</b>です（設定した GitLab の 1 か所のみ。初回に承認ダイアログで許可した場合に限ります）。自動更新・利用統計・エラー送信はありません。</li>
-              <li>GitLab へ送るのはプロジェクト名・パス・コミットのハッシュ・ブランチ名と認証情報だけで、開いている文書の内容やコメントは送りません。アクセストークンは Windows の資格情報マネージャーに保存し、設定ファイルには書きません。</li>
-              <li>画面（WebView）からの通信は、コンテンツセキュリティポリシーとアプリ内の遮断機能の二重で禁止しています。Markdown 内の外部画像・外部スクリプトは読み込まず「外部画像（非表示）」と表示します。</li>
-              <li>Markdown 内のリンク（https:// など）をクリックしたときだけ、<b>確認ダイアログで許可した場合に限り</b>既定のブラウザーで開きます。</li>
-              <li>設定・コメントはこの PC の <code>{info?.dataDir ?? '%LOCALAPPDATA%\\EasyMarkdownReview'}</code> にのみ保存されます。</li>
+              <li>アプリが通信するのは、承認した <b>GitLab の 1 か所だけ</b>です。自動更新・利用統計・エラー送信はありません。</li>
+              <li>GitLab へ送るのはプロジェクト名・パス・ブランチ名などと認証情報だけで、文書の内容やコメントは送りません。トークンは Windows の資格情報マネージャーに保存します。</li>
+              <li>画面からの通信は二重に遮断しています。Markdown 内の外部画像・スクリプトは読み込みません。</li>
+              <li>設定・コメントはこの PC の <code>{info?.dataDir ?? '%LOCALAPPDATA%\\EasyMarkdownReview'}</code> にだけ保存します。</li>
             </ul>
           </div>
         </div>

@@ -40,8 +40,8 @@
     const [kl, kr] = await Promise.all([l ? api.pathKind(l) : Promise.resolve('' as const), r ? api.pathKind(r) : Promise.resolve('' as const)]);
     kinds = { left: kl, right: kr };
     if (!l) message = '比較するファイルまたはフォルダーを指定してください（ドラッグ＆ドロップもできます）';
-    else if (kl === 'none') message = '左側（1 番目）のパスが無効です！';
-    else if (kr === 'none') message = '右側（2 番目）のパスが無効です！';
+    else if (kl === 'none') message = '左側（1 番目）のパスが無効です';
+    else if (kr === 'none') message = '右側（2 番目）のパスが無効です';
     else if (kr && kl !== kr) message = 'ファイルとフォルダーは比較できません';
     else if (kl === 'dir' && !kr) message = '右側（2 番目）のフォルダーを指定してください';
     else if (kl === 'dir') message = '2 つのフォルダーを比較します';

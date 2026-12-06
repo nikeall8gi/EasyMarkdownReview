@@ -1,0 +1,12 @@
+---
+applyTo: "src-tauri/**"
+---
+
+# Rust（Tauri）側のルール
+
+- 通信できる先は `src-tauri/src/netpolicy.rs` の方針に従う。承認済みの GitLab 以外へ接続するコードを足さない。新しい通信先が本当に必要なときは、実装前にユーザーへ承認を求める。
+- 外部リンクを開くときは、必ず承認ダイアログ（`netpolicy::approval_message`）を通す。
+- GitLab のアクセストークンは Windows の資格情報マネージャーに保存し、設定ファイルやログに書かない。
+- 設定・コメントの保存先は `%LOCALAPPDATA%\EasyMarkdownReview`（`paths.rs`）。それ以外の場所へ勝手に書き込まない。
+- エラー文やダイアログの文章は日本語。
+- 変更したら `mise exec -- pnpm test:rust` を通す。CSP（`tauri.conf.json` の `app.security.csp`）を緩めない。

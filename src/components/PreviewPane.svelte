@@ -736,8 +736,8 @@
 <div class="pv-wrap">
   {#if renderedMode !== 'single'}
     <div class="pv-legend">
-      <span class="lg"><span class="sw ins">追加</span>赤下線・赤字</span>
-      <span class="lg"><span class="sw del">削除</span>赤取消線</span>
+      <span class="lg"><span class="sw ins">追加</span>下線</span>
+      <span class="lg"><span class="sw del">削除</span>取消線</span>
       <span class="lg"><span class="bar"></span>変更のある段落</span>
       <span class="muted">変更 {stats.modified} / 追加 {stats.added} / 削除 {stats.removed} ブロック</span>
     </div>

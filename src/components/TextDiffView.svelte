@@ -877,7 +877,7 @@
     {/if}
   </div>
   {#if tab.left && tab.right && tab.diffCount === 0}
-    <div class="same card"><Icon name="check" size={16} /> 2つのファイルは同一です{app.settings.ignoreWhitespace !== 'none' || app.settings.ignoreCase || app.settings.ignoreBlankLines ? '（無視設定を適用中）' : ''}</div>
+    <div class="same card"><Icon name="check" size={16} /> 2 つのファイルは同一です{app.settings.ignoreWhitespace !== 'none' || app.settings.ignoreCase || app.settings.ignoreBlankLines ? '（無視設定を適用中）' : ''}</div>
   {/if}
 </div>
 

@@ -188,7 +188,7 @@ pub async fn open_external(app: AppHandle, url: String) -> Result<bool, String> 
         &url,
         |u| {
             app.dialog()
-                .message(netpolicy::approval_message(u, "文書内のリンクを既定のブラウザで開こうとしています。"))
+                .message(netpolicy::approval_message(u, "文書内のリンクを既定のブラウザーで開こうとしています。"))
                 .title("外部アクセスの承認")
                 .kind(MessageDialogKind::Warning)
                 .buttons(MessageDialogButtons::OkCancelCustom("許可して開く".into(), "キャンセル".into()))

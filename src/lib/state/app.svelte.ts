@@ -186,6 +186,8 @@ export interface MenuItem {
   separator?: boolean;
   danger?: boolean;
   action?: () => void;
+  /** サブメニュー（右に開く） */
+  children?: MenuItem[];
 }
 
 export interface Toast {
@@ -431,8 +433,8 @@ class AppState {
     const r = tab.right.trim().replace(/^"|"$/g, '');
     if (!l) return '左側（1 番目）のファイルまたはフォルダーを指定してください';
     const [kl, kr] = await Promise.all([api.pathKind(l), r ? api.pathKind(r) : Promise.resolve('none' as const)]);
-    if (kl === 'none') return '左側（1 番目）のパスが無効です！';
-    if (r && kr === 'none') return '右側（2 番目）のパスが無効です！';
+    if (kl === 'none') return '左側（1 番目）のパスが無効です';
+    if (r && kr === 'none') return '右側（2 番目）のパスが無効です';
     if (r && kl !== kr) return 'ファイルとフォルダーは比較できません';
     const id = tab.id;
     if (kl === 'dir') {

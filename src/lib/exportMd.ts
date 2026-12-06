@@ -97,13 +97,13 @@ export function buildCommentsMarkdown(comments: ReviewComment[], ctx: ExportCont
   list.forEach((c, i) => {
     const quote = c.quote.length > 60 ? `${c.quote.slice(0, 60)}…` : c.quote;
     out.push(
-      `| ${i + 1} | ${escapeCell(c.categoryName)} | ${SIDE_LABEL[c.side] ?? c.side} | ${lineLabel(c)} | ${escapeCell(quote)} | ${escapeCell(c.body)} | ${escapeCell(c.author)} | ${fmtDate(c.createdAt)} | ${c.status === 'done' ? '対応済' : '未対応'} | ${escapeCell(c.response ?? '')} |`,
+      `| ${i + 1} | ${escapeCell(c.categoryName)} | ${SIDE_LABEL[c.side] ?? c.side} | ${lineLabel(c)} | ${escapeCell(quote)} | ${escapeCell(c.body)} | ${escapeCell(c.author)} | ${fmtDate(c.createdAt)} | ${c.status === 'done' ? '対応済み' : '未対応'} | ${escapeCell(c.response ?? '')} |`,
     );
   });
   out.push('', '## 詳細', '');
   list.forEach((c, i) => {
     out.push(`### ${i + 1}. [${c.categoryName}] ${c.fileName} ${lineLabel(c)}（${SIDE_LABEL[c.side] ?? c.side}）`, '', dataComment(c), '');
-    out.push(`- 記入者: ${c.author}　日時: ${fmtDate(c.createdAt)}　状態: ${c.status === 'done' ? '対応済' : '未対応'}　指摘元: ${c.origin === 'preview' ? 'プレビュー' : 'テキスト'}`, '');
+    out.push(`- 記入者: ${c.author}　日時: ${fmtDate(c.createdAt)}　状態: ${c.status === 'done' ? '対応済み' : '未対応'}　指摘元: ${c.origin === 'preview' ? 'プレビュー' : 'テキスト'}`, '');
     if (c.quote.trim()) out.push(quoteBlock(c.quote), '');
     out.push(c.body.trim() || '（本文なし）', '');
     if (c.response?.trim()) {

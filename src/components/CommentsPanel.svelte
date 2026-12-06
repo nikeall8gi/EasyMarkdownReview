@@ -173,7 +173,7 @@
           {#if c.quote}<div class="quote">{c.quote}</div>{/if}
           <div class="body">{c.body}</div>
           {#if c.response}<div class="resp"><b>対応</b>{c.response}</div>{/if}
-          <div class="meta">{c.author}・{fmt(c.createdAt)}{c.updatedAt ? '（編集済）' : ''}{c.status === 'done' ? '・対応済' : ''}</div>
+          <div class="meta">{c.author}・{fmt(c.createdAt)}{c.updatedAt ? '（編集済）' : ''}{c.status === 'done' ? '・対応済み' : ''}</div>
         </div>
       {/each}
     </div>
