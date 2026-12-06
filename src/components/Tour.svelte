@@ -26,7 +26,7 @@
     { sel: '[data-tour="diffpane"]', title: 'プレビュー差分', text: '「並列／見え消し」を切り替え。左右の境目をドラッグで幅を変えられます。', need: 'compare' },
     { sel: '[data-tour="nav"]', title: '差分へ移動', text: 'Alt+↓ で次、Alt+↑ で前の差分へ移動します。', need: 'compare' },
     { sel: '[data-tour="comment"]', title: 'コメントを追加', text: '本文を右クリック →「コメントを追加」でも書けます。', need: 'compare' },
-    { sel: '[data-tour="comments"]', title: 'コメント一覧', text: 'クリックで該当箇所へ。「Markdown で書き出し」でファイルに保存します。', need: 'compare' },
+    { sel: '[data-tour="comments"]', title: 'コメント一覧', text: 'ダブルクリックで対応を記入。書き出しと、過去の指摘の取り込みは下のボタンから。', need: 'compare' },
     { sel: '[data-tour="popup"]', title: 'ポップアップ', text: 'プレビューを別ウィンドウに出して、2 画面で並べられます。', need: 'compare' },
     { sel: '.cmdbar [data-tour="views"]', title: '表示の切り替え', text: '1 つのファイルを開いたときだけ出ます。プレビュー・ソース・分割を切り替えます（Ctrl+1/2/3）。', need: 'preview' },
     { sel: '[data-tour="gitlab-file-area"]', title: 'GitLab：ファイルを比較', text: 'Ctrl+Shift+G で開きます。ファイルを選び、ブランチの流れで左（旧）・右（新）の版を選んで［比較］。', need: 'gitlab-file' },

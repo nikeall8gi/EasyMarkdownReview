@@ -88,6 +88,15 @@
       ],
     },
     {
+      title: 'コメント・過去の指摘',
+      icon: 'comment',
+      cls: 'g1',
+      items: [
+        ['前回の指摘が直ったか確かめたい', '旧と新を比較し、コメント一覧の取り込みボタンで前回の書き出し md を読み込みます。新（右）に付けると、直った箇所を見ながら対応済みにできます。'],
+        ['書き出した md をどこに置くか決めたい', '設定 →「過去の指摘」で保存・検索するフォルダーを指定します。開いたときに自動で探すこともできます。'],
+      ],
+    },
+    {
       title: '表示・動作',
       icon: 'eye',
       cls: 'g3',
@@ -249,16 +258,16 @@
               <div class="mrow"><span class="cat" style="background:#D13438">指摘</span>8 行目</div>
               <div class="mrow done"><span class="cat" style="background:#0F6CBD">質問</span>15 行目<Icon name="check" size={14} /></div>
             </div>
-            <p>右側に並びます。クリックで該当箇所へ、✓ で対応済み、右クリックで編集・削除</p>
+            <p>クリックで該当箇所へ、✓ で対応済み。ダブルクリックで<b>対応内容</b>を記入</p>
           </div>
           <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={22} /></span>
           <div class="fstep card">
             <span class="no">4</span>
             <h3>書き出す</h3>
             <div class="mini mdtable">
-              <div class="tr th"><span>分類</span><span>行</span><span>コメント</span></div>
-              <div class="tr"><span>指摘</span><span>8</span><span>推奨と必須…</span></div>
-              <div class="tr"><span>質問</span><span>15</span><span>上限を上げ…</span></div>
+              <div class="tr th"><span>分類</span><span>コメント</span><span>対応</span></div>
+              <div class="tr"><span>指摘</span><span>推奨と必須…</span><span>追記済</span></div>
+              <div class="tr"><span>質問</span><span>上限を上げ…</span><span></span></div>
             </div>
             <p>「Markdown で書き出し」で表にして保存（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>）。コピーもできます</p>
           </div>
@@ -266,6 +275,7 @@
         <div class="tips">
           <div class="tip card"><Icon name="save" size={20} /><div><b>自動で保存</b><span>同じファイル（同じ組み合わせ）を開くと復元します。保存先はこの PC の中だけです。</span></div></div>
           <div class="tip card"><Icon name="user" size={20} /><div><b>記入者名</b><span>既定は Windows のログイン名です（設定 → 一般 → ユーザー名）。</span></div></div>
+          <div class="tip card"><Icon name="import" size={20} /><div><b>過去の指摘を取り込む</b><span>書き出した md を一覧の <Icon name="import" size={12} /> から読み戻し。表で直した状態・対応も反映。</span></div></div>
           <div class="tip card"><Icon name="tag" size={20} /><div><b>分類は自由に</b><span>指摘・質問・提案・誤字脱字・要確認。設定で名前と色を変えられます。</span></div></div>
         </div>
       {:else if cur === 'gitlab'}

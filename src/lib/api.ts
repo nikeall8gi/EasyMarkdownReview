@@ -49,7 +49,7 @@ export const api = {
   defaultUserName: () => invoke<string>('default_user_name'),
   loadReview: (key: string) => invoke<Partial<ReviewData>>('load_review', { key }),
   saveReview: (key: string, data: ReviewData) => invoke<void>('save_review', { key, data }),
-  exportMarkdown: (defaultName: string, content: string) => invoke<string | null>('export_markdown', { defaultName, content }),
+  exportMarkdown: (defaultName: string, content: string, defaultDir: string | null = null) => invoke<string | null>('export_markdown', { defaultName, content, defaultDir }),
   getSelectedLeft: () => invoke<string | null>('get_selected_left'),
   setSelectedLeft: (path: string | null) => invoke<void>('set_selected_left', { path }),
   openExternal: (url: string) => invoke<boolean>('open_external', { url }),

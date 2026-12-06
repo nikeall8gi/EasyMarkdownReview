@@ -13,7 +13,32 @@ export interface ExportContext {
   includeDone?: boolean;
 }
 
-const SIDE_LABEL: Record<string, string> = { left: '左（旧）', right: '右（新）', single: '本文' };
+export const SIDE_LABEL: Record<string, string> = { left: '左（旧）', right: '右（新）', single: '本文' };
+
+/** 取り込み時に「このアプリの書き出し」と分かる印（画面には表示されない） */
+export const REVIEW_MARK = '<!-- emr:review v1 -->';
+/** 詳細の中で、対応内容の始まりを表す行 */
+export const RESPONSE_HEAD = '**対応**';
+const DATA_PREFIX = '<!-- emr:comment ';
+
+/** 取り込み用に、コメントの全項目を HTML コメント（表示されない）に入れる。`-->` が中に出ないよう < > はエスケープ */
+function dataComment(c: ReviewComment): string {
+  const { id, side, fileName, lineStart, lineEnd, quote, categoryId, categoryName, author, body, createdAt, updatedAt, status, origin, response, respondedBy, respondedAt } = c;
+  const json = JSON.stringify({ id, side, fileName, lineStart, lineEnd, quote, categoryId, categoryName, author, body, createdAt, updatedAt, status, origin, response, respondedBy, respondedAt });
+  return `${DATA_PREFIX}${json.replace(/</g, '\\u003c').replace(/>/g, '\\u003e')} -->`;
+}
+
+/** dataComment の行を読む（このアプリの書き出しでなければ null） */
+export function parseDataComment(line: string): Partial<ReviewComment> | null {
+  const t = line.trim();
+  if (!t.startsWith(DATA_PREFIX) || !t.endsWith('-->')) return null;
+  try {
+    const v = JSON.parse(t.slice(DATA_PREFIX.length, -3).trim());
+    return v && typeof v === 'object' ? (v as Partial<ReviewComment>) : null;
+  } catch {
+    return null;
+  }
+}
 
 export function escapeCell(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
@@ -48,7 +73,7 @@ export function buildCommentsMarkdown(comments: ReviewComment[], ctx: ExportCont
   const list = sortComments(comments.filter((c) => ctx.includeDone !== false || c.status !== 'done'));
   const now = ctx.now ?? new Date();
   const out: string[] = [];
-  out.push(`# レビューコメント一覧: ${ctx.title}`, '');
+  out.push(`# レビューコメント一覧: ${ctx.title}`, '', REVIEW_MARK, '');
   if (ctx.singlePath) out.push(`- 対象: \`${ctx.singlePath}\``);
   if (ctx.leftPath) out.push(`- 左（旧）: \`${ctx.leftPath}\``);
   if (ctx.rightPath) out.push(`- 右（新）: \`${ctx.rightPath}\``);
@@ -67,20 +92,24 @@ export function buildCommentsMarkdown(comments: ReviewComment[], ctx: ExportCont
   }
 
   out.push('## 一覧', '');
-  out.push('| No | 分類 | 対象 | 行 | 該当箇所 | コメント | 記入者 | 日時 | 状態 |');
-  out.push('|---:|---|---|---|---|---|---|---|---|');
+  out.push('| No | 分類 | 対象 | 行 | 該当箇所 | コメント | 記入者 | 日時 | 状態 | 対応 |');
+  out.push('|---:|---|---|---|---|---|---|---|---|---|');
   list.forEach((c, i) => {
     const quote = c.quote.length > 60 ? `${c.quote.slice(0, 60)}…` : c.quote;
     out.push(
-      `| ${i + 1} | ${escapeCell(c.categoryName)} | ${SIDE_LABEL[c.side] ?? c.side} | ${lineLabel(c)} | ${escapeCell(quote)} | ${escapeCell(c.body)} | ${escapeCell(c.author)} | ${fmtDate(c.createdAt)} | ${c.status === 'done' ? '対応済' : '未対応'} |`,
+      `| ${i + 1} | ${escapeCell(c.categoryName)} | ${SIDE_LABEL[c.side] ?? c.side} | ${lineLabel(c)} | ${escapeCell(quote)} | ${escapeCell(c.body)} | ${escapeCell(c.author)} | ${fmtDate(c.createdAt)} | ${c.status === 'done' ? '対応済' : '未対応'} | ${escapeCell(c.response ?? '')} |`,
     );
   });
   out.push('', '## 詳細', '');
   list.forEach((c, i) => {
-    out.push(`### ${i + 1}. [${c.categoryName}] ${c.fileName} ${lineLabel(c)}（${SIDE_LABEL[c.side] ?? c.side}）`, '');
+    out.push(`### ${i + 1}. [${c.categoryName}] ${c.fileName} ${lineLabel(c)}（${SIDE_LABEL[c.side] ?? c.side}）`, '', dataComment(c), '');
     out.push(`- 記入者: ${c.author}　日時: ${fmtDate(c.createdAt)}　状態: ${c.status === 'done' ? '対応済' : '未対応'}　指摘元: ${c.origin === 'preview' ? 'プレビュー' : 'テキスト'}`, '');
     if (c.quote.trim()) out.push(quoteBlock(c.quote), '');
     out.push(c.body.trim() || '（本文なし）', '');
+    if (c.response?.trim()) {
+      const who = [c.respondedBy, c.respondedAt ? fmtDate(c.respondedAt) : ''].filter(Boolean).join('　');
+      out.push(`${RESPONSE_HEAD}${who ? `（${who}）` : ''}`, '', c.response.trim(), '');
+    }
   });
   return out.join('\n');
 }
