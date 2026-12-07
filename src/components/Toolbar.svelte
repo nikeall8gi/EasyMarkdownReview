@@ -84,6 +84,24 @@
     ]);
   }
 
+  /** ブックマークのメニュー：付ける・外す、次・前、付いている行の一覧（クリックで移動） */
+  function bookmarkMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const c = app.controller();
+    const list = c?.bookmarks?.() ?? [];
+    app.openMenu(r.left, r.bottom + 4, [
+      { label: 'カーソルのある行に付ける／外す', icon: 'bookmark', shortcut: 'Ctrl+F2', action: () => c?.toggleBookmark?.() },
+      { label: '次のブックマーク', icon: 'down', shortcut: 'F2', disabled: !list.length, action: () => c?.nextBookmark?.(1) },
+      { label: '前のブックマーク', icon: 'up', shortcut: 'Shift+F2', disabled: !list.length, action: () => c?.nextBookmark?.(-1) },
+      { separator: true },
+      ...(list.length
+        ? list.map((b): MenuItem => ({ label: `${b.side === 'left' ? '左' : '右'} ${b.line} 行目　${b.text || '（空行）'}`, icon: b.side === 'left' ? 'left' : 'right', action: () => c?.gotoBookmark?.(b.side, b.line) }))
+        : [{ label: '付いていません（行番号の左をクリックでも付けられます）', disabled: true } as MenuItem]),
+      { separator: true },
+      { label: 'すべて外す', icon: 'trash', shortcut: 'Ctrl+Shift+F2', disabled: !list.length, action: () => c?.clearBookmarks?.() },
+    ]);
+  }
+
   function commentHere() {
     const c = app.controller()?.commentAtCursor?.();
     if (c && t) app.openCommentDialog(t.id, c);
@@ -93,7 +111,7 @@
 </script>
 
 <div class="cmdbar" role="toolbar" aria-label="コマンド">
-  <button class="btn subtle" onclick={openMenu} data-tour="open" title="開く（ファイル・比較・フォルダー）">
+  <button class="btn subtle" onclick={openMenu} data-tour="open" title="開く（ファイル・比較・フォルダー） (Ctrl+O)">
     <Icon name="folderOpen" />開く<Icon name="chevronDown" size={12} />
   </button>
 
@@ -115,6 +133,9 @@
       <button class="btn subtle icon" title="次の差分 (Alt+↓)" onclick={() => app.controller()?.next()}><Icon name="down" /></button>
       <button class="btn subtle icon" title="最後の差分 (Alt+End)" onclick={() => app.controller()?.last()}><Icon name="last" /></button>
     </div>
+    {#if t?.kind === 'compare'}
+      <button class="btn subtle" title="ブックマーク（付ける・移動・一覧） (Ctrl+F2 / F2)" onclick={bookmarkMenu} data-tour="bookmark"><Icon name="bookmark" />ブックマーク</button>
+    {/if}
     {#if t?.kind === 'compare' && t.view === 'text'}
       <div class="grp">
         <button class="btn subtle icon" title="右へコピー (Alt+→)" disabled={!app.settings.editMode} onclick={() => app.controller()?.copyToRight?.(false)}><Icon name="copyRight" /></button>

@@ -74,6 +74,7 @@ export const ICONS = {
   goTo: 'M3 10h11M10.5 6 14.5 10l-4 4M17 4v12',
   branch: 'M6 3.5v13M6 16.5a1.8 1.8 0 1 0 0-.1M6 5.3a1.8 1.8 0 1 0 0-.1M14 7.3a1.8 1.8 0 1 0 0-.1M14 7.5c0 4-8 3-8 7',
   merge: 'M6 3.5v13M6 5.3a1.8 1.8 0 1 0 0-.1M6 16.5a1.8 1.8 0 1 0 0-.1M14 14.7a1.8 1.8 0 1 0 0-.1M14 13c0-4-3-6-8-6.5',
+  bookmark: 'M6 3.5h8v13l-4-3-4 3z',
 } as const;
 
 export type IconName = keyof typeof ICONS;

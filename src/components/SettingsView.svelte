@@ -181,11 +181,11 @@
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>テーマ</strong><span>システム設定に合わせるか、ライト / ダークを選びます。</span></div>
+          <div class="lbl"><strong>テーマ</strong><span>既定はライトです。ダーク、または Windows の設定に合わせることもできます。</span></div>
           <div class="ctl">
-            <select class="select" bind:value={s.theme} onchange={save}>
+            <select class="select" bind:value={s.theme} onchange={() => ((s.themeChosen = true), save())}>
+              <option value="light">ライト（既定）</option>
               <option value="system">システム設定に合わせる</option>
-              <option value="light">ライト</option>
               <option value="dark">ダーク</option>
             </select>
           </div>

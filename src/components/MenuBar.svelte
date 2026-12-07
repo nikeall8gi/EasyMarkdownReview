@@ -41,8 +41,11 @@
   const s = $derived(app.settings);
   const t = $derived(app.active);
   const ctl = () => app.controller();
-  const isText = $derived(t?.kind === 'compare' && t.view === 'text' && !!t.left && !!t.right);
   const isCompare = $derived(t?.kind === 'compare' && !!t.left && !!t.right);
+  /** テキスト比較が表示されている（下にプレビュー差分を開いていても上に表示される） */
+  const isText = $derived(isCompare);
+  /** メニューを開くたびに増やす。表示中の画面の操作（コントローラー）は状態の変化として伝わらないため、開いた時点で読み直す */
+  let openSeq = $state(0);
   const canEdit = $derived(app.settings.editMode && (isText || (t?.kind === 'preview' && t.pview !== 'preview')));
 
   async function openFolderInTree() {
@@ -78,6 +81,7 @@
     app.update(k, !app.settings[k]);
 
   const menus = $derived.by((): { title: string; key: string; items: MItem[] }[] => {
+    void openSeq;
     const c = ctl();
     const doc = isDocTab(t);
     return [
@@ -257,6 +261,7 @@
   const enabled = (list: MItem[]) => list.map((it, i) => (!it.separator && !it.disabled ? i : -1)).filter((i) => i >= 0);
 
   export function openMenu(i: number) {
+    openSeq++;
     open = i;
     focusIdx = enabled(menus[i].items)[0] ?? -1;
     subOpen = -1;

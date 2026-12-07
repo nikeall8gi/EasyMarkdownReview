@@ -180,3 +180,18 @@ describe('Mermaid 図の差分の案内', () => {
     expect(popup).toContain('テキスト比較とスクロール連動');
   });
 });
+
+describe('ブックマークの案内', () => {
+  const SRC = import.meta.glob('../src/**/*.svelte', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+  it('ツールバー・ツアー・ヘルプ・README で、付け方・移動・一覧を案内する', () => {
+    const bar = SRC['../src/components/Toolbar.svelte'];
+    expect(bar).toContain('data-tour="bookmark"');
+    expect(bar).toContain('function bookmarkMenu');
+    expect(SRC['../src/components/Tour.svelte']).toContain('[data-tour="bookmark"]');
+    expect(SRC['../src/components/HelpView.svelte']).toContain('行番号の左をクリック');
+    for (const k of ['行番号の左をクリック', '［ブックマーク］']) {
+      expect(DOCS['../release/README.md'], k).toContain(k);
+      expect(DOCS['../README.md'], k).toContain(k);
+    }
+  });
+});

@@ -18,6 +18,8 @@ export interface Settings {
   categories: Category[];
   editMode: boolean;
   theme: 'system' | 'light' | 'dark';
+  /** 利用者がテーマを選んだことがあるか（既定をライトに変えたとき、選んでいない人だけライトにするため） */
+  themeChosen: boolean;
   uiFontFamily: string;
   uiFontSize: number;
   codeFontFamily: string;
@@ -142,7 +144,8 @@ export function defaultSettings(userName = ''): Settings {
     userName,
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
     editMode: false,
-    theme: 'system',
+    theme: 'light',
+    themeChosen: false,
     uiFontFamily: DEFAULT_FONTS.ui,
     uiFontSize: 14,
     codeFontFamily: DEFAULT_FONTS.code,
@@ -227,6 +230,9 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.previewSplitRatio = clampRatio(s.previewSplitRatio, 0.5);
   s.gitlabSplitRatio = clampRatio(s.gitlabSplitRatio, GITLAB_SPLIT_DEFAULT);
   if (s.memoryMode !== 'large') s.memoryMode = 'standard';
+  if (s.theme !== 'system' && s.theme !== 'light' && s.theme !== 'dark') s.theme = 'light';
+  // 既定のテーマを「システム設定に合わせる」から「ライト」に変えた。自分で選んでいない人はライトにする
+  if (!s.themeChosen && s.theme === 'system') s.theme = 'light';
   // 旧設定 treeShowAll からの移行
   s.treeFilter = 'treeFilter' in (saved ?? {}) ? sanitizeExtFilter(s.treeFilter) : { mode: s.treeShowAll ? 'all' : 'md', exts: '' };
   s.gitlabFilter = sanitizeExtFilter(s.gitlabFilter);
