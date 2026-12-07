@@ -10,7 +10,7 @@
   import { changeKind, changeLabel } from '../lib/gitlabCsv';
   import { SAMPLE_COMMITS, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS } from '../lib/gitlabSample';
 
-  let { onTour, onSample }: { onTour: () => void; onSample?: () => void } = $props();
+  let { onTour, onSample, initialTab = 'start' }: { onTour: () => void; onSample?: () => void; initialTab?: string } = $props();
 
   const tabs = [
     { id: 'start', label: 'はじめに' },
@@ -20,7 +20,13 @@
     { id: 'keys', label: 'ショートカット' },
     { id: 'faq', label: 'よくある質問' },
   ] as const;
-  let cur = $state<(typeof tabs)[number]['id']>('start');
+  type TabId = (typeof tabs)[number]['id'];
+  let cur = $state<TabId>('start');
+  // 開いたときのページ（［ヘルプ］→［ショートカット一覧］ならショートカット）
+  $effect(() => {
+    const t = tabs.find((x) => x.id === initialTab);
+    cur = t ? t.id : 'start';
+  });
 
   const keys: [string, string][][] = [
     [
@@ -240,6 +246,14 @@
               <span class="mmbox m-chg"><span class="del">課</span><span class="ins">部</span>長が承認</span>
             </div>
             <p><b>変わった文字だけ</b>に下線・取消線。文字が変わった図形は<b class="orange">橙の枠</b>。見え消しでは<b>図をクリック</b>で変更前の図、右上の［拡大］で大きく表示。</p>
+          </div>
+          <div class="lg card">
+            <h3><Icon name="bookmark" />ブックマーク</h3>
+            <div class="bmdemo" aria-hidden="true">
+              <div class="bmrow"><span class="bmg"></span><span class="bmno">11</span><span>- 立替経費精算</span></div>
+              <div class="bmrow on"><span class="bmg"><Icon name="bookmark" size={12} /></span><span class="bmno">12</span><span>## 3. 承認フロー</span></div>
+            </div>
+            <p><b>行番号の左をクリック</b>（<kbd>Ctrl</kbd>+<kbd>F2</kbd>）で印。<kbd>F2</kbd> で次の印へ。ツールバーの［ブックマーク］で一覧から移動。</p>
           </div>
         </div>
       {:else if cur === 'comment'}
@@ -594,6 +608,32 @@
     gap: 8px;
     margin: 4px 0 8px;
     font-size: 12px;
+  }
+  .bmdemo {
+    margin: 4px 0 8px;
+    border: 1px solid var(--stroke2);
+    border-radius: 4px;
+    font: 12px/22px var(--font-mono, monospace);
+    background: var(--bg1);
+  }
+  .bmrow {
+    display: flex;
+    gap: 6px;
+  }
+  .bmrow.on {
+    background: var(--bg3);
+  }
+  .bmg {
+    width: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--brand);
+  }
+  .bmno {
+    width: 20px;
+    text-align: right;
+    color: var(--fg3);
   }
   .mmbox {
     padding: 4px 10px;

@@ -32,6 +32,12 @@
   let findbar = $state<FindDialog | null>(null);
   let menubar = $state<MenuBar | null>(null);
   let settingsSection = $state('general');
+  /** 使い方を開くときに表示するページ（ショートカット一覧など） */
+  let helpTab = $state('start');
+  $effect(() => {
+    // 閉じたら次は「はじめに」から（F1・［使い方］で開いたとき）
+    if (app.overlay !== 'help') helpTab = 'start';
+  });
   let blockedCount = $state(0);
   let dragging = $state(false);
   let gotoValue = $state('');
@@ -119,7 +125,10 @@
       settingsSection = section;
       app.overlay = 'settings';
     },
-    openHelp: () => (app.overlay = 'help'),
+    openHelp: (tab = 'start') => {
+      helpTab = tab;
+      app.overlay = 'help';
+    },
     startTour: () => {
       app.overlay = 'none';
       app.tourStep = 0;
@@ -576,6 +585,7 @@
     <SettingsView initialSection={settingsSection} />
   {:else if app.overlay === 'help'}
     <HelpView
+      initialTab={helpTab}
       onTour={() => {
         app.overlay = 'none';
         app.tourStep = 0;

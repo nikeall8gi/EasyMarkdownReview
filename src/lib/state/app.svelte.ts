@@ -199,6 +199,9 @@ export interface ViewController {
   toggleBookmark?(): void;
   nextBookmark?(dir: 1 | -1): void;
   clearBookmarks?(): void;
+  /** 付いているブックマーク（右（新）の行の順） */
+  bookmarks?(): { side: 'left' | 'right'; line: number; text: string }[];
+  gotoBookmark?(side: 'left' | 'right', line: number): void;
 }
 
 export interface MenuItem {

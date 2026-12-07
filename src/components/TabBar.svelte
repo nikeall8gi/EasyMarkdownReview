@@ -47,10 +47,11 @@
 <style>
   .tabbar {
     display: flex;
-    gap: 2px;
+    gap: 3px;
     padding: 4px 6px 0;
     background: var(--canvas);
-    border-bottom: 1px solid var(--stroke2);
+    /* 下の線は影で描く（選択中のタブがこの線を隠して本文とつながる。overflow で枠線がはみ出せないため） */
+    box-shadow: inset 0 -1px 0 var(--stroke1);
     overflow-x: auto;
     scrollbar-width: thin;
     flex: none;
@@ -62,7 +63,12 @@
     max-width: 280px;
     height: 32px;
     padding: 0 4px 0 10px;
+    /* タブどうしの境目が分かるよう、どのタブにも枠線を付ける */
+    border: 1px solid var(--stroke1);
+    border-bottom: 0;
     border-radius: var(--radius-l) var(--radius-l) 0 0;
+    background: var(--bg2);
+    box-shadow: inset 0 -1px 0 var(--stroke1);
     color: var(--fg2);
     cursor: default;
     flex: none;
@@ -74,7 +80,8 @@
   .tab.on {
     background: var(--bg1);
     color: var(--fg1);
-    box-shadow: 0 -1px 0 var(--stroke2), 1px 0 0 var(--stroke2), -1px 0 0 var(--stroke2);
+    /* 選択中のタブは下の線を消して本文とつなげる */
+    box-shadow: none;
   }
   .tab.on::after {
     content: '';

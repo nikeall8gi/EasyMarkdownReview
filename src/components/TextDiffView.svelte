@@ -196,6 +196,7 @@
     domEventHandlers: {
       mousedown(view, line) {
         view.dispatch({ effects: toggleBm.of(line.from) });
+        bmToast(view, view.state.doc.lineAt(line.from).number);
         return true;
       },
     },
@@ -210,21 +211,83 @@
     for (const it = v.state.field(bmField).iter(); it.value; it.next()) out.push(v.state.doc.lineAt(it.from).number);
     return out;
   }
+  /** 付けた・外したことを知らせる（付いたかどうか分かるように） */
+  function bmToast(v: EditorView, line: number) {
+    const on = bookmarkLines(v).includes(line);
+    const side = v === mv?.a ? '左' : '右';
+    app.toast(on ? `${side} ${line} 行目にブックマークを付けました（F2 で次・Shift+F2 で前へ移動）` : `${side} ${line} 行目のブックマークを外しました`, 'info', 2200);
+  }
   function toggleBookmark() {
     const v = lastFocused ?? mv?.b;
     if (!v) return;
-    v.dispatch({ effects: toggleBm.of(v.state.doc.lineAt(v.state.selection.main.head).from) });
+    const line = v.state.doc.lineAt(v.state.selection.main.head);
+    v.dispatch({ effects: toggleBm.of(line.from) });
+    bmToast(v, line.number);
   }
+  /** 左右のブックマークを、右（新）の行の順に並べたもの */
+  function allBookmarks(): { view: EditorView; side: 'left' | 'right'; line: number; key: number; text: string }[] {
+    if (!mv) return [];
+    const out: { view: EditorView; side: 'left' | 'right'; line: number; key: number; text: string }[] = [];
+    for (const [view, side] of [[mv.a, 'left'], [mv.b, 'right']] as const) {
+      for (const line of bookmarkLines(view)) {
+        const key = side === 'right' ? line : mapLine(view, line);
+        out.push({ view, side, line, key: key + (side === 'left' ? -0.5 : 0), text: view.state.doc.line(line).text.trim().slice(0, 60) });
+      }
+    }
+    return out.sort((x, y) => x.key - y.key);
+  }
+  function gotoBookmark(view: EditorView, line: number) {
+    const pos = view.state.doc.line(Math.min(line, view.state.doc.lines)).from;
+    view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
+    view.focus();
+    lastFocused = view;
+    syncOtherCursor(view);
+  }
+  /** 次・前のブックマークへ（左右どちらに付けたものも、行の順にたどる） */
   function nextBookmark(dir: 1 | -1) {
     const v = lastFocused ?? mv?.b;
-    if (!v) return;
-    const lines = bookmarkLines(v);
-    if (!lines.length) return app.toast('ブックマークはありません（Ctrl+F2 で設定）', 'info', 2000);
-    const cur = v.state.doc.lineAt(v.state.selection.main.head).number;
-    const n = dir > 0 ? (lines.find((l) => l > cur) ?? lines[0]) : ([...lines].reverse().find((l) => l < cur) ?? lines[lines.length - 1]);
-    const pos = v.state.doc.line(n).from;
-    v.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
-    v.focus();
+    if (!v || !mv) return;
+    const list = allBookmarks();
+    if (!list.length) return app.toast('ブックマークはありません（行番号の左をクリック、または Ctrl+F2 で付けます）', 'info', 2600);
+    const curLine = v.state.doc.lineAt(v.state.selection.main.head).number;
+    const cur = (v === mv.b ? curLine : mapLine(v, curLine)) + (v === mv.a ? -0.5 : 0);
+    const n = dir > 0 ? (list.find((b) => b.key > cur) ?? list[0]) : ([...list].reverse().find((b) => b.key < cur) ?? list[list.length - 1]);
+    gotoBookmark(n.view, n.line);
+  }
+
+  // ---------------------------------------------------------------- 左右の対応する行（カーソル行をそろえる）
+  /** 差分の行数（chunk の片側が何行目から何行あるか） */
+  function span(doc: EditorState['doc'], from: number, to: number): { start: number; count: number } {
+    const len = doc.length;
+    const start = doc.lineAt(Math.min(from, len)).number;
+    if (to <= from) return { start, count: 0 };
+    const end = doc.lineAt(Math.min(to - 1, len)).number;
+    return { start, count: Math.max(0, end - start + 1) };
+  }
+  /** view の line 行目に対応する、反対側の行番号 */
+  function mapLine(view: EditorView, line: number): number {
+    if (!mv) return line;
+    const fromA = view === mv.a;
+    const src = view.state.doc;
+    const dst = (fromA ? mv.b : mv.a).state.doc;
+    let delta = 0;
+    for (const c of chunks()) {
+      const a = span(src, fromA ? c.fromA : c.fromB, fromA ? c.toA : c.toB);
+      const b = span(dst, fromA ? c.fromB : c.fromA, fromA ? c.toB : c.toA);
+      if (line < a.start) break;
+      if (line < a.start + a.count) return Math.min(dst.lines, b.count ? b.start + Math.min(line - a.start, b.count - 1) : b.start);
+      delta = b.start + b.count - (a.start + a.count);
+    }
+    return Math.max(1, Math.min(dst.lines, line + delta));
+  }
+  /** カーソルを動かした側に合わせて、反対側のカーソルも対応する行へ（左右で違う行が強調されないように） */
+  function syncOtherCursor(view: EditorView) {
+    if (!mv) return;
+    const other = view === mv.a ? mv.b : mv.a;
+    const target = mapLine(view, view.state.doc.lineAt(view.state.selection.main.head).number);
+    const sel = other.state.selection.main;
+    if (sel.empty && other.state.doc.lineAt(sel.head).number === target) return;
+    other.dispatch({ selection: { anchor: other.state.doc.line(target).from } });
   }
 
   // ---------------------------------------------------------------- 選択中の差分（赤）
@@ -341,7 +404,10 @@
           clearTimeout(syncTimer[side]);
           syncTimer[side] = setTimeout(() => app.setDocText(tab.id, side, view.state.doc.toString()), 250);
         }
-        if (u.selectionSet && u.view.hasFocus && !u.docChanged) syncCurrentFromCursor(u.view);
+        if (u.selectionSet && u.view.hasFocus && !u.docChanged) {
+          syncCurrentFromCursor(u.view);
+          syncOtherCursor(u.view);
+        }
         if (u.docChanged || u.geometryChanged || u.viewportChanged) scheduleMeasure();
       }),
       EditorView.domEventHandlers({
@@ -744,16 +810,29 @@
         const c = list[current] ?? list[cursorChunkIndex(v, true)];
         if (!c) return app.toast('差分はありません', 'info', 1500);
         const left = v === mv.a;
-        const from = left ? c.fromA : c.fromB;
-        const to = Math.max(from, (left ? c.toA : c.toB) - 1);
+        let from = left ? c.fromA : c.fromB;
+        let to = Math.max(from, (left ? c.toA : c.toB) - 1);
+        // 行内差異（変わった文字）だけを選ぶ。この側に変わった文字がない（反対側だけの追加など）ときは差分の行全体
+        const parts = c.changes.filter((ch) => (left ? ch.toA > ch.fromA : ch.toB > ch.fromB));
+        if (parts.length) {
+          const base = left ? c.fromA : c.fromB;
+          from = base + (left ? parts[0].fromA : parts[0].fromB);
+          to = base + (left ? parts[parts.length - 1].toA : parts[parts.length - 1].toB);
+        }
         v.dispatch({ selection: { anchor: from, head: Math.min(to, v.state.doc.length) }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
         v.focus();
       },
       toggleBookmark,
       nextBookmark,
       clearBookmarks() {
+        const n = allBookmarks().length;
         mv?.a.dispatch({ effects: clearBm.of(null) });
         mv?.b.dispatch({ effects: clearBm.of(null) });
+        app.toast(n ? `ブックマークを ${n} 件外しました` : 'ブックマークはありません', 'info', 1800);
+      },
+      bookmarks: () => allBookmarks().map(({ side, line, text }) => ({ side, line, text })),
+      gotoBookmark(side, line) {
+        if (mv) gotoBookmark(side === 'left' ? mv.a : mv.b, line);
       },
     };
     app.controllers.set(tab.id, ctl);
@@ -1029,6 +1108,16 @@
   .host :global(.cm-emr-bmgutter) {
     width: 14px;
     cursor: pointer;
+  }
+  .host :global(.cm-emr-bmgutter .cm-gutterElement:not(:has(.cm-emr-bm)):hover::before) {
+    content: '';
+    display: block;
+    width: 10px;
+    height: 12px;
+    margin: 0.3em 0 0 2px;
+    background: #0f6cbd;
+    opacity: 0.3;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
   }
   .host :global(.cm-emr-bm) {
     display: block;

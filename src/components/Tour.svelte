@@ -25,6 +25,7 @@
     { sel: '[data-tour="bottompane"]', title: '下のプレビュー差分', text: '見た目のままの差分を、下に開いたり閉じたりします（Ctrl+J）。', need: 'compare' },
     { sel: '[data-tour="diffpane"]', title: 'プレビュー差分', text: '並列／見え消しを切り替え。左右の境目をドラッグで幅を変更。図は右上の［拡大］で大きく。', need: 'compare' },
     { sel: '[data-tour="nav"]', title: '差分へ移動', text: 'Alt+↓ で次、Alt+↑ で前の差分へ移動します。', need: 'compare' },
+    { sel: '[data-tour="bookmark"]', title: 'ブックマーク', text: '気になる行に印。行番号の左をクリックか Ctrl+F2。F2 で次の印へ移動します。', need: 'compare' },
     { sel: '[data-tour="comment"]', title: 'コメントを追加', text: '本文を右クリック →「コメントを追加」でも書けます。', need: 'compare' },
     { sel: '[data-tour="comments"]', title: 'コメント一覧', text: 'ダブルクリックで対応（未対応／対応済と内容）を記入。下のボタンで md に書き出せます。', need: 'compare' },
     { sel: '[data-tour="comment-import"]', title: '過去の指摘を取り込む', text: '書き出した md を読み戻し、前回の指摘を旧・新どちらかに付けます。直ったら対応済みに。', need: 'compare' },

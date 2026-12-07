@@ -84,6 +84,15 @@ describe('コメント一覧の Markdown 出力', () => {
 });
 
 describe('設定', () => {
+  it('既定のテーマはライト。自分で選んでいない「システム設定に合わせる」もライトにし、選んだテーマは保つ', () => {
+    expect(defaultSettings().theme).toBe('light');
+    expect(mergeSettings({}, 'u').theme).toBe('light');
+    expect(mergeSettings({ theme: 'system' }, 'u').theme).toBe('light');
+    expect(mergeSettings({ theme: 'system', themeChosen: true }, 'u').theme).toBe('system');
+    expect(mergeSettings({ theme: 'dark' }, 'u').theme).toBe('dark');
+    expect(mergeSettings({ theme: 'purple' }, 'u').theme).toBe('light');
+  });
+
   it('既定値：読み取り専用・ユーザー名は Windows ログイン名', () => {
     const s = defaultSettings('taro');
     expect(s.editMode).toBe(false);
