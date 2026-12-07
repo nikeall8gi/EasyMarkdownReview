@@ -13,6 +13,9 @@
   import FileFilterBar from './FileFilterBar.svelte';
   import GraphCell from './GraphCell.svelte';
   import { branchKind, graphColor, layoutGraph } from '../lib/gitGraph';
+  import { changeKind, changeLabel, mrChangesCsv, mrCsvFileName } from '../lib/gitlabCsv';
+  import { GITLAB_SPLIT_DEFAULT } from '../lib/settings';
+  import { dragSplitX } from '../lib/splitDrag';
   import Icon from './Icon.svelte';
 
   let { tab }: { tab: GitLabTab } = $props();
@@ -407,7 +410,24 @@
     void ext;
     selectedChange = -1;
   });
-  const changeKind =(c: GitLabMrChange) => (c.newFile ? '追加' : c.deletedFile ? '削除' : c.renamedFile ? '名前変更' : '変更');
+  /** GitLab から取る変更ファイルの上限（Rust 側 MAX_PAGES × 1 ページ 20 件）。届いたら「+」を付ける */
+  const MR_FILE_LIMIT = 1000;
+  const mrTotal = $derived(tab.mr?.changes.length ?? 0);
+  /** 件数の表示（絞り込んでいるときは「表示中 / 全体」） */
+  const mrCount = $derived(`${changes.length === mrTotal ? '' : `${changes.length} 件 / `}全 ${mrTotal}${mrTotal >= MR_FILE_LIMIT ? '+' : ''} 件`);
+
+  /** 表示中の変更ファイルを、画面と同じ番号で CSV に書き出す（保存先はダイアログで選ぶ） */
+  async function exportChangesCsv() {
+    if (demoOnly()) return;
+    const mr = tab.mr;
+    if (!mr || changes.length === 0) return;
+    try {
+      const saved = await api.exportCsv(mrCsvFileName(tab.project, mr.mr.iid), mrChangesCsv(changes));
+      if (saved) app.toast(`書き出しました（${changes.length} 件）: ${saved}`, 'success', 5000);
+    } catch (e) {
+      app.toast(String(e), 'error');
+    }
+  }
 
   async function openChange(c: GitLabMrChange) {
     if (demoOnly()) return;
@@ -434,11 +454,47 @@
     void back;
   }
 
+  // ------------------------------------------------------------------ 左右の幅（境目をドラッグで変更）
+  /** ドラッグ中の割合（離すまで設定には書かない） */
+  let liveSplit = $state<number | null>(null);
+  const split = $derived(liveSplit ?? app.settings.gitlabSplitRatio);
+  /** 左右の欄のあいだの隙間（px）。.cols の gap と同じ */
+  const GAP = 10;
+
+  function startSplit(e: PointerEvent) {
+    const cols = (e.currentTarget as HTMLElement).parentElement;
+    if (!cols) return;
+    dragSplitX(
+      e,
+      () => {
+        // 境目（隙間の中央）がポインターの位置に来るよう、隙間を除いた幅で割合を出す
+        const r = cols.getBoundingClientRect();
+        return { left: r.left + GAP / 2, width: r.width - GAP };
+      },
+      (r) => (liveSplit = r),
+      (r) => {
+        app.update('gitlabSplitRatio', r);
+        liveSplit = null;
+      },
+    );
+  }
+
   const fmtDate = (s: string) => {
     const d = new Date(s);
     return Number.isNaN(d.getTime()) ? s : `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   };
 </script>
+
+{#snippet splitHandle()}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="emr-vsplit gsplit"
+    class:active={liveSplit !== null}
+    title="ドラッグで左右の幅を変更（ダブルクリックで元に戻す）"
+    onpointerdown={startSplit}
+    ondblclick={() => app.update('gitlabSplitRatio', GITLAB_SPLIT_DEFAULT)}
+  ></div>
+{/snippet}
 
 <div class="gl">
   <header class="bar">
@@ -534,7 +590,7 @@
   {:else if !tab.ref}
     <div class="empty muted">プロジェクト（例: <code>group/subgroup/repo</code>）を入力して［開く］を押してください。</div>
   {:else if tab.mode === 'file'}
-    <div class="cols" data-tour="gitlab-file-area">
+    <div class="cols" data-tour="gitlab-file-area" style="--gs:{split}">
       <div class="tree card" data-tour="gitlab-tree">
         <div class="thead">
           <label for="gl-ref">ブランチ</label>
@@ -572,7 +628,7 @@
                 </div>
                 <div id="gl-reflist" class="ropts" role="listbox" aria-label="ブランチ">
                   {#each refList.slice(0, 300) as b, i (b)}
-                    <button id="gl-ropt-{i}" class="ropt" class:focus={i === refFocus} class:cur={b === tab.ref} role="option" aria-selected={b === tab.ref} onclick={() => pickRef(b)}>{b}</button>
+                    <button id="gl-ropt-{i}" class="ropt" class:focus={i === refFocus} class:cur={b === tab.ref} role="option" aria-selected={b === tab.ref} title={b} onclick={() => pickRef(b)}>{b}</button>
                   {:else}
                     <div class="muted rempty">{branches.length ? '一致するブランチはありません' : busy ? '読み込み中…' : 'ブランチを読み込めていません（更新を押してください）'}</div>
                   {/each}
@@ -611,6 +667,7 @@
         </div>
       </div>
 
+      {@render splitHandle()}
       <div class="hist card" data-tour="gitlab-history">
         <div class="row">
           <label for="gl-path">ファイル</label>
@@ -686,7 +743,7 @@
       </div>
     </div>
   {:else}
-    <div class="cols" data-tour="gitlab-mr-area">
+    <div class="cols" data-tour="gitlab-mr-area" style="--gs:{split}">
       <div class="mrs card" data-tour="gitlab-mrs">
         <div class="thead">
           <select class="select" bind:value={tab.mrState} onchange={loadMrs} aria-label="状態">
@@ -709,6 +766,7 @@
           {/each}
         </div>
       </div>
+      {@render splitHandle()}
       <div class="hist card">
         {#if tab.mr}
           <div class="mrhead">
@@ -718,15 +776,16 @@
           <FileFilterBar idPrefix="gl-mr" {ext} bind:name={mrName} onExt={setExt} />
           <div class="tablewrap">
             <table class="commits">
-              <thead><tr><th>状態</th><th>ファイル</th></tr></thead>
+              <thead><tr><th class="num" title="表示中の一覧の通し番号（CSV と同じ番号）">番号</th><th>状態</th><th>ファイル <span class="cnt">{mrCount}</span></th></tr></thead>
               <tbody>
                 {#each changes as c, i (c.oldPath + '>' + c.newPath)}
                   <tr class:sel={selectedChange === i} onclick={() => (selectedChange = i)} ondblclick={() => openChange(c)}>
+                    <td class="num">{i + 1}</td>
                     <td class="nowrap"><span class="kind k-{changeKind(c)}">{changeKind(c)}</span></td>
-                    <td class="title" title={c.renamedFile ? `${c.oldPath} → ${c.newPath}` : c.newPath}>{c.renamedFile ? `${c.oldPath} → ${c.newPath}` : c.newPath}</td>
+                    <td class="title" title={changeLabel(c)}>{changeLabel(c)}</td>
                   </tr>
                 {:else}
-                  <tr><td colspan="2" class="muted pad">{(tab.mr?.changes.length ?? 0) === 0 ? '変更されたファイルはありません' : `条件に合う変更ファイルはありません（全 ${tab.mr?.changes.length} 件。絞り込みを解除すると表示されます）`}</td></tr>
+                  <tr><td colspan="3" class="muted pad">{mrTotal === 0 ? '変更されたファイルはありません' : `条件に合う変更ファイルはありません（全 ${mrTotal} 件。絞り込みを解除すると表示されます）`}</td></tr>
                 {/each}
               </tbody>
             </table>
@@ -734,6 +793,7 @@
           <div class="row acts">
             <button class="btn primary" disabled={selectedChange < 0 || !!busy} onclick={() => changes[selectedChange] && openChange(changes[selectedChange])}><Icon name="compare" size={16} />選んだファイルを比較</button>
             <button class="btn" disabled={!changes.some((c) => isMd(c.newPath) || isMd(c.oldPath)) || !!busy} onclick={openAllChanges}>Markdown をすべて開く</button>
+            <button class="btn" disabled={changes.length === 0 || !!busy} title="表示中の一覧（番号・変更ファイル・状態）を保存します" onclick={exportChangesCsv}><Icon name="export" size={16} />CSV に書き出す…</button>
             <span class="muted small">ダブルクリックでも比較を開きます</span>
           </div>
         {:else}
@@ -960,11 +1020,17 @@
     text-align: center;
   }
   .cols {
+    position: relative;
     flex: 1;
     min-height: 320px;
     display: grid;
-    grid-template-columns: minmax(240px, 32%) 1fr;
+    /* 左の欄の幅は境目のドラッグで変える（--gs は割合。設定 gitlabSplitRatio）。狭くしすぎてもブランチを選べる幅は残す */
+    grid-template-columns: max(180px, calc((100% - 10px) * var(--gs, 0.32))) minmax(0, 1fr);
     gap: 10px;
+  }
+  /* 境目のつまみは隙間の中央に置く（列の幅と同じ式） */
+  .gsplit {
+    left: calc(max(180px, calc((100% - 10px) * var(--gs, 0.32))) + 5px);
   }
   .tree,
   .mrs,
@@ -1129,6 +1195,19 @@
     border-radius: 4px;
     background: var(--bg2);
   }
+  .commits .num {
+    width: 1%;
+    white-space: nowrap;
+    text-align: right;
+    color: var(--fg2);
+    font-variant-numeric: tabular-nums;
+  }
+  .cnt {
+    margin-left: 6px;
+    font-weight: 400;
+    font-size: 12px;
+    color: var(--fg2);
+  }
   .k-追加 {
     color: #107c10;
   }
@@ -1146,6 +1225,9 @@
     .cols {
       grid-template-columns: 1fr;
       grid-template-rows: minmax(220px, 40%) auto;
+    }
+    .gsplit {
+      display: none;
     }
   }
 </style>

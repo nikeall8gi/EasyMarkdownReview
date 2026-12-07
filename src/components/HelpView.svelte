@@ -6,8 +6,8 @@
   import Icon from './Icon.svelte';
   import GraphCell from './GraphCell.svelte';
   import type { IconName } from '../lib/icons';
-  import type { GitLabMrChange } from '../lib/types';
   import { branchKind, graphColor, layoutGraph } from '../lib/gitGraph';
+  import { changeKind, changeLabel } from '../lib/gitlabCsv';
   import { SAMPLE_COMMITS, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS } from '../lib/gitlabSample';
 
   let { onTour, onSample }: { onTour: () => void; onSample?: () => void } = $props();
@@ -66,7 +66,6 @@
   const sampleTouch = new Set(SAMPLE_FILE_HISTORY.map((c) => c.id));
   const sampleLeft = SAMPLE_FILE_HISTORY[1].id;
   const sampleRight = SAMPLE_FILE_HISTORY[0].id;
-  const changeKind = (c: GitLabMrChange) => (c.newFile ? '追加' : c.deletedFile ? '削除' : c.renamedFile ? '名前変更' : '変更');
 
   const faq: { title: string; icon: IconName; cls: string; items: [string, string][] }[] = [
     {
@@ -346,17 +345,19 @@
                 {/each}
               </div>
               <div class="schanges">
-                {#each SAMPLE_MR_DETAIL.changes as ch}
-                  <div class="mrow"><span class="kind k-{changeKind(ch)}">{changeKind(ch)}</span>{ch.newPath}</div>
+                <div class="scount muted">全 {SAMPLE_MR_DETAIL.changes.length} 件</div>
+                {#each SAMPLE_MR_DETAIL.changes as ch, i}
+                  <div class="mrow"><span class="sno">{i + 1}</span><span class="kind k-{changeKind(ch)}">{changeKind(ch)}</span>{changeLabel(ch)}</div>
                 {/each}
               </div>
             </div>
-            <p class="cap">変更ファイルが「追加・変更・削除・名前変更」の印付きで並びます。ダブルクリックで「マージ先 ⇔ 変更後」を比較します。</p>
+            <p class="cap">番号と「追加・変更・削除・名前変更」の印付きで並び、件数も出ます。ダブルクリックで「マージ先 ⇔ 変更後」を比較、［CSV に書き出す…］で一覧を保存できます。</p>
           </figure>
         </div>
         <div class="tips">
           <div class="tip card"><Icon name="lock" size={20} /><div><b>読み取り専用</b><span>GitLab のファイルは書き換えません。コメント・書き出しは手元のファイルと同じです。</span></div></div>
           <div class="tip card"><Icon name="shield" size={20} /><div><b>送るのは最小限</b><span>プロジェクト名・パス・ハッシュと認証情報だけ。資料の内容やコメントは送りません。</span></div></div>
+          <div class="tip card"><Icon name="columns" size={20} /><div><b>欄の幅を変える</b><span>左右の境目をドラッグすると、長いブランチ名も見える幅にできます（ダブルクリックで戻す）。</span></div></div>
           <div class="tip card">
             <Icon name="eye" size={20} />
             <div>
@@ -911,6 +912,17 @@
     font-size: 11px;
     line-height: 18px;
     background: var(--bg5);
+  }
+  .scount {
+    font-size: 11px;
+    text-align: right;
+  }
+  .sno {
+    flex: none;
+    min-width: 12px;
+    text-align: right;
+    color: var(--fg2);
+    font-variant-numeric: tabular-nums;
   }
   .k-追加 {
     background: #dff6dd;

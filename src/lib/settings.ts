@@ -84,6 +84,8 @@ export interface Settings {
   gitlabProjects: string[];
   /** ID・パスワードでのログインに使う OAuth アプリケーション ID（管理者から指定された場合のみ） */
   gitlabClientId: string;
+  /** GitLab 画面の左の欄（ツリー・マージリクエストの一覧）の幅（割合 0.15〜0.85） */
+  gitlabSplitRatio: number;
   // ---- 過去の指摘（書き出したレビュー md）の取り込み
   /** 文書を開いたとき、過去のレビュー md を探して取り込みを提案する */
   reviewImportAuto: boolean;
@@ -129,6 +131,9 @@ export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'typo', name: '誤字脱字', color: '#CA5010' },
   { id: 'check', name: '要確認', color: '#8764B8' },
 ];
+
+/** GitLab 画面の左の欄の既定の幅（割合。ダブルクリックでここに戻す） */
+export const GITLAB_SPLIT_DEFAULT = 0.32;
 
 export function defaultSettings(userName = ''): Settings {
   return {
@@ -186,6 +191,7 @@ export function defaultSettings(userName = ''): Settings {
     gitlabUrl: '',
     gitlabProjects: [],
     gitlabClientId: '',
+    gitlabSplitRatio: GITLAB_SPLIT_DEFAULT,
     reviewImportAuto: false,
     reviewFolder: '',
     reviewImportSide: 'left',
@@ -216,6 +222,7 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.diffPaneRatio = clampRatio(s.diffPaneRatio, 0.45);
   s.textSplitRatio = clampRatio(s.textSplitRatio, 0.5);
   s.previewSplitRatio = clampRatio(s.previewSplitRatio, 0.5);
+  s.gitlabSplitRatio = clampRatio(s.gitlabSplitRatio, GITLAB_SPLIT_DEFAULT);
   // 旧設定 treeShowAll からの移行
   s.treeFilter = 'treeFilter' in (saved ?? {}) ? sanitizeExtFilter(s.treeFilter) : { mode: s.treeShowAll ? 'all' : 'md', exts: '' };
   s.gitlabFilter = sanitizeExtFilter(s.gitlabFilter);

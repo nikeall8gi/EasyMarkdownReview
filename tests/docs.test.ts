@@ -118,6 +118,8 @@ describe('左右の幅の調整', () => {
     expect(SRC['../src/components/CompareTabView.svelte']).toContain("app.update('previewSplitRatio'");
     expect(SRC['../src/components/PreviewPane.svelte']).toMatch(/class="emr-vsplit"/);
     expect(SRC['../src/popup/PopupApp.svelte']).toContain('onSplit={saveSplit}');
+    expect(SRC['../src/components/GitLabView.svelte']).toContain("app.update('gitlabSplitRatio'");
+    expect(SRC['../src/components/GitLabView.svelte']).toMatch(/class="emr-vsplit gsplit"/);
   });
   it('ツアー・ヘルプ・README で案内する', () => {
     expect(SRC['../src/components/Tour.svelte']).toContain('左右の境目をドラッグ');

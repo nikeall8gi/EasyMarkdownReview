@@ -302,6 +302,9 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'export_markdown':
       console.info(String(args.content));
       return 'C:\\Docs\\review.md';
+    case 'export_csv':
+      console.info(String(args.content));
+      return `C:\\Docs\\${String(args.defaultName)}`;
     case 'get_selected_left':
       return null;
     case 'set_selected_left':
