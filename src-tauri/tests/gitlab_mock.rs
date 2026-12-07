@@ -260,7 +260,7 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
                 status(404)
             }
         }
-        ["merge_requests"] => json(serde_json::json!([{"iid": 1, "title": "仕様書の第3版", "state": "opened", "source_branch": "feature/review", "target_branch": "main", "author": {"name": "テスト 太郎", "username": "alice"}, "updated_at": "2026-12-01T00:00:00Z", "web_url": "http://gitlab.invalid/mr/1"}])),
+        ["merge_requests"] => json(serde_json::json!([{"iid": 1, "title": "仕様書の第3版", "state": "opened", "source_branch": "feature/review", "target_branch": "main", "author": {"name": "テスト 太郎", "username": "alice"}, "created_at": "2026-11-20T01:02:03Z", "updated_at": "2026-12-01T00:00:00Z", "merged_at": null, "web_url": "http://gitlab.invalid/mr/1"}])),
         ["merge_requests", "1"] => json(serde_json::json!({"iid": 1, "title": "仕様書の第3版", "state": "opened", "source_branch": "feature/review", "target_branch": "main", "author": {"name": "テスト 太郎", "username": "alice"}, "diff_refs": {"base_sha": r.base, "head_sha": r.head, "start_sha": r.base}})),
         ["merge_requests", "2"] => json(serde_json::json!({"iid": 2, "title": "準備中", "diff_refs": null})),
         // 差分の計算でサーバーが失敗する MR（大きすぎる差分など）
@@ -565,6 +565,9 @@ fn merge_request_changes() {
         let list = c.merge_requests(PROJECT, "opened", "").unwrap();
         assert_eq!(list[0].iid, 1);
         assert_eq!(list[0].source_branch, "feature/review");
+        assert_eq!(list[0].author.username, "alice");
+        assert_eq!(list[0].created_at, "2026-11-20T01:02:03Z");
+        assert_eq!(list[0].merged_at, None);
         let d = c.merge_request(PROJECT, 1).unwrap();
         assert_eq!(d.base_sha, r.base);
         assert_eq!(d.head_sha, r.head);

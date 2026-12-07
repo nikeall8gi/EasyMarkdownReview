@@ -344,7 +344,7 @@
             <div class="scr">
               <div class="stree">
                 {#each SAMPLE_MRS as m, i}
-                  <div class="mrrow" class:sel={i === 0}><b>!{m.iid}</b> {m.title}<span class="muted">{m.sourceBranch} → {m.targetBranch}</span></div>
+                  <div class="mrrow" class:sel={i === 0}><b>!{m.iid}</b> {m.title}<span class="muted">{m.sourceBranch} → {m.targetBranch}</span><span class="muted mrwho"><Icon name="user" size={12} />{m.author.name} @{m.author.username}・作成 {m.createdAt?.slice(5, 10).replace('-', '/')}・更新 {m.updatedAt.slice(5, 10).replace('-', '/')}</span></div>
                 {/each}
               </div>
               <div class="schanges">
@@ -354,7 +354,7 @@
                 {/each}
               </div>
             </div>
-            <p class="cap">番号と「追加・変更・削除・名前変更」の印付きで並び、件数も出ます。ダブルクリックで「マージ先 ⇔ 変更後」を比較、［CSV に書き出す…］で一覧を保存できます。</p>
+            <p class="cap">一覧には作成者と作成日・更新日（マージ済みはマージ日）が出ます。変更ファイルは番号と「追加・変更・削除・名前変更」の印付きで並び、件数も出ます。ダブルクリックで「マージ先 ⇔ 変更後」を比較、［CSV に書き出す…］で一覧を保存できます。</p>
           </figure>
           <figure class="shot card fshot">
             <figcaption><Icon name="folderCompare" size={16} /><b>フォルダー比較</b><span class="muted">マージリクエスト、または版を 2 つ選んで［フォルダー比較］</span></figcaption>
@@ -938,6 +938,11 @@
   }
   .mrrow .muted {
     font-size: 11px;
+  }
+  .mrwho {
+    display: flex;
+    align-items: center;
+    gap: 3px;
   }
   .kind {
     flex: none;

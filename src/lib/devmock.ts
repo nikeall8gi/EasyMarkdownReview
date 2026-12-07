@@ -110,9 +110,9 @@ const files: Record<string, string> = {
   'C:\\Docs\\v2\\README.md': '# README\n\nサンプルです。\n\n- [ ] 未完了タスク\n- [x] 完了タスク\n\n[外部リンク](https://example.com)\n',
 };
 
-/** 大規模サンプル（samples/large）。開くときだけ読み込む */
-const LARGE = import.meta.glob('../../samples/large/**/*.md', { query: '?raw', import: 'default' }) as Record<string, () => Promise<string>>;
-const largePath = (k: string) => `C:\\Docs\\large\\${k.includes('/old/') ? 'old' : 'new'}\\詳細仕様書.md`;
+/** 大規模サンプル（samples/large・samples/design）。開くときだけ読み込む */
+const LARGE = import.meta.glob(['../../samples/large/**/*.md', '../../samples/design/**/*.md'], { query: '?raw', import: 'default' }) as Record<string, () => Promise<string>>;
+const largePath = (k: string) => `C:\\Docs\\${k.includes('/design/') ? 'design' : 'large'}\\${k.includes('/old/') ? 'old' : 'new'}\\${k.split('/').pop()}`;
 for (const k of Object.keys(LARGE)) files[largePath(k)] ??= '';
 async function loadLarge(path: string) {
   for (const [k, load] of Object.entries(LARGE)) if (largePath(k) === path && !files[path]) files[path] = await load();
@@ -243,9 +243,10 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
     }
     case 'gitlab_merge_requests':
       return [
-        { iid: 12, title: '経費精算 要件定義書 第3版', state: 'opened', sourceBranch: 'feature/keihi-v3', targetBranch: 'main', author: { name: '佐藤 花子', username: 'sato' }, updatedAt: '2026-12-03T10:00:00+09:00', webUrl: '' },
-        { iid: 9, title: 'README の誤字修正', state: 'opened', sourceBranch: 'fix/readme', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, updatedAt: '2026-11-28T10:00:00+09:00', webUrl: '' },
-        { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '' },
+        { iid: 12, title: '経費精算 要件定義書 第3版', state: 'opened', sourceBranch: 'feature/keihi-v3', targetBranch: 'main', author: { name: '佐藤 花子', username: 'sato' }, createdAt: '2026-11-30T09:12:00+09:00', updatedAt: '2026-12-03T10:00:00+09:00', webUrl: '' },
+        { iid: 9, title: 'README の誤字修正', state: 'opened', sourceBranch: 'fix/readme', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-27T16:40:00+09:00', updatedAt: '2026-11-28T10:00:00+09:00', webUrl: '' },
+        { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-20T13:05:00+09:00', updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '' },
+        { iid: 7, title: '用語集の追加', state: 'merged', sourceBranch: 'feature/glossary', targetBranch: 'main', author: { name: '鈴木 一郎', username: 'suzuki' }, createdAt: '2026-11-10T11:20:00+09:00', updatedAt: '2026-11-14T18:30:00+09:00', mergedAt: '2026-11-14T18:30:00+09:00', webUrl: '' },
       ];
     case 'gitlab_cancel':
       glCancel = true;
@@ -257,10 +258,10 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       if (Number(a.iid) === 15) {
         await glProgress(a, '変更ファイルを取得中', 1000, 1500);
         await glProgress(a, '変更後の版のファイル一覧を取得中（差分の上限を超えたため）', 12400, 3000);
-        return { mr: { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, updatedAt: '', webUrl: '', changesCount: '1000+' }, baseSha: SHA.v2, headSha: SHA.v3, changes: manyChanges(2500) };
+        return { mr: { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-20T13:05:00+09:00', updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '', changesCount: '1000+' }, baseSha: SHA.v2, headSha: SHA.v3, changes: manyChanges(2500) };
       }
       return {
-        mr: { iid: Number(a.iid), title: '経費精算 要件定義書 第3版', state: 'opened', sourceBranch: 'feature/keihi-v3', targetBranch: 'main', author: { name: '佐藤 花子', username: 'sato' }, updatedAt: '', webUrl: '' },
+        mr: { iid: Number(a.iid), title: '経費精算 要件定義書 第3版', state: 'opened', sourceBranch: 'feature/keihi-v3', targetBranch: 'main', author: { name: '佐藤 花子', username: 'sato' }, createdAt: '2026-11-30T09:12:00+09:00', updatedAt: '2026-12-03T10:00:00+09:00', webUrl: '' },
         baseSha: SHA.v2,
         headSha: SHA.v3,
         changes: [
