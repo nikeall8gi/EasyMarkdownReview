@@ -111,8 +111,8 @@ const files: Record<string, string> = {
 };
 
 /** 大規模サンプル（samples/large・samples/design）。開くときだけ読み込む */
-const LARGE = import.meta.glob(['../../samples/large/**/*.md', '../../samples/design/**/*.md'], { query: '?raw', import: 'default' }) as Record<string, () => Promise<string>>;
-const largePath = (k: string) => `C:\\Docs\\${k.includes('/design/') ? 'design' : 'large'}\\${k.includes('/old/') ? 'old' : 'new'}\\${k.split('/').pop()}`;
+const LARGE = import.meta.glob(['../../samples/large/**/*.md', '../../samples/design/**/*.md', '../../samples/mermaid-text-diff/**/*.md'], { query: '?raw', import: 'default' }) as Record<string, () => Promise<string>>;
+const largePath = (k: string) => `C:\\Docs\\${k.match(/\/samples\/([^/]+)\//)?.[1] ?? 'large'}\\${k.includes('/old/') ? 'old' : 'new'}\\${k.split('/').pop()}`;
 for (const k of Object.keys(LARGE)) files[largePath(k)] ??= '';
 async function loadLarge(path: string) {
   for (const [k, load] of Object.entries(LARGE)) if (largePath(k) === path && !files[path]) files[path] = await load();
@@ -141,6 +141,8 @@ function doc(path: string): TextDoc {
 // ---------------------------------------------------------------- GitLab（偽のプロジェクト）
 const SHA = { v1: '1111111111111111111111111111111111111111', v2: '2222222222222222222222222222222222222222', v3: '3333333333333333333333333333333333333333' };
 let glApproved = false;
+/** 開発用：別ウィンドウ（ポップアップ）の代わりに開いたブラウザーのウィンドウ */
+let popupWin: Window | null = null;
 let glToken = false;
 let glLogin = '';
 function glStatus() {
@@ -392,7 +394,11 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'app_info':
       return { appVersion: '1.0.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
     case 'open_popup_preview':
-      window.open('/?view=popup', 'popup', 'width=900,height=900');
+      popupWin = window.open('/?view=popup', 'popup', 'width=900,height=900');
+      return null;
+    case 'close_popup_preview':
+      popupWin?.close();
+      popupWin = null;
       return null;
     case 'reveal_in_explorer':
     case 'write_log':

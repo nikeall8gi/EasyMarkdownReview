@@ -94,6 +94,7 @@ pub fn run() {
             commands::write_log,
             commands::open_log,
             commands::open_popup_preview,
+            commands::close_popup_preview,
             gitlab::cmd::gitlab_status,
             gitlab::cmd::gitlab_save_token,
             gitlab::cmd::gitlab_delete_token,

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { autoFix, errorLine, headerKeyword, quoteNodeLabels, type ParseFn } from '../src/lib/mermaid/fixer';
 import { diffMermaidTerms, extractTerms, highlightSvg, type MermaidTerms } from '../src/lib/mermaid/highlight';
-import { applyMarks, diffMermaidSvg, parseSvg, type MmDiff } from '../src/lib/mermaid/svgDiff';
+import { applyMarks, applyTextDiff, diffMermaidSvg, parseSvg, textDiffRanges, type MmDiff } from '../src/lib/mermaid/svgDiff';
 
 /** 同梱 Mermaid の代わりの簡易パーサー（ルールの効果だけを検証する） */
 function fakeParser(check: (code: string) => string | null): ParseFn & { calls: string[] } {
@@ -202,6 +202,71 @@ describe('Mermaid 図の差分（描画した新旧の図を比べる）', () =>
     const d = diffMermaidSvg(svg('2026-01-01', '要件定義'), neu);
     expect(list(d)).toEqual(['chg:要件定義 → 要件定義（改）']);
     applyMarks(d.newMarks);
-    expect([...neu.querySelectorAll('.emr-mm-chg')].map((e) => e.tagName.toLowerCase()).sort()).toEqual(['rect', 'text']);
+    // 棒（枠）には印、文字は変わったところだけ
+    expect([...neu.querySelectorAll('.emr-mm-chg')].map((e) => e.tagName.toLowerCase()).sort()).toEqual(['rect']);
+    applyTextDiff(d.textPairs, 'new');
+    expect([...neu.querySelectorAll('.emr-mm-tins')].map((e) => `${e.tagName.toLowerCase()}:${e.textContent}`)).toEqual(['tspan:（改）']);
+  });
+});
+
+describe('図形の中の文字の差分（変わった文字だけに印）', () => {
+  const pick = (s: string, rs: [number, number][]) => rs.map(([a, b]) => s.slice(a, b));
+  it.each([
+    ['受付完了', '受付完了（自動）', [], ['（自動）']],
+    ['開始', '開始する', [], ['する']],
+    ['経理確認', '経理確認 (一次)', [], ['(一次)']],
+    ['在庫を引当てる', '在庫を仮引当てる', [], ['仮']],
+    ['注文API v1', '注文API v2', ['1'], ['2']],
+    ['承認待ち', '差戻し', ['承認待ち'], ['差戻し']],
+    ['+String name\n+eat()', '+String name\n+int age\n+eat()', [], ['+int age']],
+  ])('%s → %s', (a, b, del, ins) => {
+    const r = textDiffRanges(a, b);
+    expect(pick(a, r.del)).toEqual(del);
+    expect(pick(b, r.ins)).toEqual(ins);
+  });
+
+  it('フローチャート：枠に印、文字は「(一次)」だけ（HTML のラベル）', () => {
+    const old = svgOf('flow-old');
+    const neu = svgOf('flow-new');
+    const d = diffMermaidSvg(old, neu);
+    applyMarks(d.newMarks);
+    expect(applyTextDiff(d.textPairs, 'new')).toBe(1);
+    const t = [...neu.querySelectorAll('.emr-mm-tins')];
+    expect(t.map((e) => `${e.tagName.toLowerCase()}:${e.textContent}`)).toEqual(['span:(一次)']);
+    expect(t[0].closest('g.node')!.classList.contains('emr-mm-chg')).toBe(true);
+    // 文字全体は塗らない（ラベルの要素自体には印がない）
+    expect(neu.querySelectorAll('foreignObject[class*="emr-mm"], text[class*="emr-mm-chg"]').length).toBe(0);
+    // 旧側は消えた文字がないので印なし
+    expect(applyTextDiff(d.textPairs, 'old')).toBe(0);
+  });
+
+  it('シーケンス図：メッセージの追加された文字だけ（SVG の文字は tspan で包む）', () => {
+    const neu = svgOf('seq-new');
+    const d = diffMermaidSvg(svgOf('seq-old'), neu);
+    applyTextDiff(d.textPairs, 'new');
+    const t = [...neu.querySelectorAll('.emr-mm-tins')];
+    expect(t.map((e) => e.textContent)).toEqual(['（自動）']);
+    expect(t[0].namespaceURI).toBe('http://www.w3.org/2000/svg');
+    expect(t[0].parentElement!.textContent).toBe('受付完了（自動）');
+  });
+
+  it('状態遷移図・クラス図：変わった語だけ', () => {
+    const st = svgOf('state-new');
+    applyTextDiff(diffMermaidSvg(svgOf('state-old'), st).textPairs, 'new');
+    expect([...st.querySelectorAll('.emr-mm-tins')].map((e) => e.textContent)).toEqual(['する']);
+    const cls = svgOf('cls-new');
+    applyTextDiff(diffMermaidSvg(svgOf('cls-old'), cls).textPairs, 'new');
+    const got = [...cls.querySelectorAll('.emr-mm-tins')].map((e) => e.textContent);
+    expect(got.length).toBeGreaterThan(0);
+    expect(got.join('')).not.toContain('Animal');
+  });
+
+  it('旧側には消えた文字だけに取り消しの印', () => {
+    const svg = (t: string) => parseSvg(`<svg><g class="node" id="flowchart-A-0"><rect></rect><text><tspan>${t}</tspan></text></g></svg>`)!;
+    const old = svg('注文を確定する');
+    const d = diffMermaidSvg(old, svg('注文を保留する'));
+    applyTextDiff(d.textPairs, 'old');
+    expect([...old.querySelectorAll('tspan.emr-mm-tdel')].map((e) => e.textContent)).toEqual(['確定']);
+    expect(old.querySelector('text')!.textContent).toBe('注文を確定する');
   });
 });

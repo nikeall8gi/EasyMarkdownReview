@@ -6,6 +6,9 @@
  * - 目盛り（日付・数値）のように自動で生まれる文字は比べない
  */
 
+import { diffSeq, type DiffOp } from '../diff/myers';
+import { tokenize } from '../diff/tokenize';
+
 export type MmKind = 'add' | 'del' | 'chg';
 
 export interface MmChange {
@@ -22,12 +25,21 @@ export interface MmDiff {
   newMarks: [Element, MmKind][];
   /** 描かれている図形の数が新旧で同じか（変更点が見つからないとき、本当に同じ図かを示す） */
   sameShapes: boolean;
+  /** 文字が変わった図形の、新旧の文字の要素（変わった文字だけに印を付けるのに使う） */
+  textPairs: TextPair[];
+}
+
+export interface TextPair {
+  old: Element[];
+  new: Element[];
 }
 
 interface Item {
   key: string;
   label: string;
   els: Element[];
+  /** 文字の要素（foreignObject・text） */
+  texts: Element[];
   edge: boolean;
   /** 文字で対応付けるときの種類（messageText など） */
   role?: string;
@@ -57,13 +69,15 @@ const cssEscape = (s: string) => (typeof CSS !== 'undefined' && CSS.escape ? CSS
 
 /** 図形の中の文字（複数行は「 / 」でつなぐ） */
 function labelOf(el: Element): string {
-  const parts: string[] = [];
-  el.querySelectorAll('foreignObject, text').forEach((t) => {
-    if (isText(t) && t.closest('foreignObject')) return;
-    const s = norm(t.textContent);
-    if (s) parts.push(s);
-  });
-  return parts.join(' / ');
+  return textEls(el)
+    .map((t) => norm(t.textContent))
+    .filter(Boolean)
+    .join(' / ');
+}
+
+/** 図形の中の文字の要素（foreignObject の中の予備の text は除く） */
+function textEls(el: Element): Element[] {
+  return Array.from(el.querySelectorAll('foreignObject, text')).filter((t) => !(isText(t) && t.closest('foreignObject')));
 }
 
 /** 矢印の ID から、対応付けのキーと両端の組を作る。順番で振られる ID（edge0・i0）は null */
@@ -116,7 +130,7 @@ function collect(root: ParentNode): Side {
     const raw = g.id.replace(RENDER_PREFIX, '');
     const key = g.classList.contains('cluster') ? `cluster-${raw}` : raw.replace(NODE_PREFIX, '$1-$2');
     g.querySelectorAll('foreignObject, text').forEach((t) => used.add(t));
-    add({ key, label: labelOf(g), els: [g], edge: false });
+    add({ key, label: labelOf(g), els: [g], texts: textEls(g), edge: false });
   });
   root.querySelectorAll('path[data-id]').forEach((p) => {
     const id = p.getAttribute('data-id') ?? '';
@@ -124,7 +138,7 @@ function collect(root: ParentNode): Side {
     if (!e) return;
     const lbl = root.querySelector(`g.label[data-id="${cssEscape(id)}"]`);
     lbl?.querySelectorAll('foreignObject, text').forEach((t) => used.add(t));
-    add({ key: e.key, label: lbl ? labelOf(lbl) : '', els: lbl ? [p, lbl] : [p], edge: true, pair: e.pair });
+    add({ key: e.key, label: lbl ? labelOf(lbl) : '', els: lbl ? [p, lbl] : [p], texts: lbl ? textEls(lbl) : [], edge: true, pair: e.pair });
   });
   const texts: Item[] = [];
   root.querySelectorAll('foreignObject, text').forEach((t) => {
@@ -132,7 +146,7 @@ function collect(root: ParentNode): Side {
     const label = norm(t.textContent);
     if (!label) return;
     const role = roleOf(t);
-    texts.push({ key: `${role}\u0000${label}`, label, els: targetsOf(t, root), edge: false, role });
+    texts.push({ key: `${role}\u0000${label}`, label, els: targetsOf(t, root), texts: [t], edge: false, role });
   });
   return { keyed, texts };
 }
@@ -173,7 +187,7 @@ function shapeCounts(root: ParentNode): string {
 export function diffMermaidSvg(oldRoot: ParentNode, newRoot: ParentNode): MmDiff {
   const a = collect(oldRoot);
   const b = collect(newRoot);
-  const out: MmDiff = { changes: [], oldMarks: [], newMarks: [], sameShapes: shapeCounts(oldRoot) === shapeCounts(newRoot) };
+  const out: MmDiff = { changes: [], oldMarks: [], newMarks: [], sameShapes: shapeCounts(oldRoot) === shapeCounts(newRoot), textPairs: [] };
   const seen = new Set<string>();
   const change = (kind: MmKind, text: string, edge: boolean) => {
     const k = `${kind}\u0000${edge}\u0000${text}`;
@@ -182,6 +196,13 @@ export function diffMermaidSvg(oldRoot: ParentNode, newRoot: ParentNode): MmDiff
     out.changes.push({ kind, text, edge });
   };
   const mark = (list: [Element, MmKind][], it: Item, kind: MmKind) => it.els.forEach((e) => list.push([e, kind]));
+  /** 文字が変わった図形：枠（線）にだけ印を付け、文字は変わったところだけを後で印にする（applyTextDiff） */
+  const frame = (it: Item) => it.els.filter((e) => !isText(e) && e.tagName.toLowerCase() !== 'foreignobject');
+  const changed = (na: Item, nb: Item) => {
+    frame(na).forEach((e) => out.oldMarks.push([e, 'chg']));
+    frame(nb).forEach((e) => out.newMarks.push([e, 'chg']));
+    out.textPairs.push({ old: na.texts, new: nb.texts });
+  };
 
   for (const [k, nb] of b.keyed) {
     const na = a.keyed.get(k);
@@ -189,8 +210,7 @@ export function diffMermaidSvg(oldRoot: ParentNode, newRoot: ParentNode): MmDiff
       mark(out.newMarks, nb, 'add');
       change('add', describe(nb, b), nb.edge);
     } else if (na.label !== nb.label) {
-      mark(out.oldMarks, na, 'chg');
-      mark(out.newMarks, nb, 'chg');
+      changed(na, nb);
       change('chg', nb.edge ? `${describe({ ...nb, label: '' }, b)}（${na.label || 'ラベルなし'} → ${nb.label || 'ラベルなし'}）` : `${na.label} → ${nb.label}`, nb.edge);
     }
   }
@@ -219,8 +239,7 @@ export function diffMermaidSvg(oldRoot: ParentNode, newRoot: ParentNode): MmDiff
     });
     const pairs = Math.min(added.length, removed.length);
     for (let i = 0; i < pairs; i++) {
-      mark(out.oldMarks, removed[i], 'chg');
-      mark(out.newMarks, added[i], 'chg');
+      changed(removed[i], added[i]);
       change('chg', `${removed[i].label} → ${added[i].label}`, false);
     }
     for (const t of added.slice(pairs)) {
@@ -249,4 +268,149 @@ export function applyMarks(marks: [Element, MmKind][]): number {
 export function parseSvg(svg: string): Element | null {
   const doc = new DOMParser().parseFromString(`<div>${svg}</div>`, 'text/html');
   return doc.querySelector('svg');
+}
+
+/* ---- 図形の中の文字の差分（変わった文字だけに印を付ける） ---- */
+
+export const TEXT_MARK_CLASS = { ins: 'emr-mm-tins', del: 'emr-mm-tdel' } as const;
+
+type Range = [number, number];
+
+/** 印を付けない文字（空白・見えない文字だけの範囲） */
+const BLANK = /^[\s​-‍⁠﻿]*$/;
+
+/** 差分の操作を「変わったところ」のまとまりごとに呼ぶ */
+function eachHunk(ops: DiffOp[], fn: (as: number, ae: number, bs: number, be: number) => void) {
+  let run: [number, number, number, number] | null = null;
+  for (const op of ops) {
+    if (op.type === 'equal') {
+      if (run) fn(...run);
+      run = null;
+    } else if (!run) run = [op.aStart, op.aEnd, op.bStart, op.bEnd];
+    else run = [run[0], op.aEnd, run[2], op.bEnd];
+  }
+  if (run) fn(...run);
+}
+
+/** 範囲の端の空白を除いて追加する（空白・見えない文字だけなら追加しない） */
+function pushRange(out: Range[], s: string, from: number, to: number) {
+  while (from < to && /\s/.test(s[from])) from++;
+  while (from < to && /\s/.test(s[to - 1])) to--;
+  if (from < to && !BLANK.test(s.slice(from, to))) out.push([from, to]);
+}
+
+/** 1 行（または数行のまとまり）の中を単語で突き合わせる。off は文字列全体での位置 */
+function wordRanges(a: string, b: string, offA: number, offB: number, del: Range[], ins: Range[], A: string, B: string) {
+  const ta = tokenize(a);
+  const tb = tokenize(b);
+  const ops = diffSeq(
+    ta.map((t) => t.text),
+    tb.map((t) => t.text),
+  );
+  eachHunk(ops, (as, ae, bs, be) => {
+    let s1 = as < ta.length ? ta[as].start : a.length;
+    let e1 = as < ae ? ta[ae - 1].end : s1;
+    let s2 = bs < tb.length ? tb[bs].start : b.length;
+    let e2 = bs < be ? tb[be - 1].end : s2;
+    // 前後の同じ文字は変わっていない（「受付」→「受付済」の「受付」など）
+    while (s1 < e1 && s2 < e2 && a[s1] === b[s2]) s1++, s2++;
+    while (s1 < e1 && s2 < e2 && a[e1 - 1] === b[e2 - 1]) e1--, e2--;
+    pushRange(del, A, offA + s1, offA + e1);
+    pushRange(ins, B, offB + s2, offB + e2);
+  });
+}
+
+/** 旧・新の文字列のうち、変わった文字の範囲（[始め, 終わり)）。行で突き合わせ、変わった行の中は単語で、さらに前後の同じ文字を除いて細かくする */
+export function textDiffRanges(a: string, b: string): { del: Range[]; ins: Range[] } {
+  const del: Range[] = [];
+  const ins: Range[] = [];
+  const la = a.split('\n');
+  const lb = b.split('\n');
+  const starts = (ls: string[]) => {
+    const r: number[] = [];
+    let p = 0;
+    for (const l of ls) r.push(p), (p += l.length + 1);
+    return r;
+  };
+  const sa = starts(la);
+  const sb = starts(lb);
+  eachHunk(diffSeq(la, lb), (as, ae, bs, be) => {
+    // まるごと増えた・消えた行は行ごと
+    if (as === ae) for (let i = bs; i < be; i++) pushRange(ins, b, sb[i], sb[i] + lb[i].length);
+    else if (bs === be) for (let i = as; i < ae; i++) pushRange(del, a, sa[i], sa[i] + la[i].length);
+    else {
+      const ea = sa[ae - 1] + la[ae - 1].length;
+      const eb = sb[be - 1] + lb[be - 1].length;
+      wordRanges(a.slice(sa[as], ea), b.slice(sb[bs], eb), sa[as], sb[bs], del, ins, a, b);
+    }
+  });
+  return { del, ins };
+}
+
+interface TextRun {
+  node: Text;
+  start: number;
+}
+
+/** 文字の要素の中の文字（ノードごとの位置つき）。要素・ノードの間は改行でつなぐ */
+function textRuns(els: Element[]): { text: string; runs: TextRun[] } {
+  let text = '';
+  const runs: TextRun[] = [];
+  for (const el of els) {
+    const doc = el.ownerDocument;
+    const walker = doc.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
+    for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+      const p = n.parentElement;
+      if (!p || p.closest('style, title, desc') || (p.closest('foreignObject') && p.closest('text'))) continue;
+      if (BLANK.test(n.data)) continue;
+      if (text) text += '\n';
+      runs.push({ node: n, start: text.length });
+      text += n.data;
+    }
+  }
+  return { text, runs };
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** 文字の範囲を印の要素（SVG の文字なら tspan、HTML なら span）で包む */
+function wrapRanges(runs: TextRun[], ranges: Range[], cls: string): number {
+  let n = 0;
+  for (const { node, start } of runs) {
+    const end = start + node.data.length;
+    const local = ranges
+      .map(([s, e]) => [Math.max(s, start) - start, Math.min(e, end) - start] as Range)
+      .filter(([s, e]) => s < e && !BLANK.test(node.data.slice(s, e)));
+    if (!local.length) continue;
+    const parent = node.parentNode as Element | null;
+    if (!parent) continue;
+    const doc = node.ownerDocument;
+    const svg = parent.namespaceURI === SVG_NS;
+    const frag = doc.createDocumentFragment();
+    let pos = 0;
+    for (const [s, e] of local) {
+      if (s > pos) frag.append(doc.createTextNode(node.data.slice(pos, s)));
+      const w = svg ? doc.createElementNS(SVG_NS, 'tspan') : doc.createElement('span');
+      w.setAttribute('class', cls);
+      w.textContent = node.data.slice(s, e);
+      frag.append(w);
+      pos = e;
+      n++;
+    }
+    if (pos < node.data.length) frag.append(doc.createTextNode(node.data.slice(pos)));
+    parent.replaceChild(frag, node);
+  }
+  return n;
+}
+
+/** 文字が変わった図形の、変わった文字だけに印を付ける（side の側の図に付ける）。戻り値は付けた数 */
+export function applyTextDiff(pairs: TextPair[], side: 'old' | 'new'): number {
+  let n = 0;
+  for (const p of pairs) {
+    const a = textRuns(p.old);
+    const b = textRuns(p.new);
+    const r = textDiffRanges(a.text, b.text);
+    n += side === 'new' ? wrapRanges(b.runs, r.ins, TEXT_MARK_CLASS.ins) : wrapRanges(a.runs, r.del, TEXT_MARK_CLASS.del);
+  }
+  return n;
 }

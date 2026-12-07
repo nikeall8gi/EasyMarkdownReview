@@ -324,9 +324,46 @@
   border: 1px dashed var(--stroke1);
   border-radius: 6px;
 }
+.pv-root .mermaid-block {
+  position: relative;
+}
 .pv-root .mm-svg {
   overflow-x: auto;
   padding: 6px;
+}
+/* 図の右上の「拡大」（虫眼鏡）。図にマウスを乗せると表示 */
+.pv-root .mm-zoom {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  font-family: var(--ui-font);
+  font-size: 12px;
+  color: var(--fg1);
+  background: var(--bg1);
+  border: 1px solid var(--stroke1);
+  border-radius: 6px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.pv-root .mermaid-block:hover > .mm-zoom,
+.pv-root .mm-zoom:focus-visible {
+  opacity: 1;
+}
+.pv-root .mm-zoom:hover {
+  background: var(--bg3);
+}
+.pv-root .mm-guess {
+  margin-top: 4px;
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  color: var(--fg3);
 }
 .pv-root .mm-svg svg {
   max-width: 100%;
@@ -379,120 +416,125 @@
 .pv-root details.pv-old summary {
   cursor: pointer;
 }
+/* 見え消しの図：クリックで変更前の図と切り替える */
+.pv-root .pv-mmswap > .pv-swaphint {
+  display: block;
+  margin: 0 0 2px auto;
+  padding: 1px 8px;
+  font-family: var(--ui-font);
+  font-size: 12px;
+  color: var(--fg3);
+  background: none;
+  border: 1px solid var(--stroke2);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.pv-root .pv-mmswap > .pv-swaphint:hover {
+  color: var(--fg1);
+  background: var(--bg3);
+}
+.pv-root .pv-mmswap .mm-svg {
+  cursor: pointer;
+}
+.pv-root .pv-mmswap > .pv-oldfig {
+  display: none;
+}
+.pv-root .pv-mmswap.show-old > :not(.pv-swaphint, .pv-oldfig) {
+  display: none;
+}
+.pv-root .pv-mmswap.show-old > .pv-oldfig {
+  display: block;
+}
+.pv-root .pv-mmswap.show-old > .pv-swaphint {
+  color: var(--del);
+  border-color: var(--del);
+}
+/* 切り替えて見せる変更前の図は、薄くせずに読めるように */
+.pv-root .pv-oldfig > .pblk {
+  opacity: 1;
+}
+.pv-root .pv-oldfig .mm-svg {
+  outline: 2px dashed var(--del);
+  outline-offset: -2px;
+  opacity: 1;
+}
 
 /* Mermaid 図の差分強調（追加は実線・削除は破線と取り消し線・変更は橙の実線） */
-.pv-root .emr-mm-add > rect,
-.pv-root .emr-mm-add > polygon,
-.pv-root .emr-mm-add > circle,
-.pv-root .emr-mm-add > ellipse,
-.pv-root .emr-mm-add > path,
-.pv-root .emr-mm-add .label-container,
-.pv-root .emr-mm-add .basic,
-.pv-root path.emr-mm-add {
+.emr-mm-add > rect,
+.emr-mm-add > polygon,
+.emr-mm-add > circle,
+.emr-mm-add > ellipse,
+.emr-mm-add > path,
+.emr-mm-add .label-container,
+.emr-mm-add .basic,
+path.emr-mm-add {
   stroke: var(--ins) !important;
   stroke-width: 3px !important;
 }
-.pv-root .emr-mm-add text,
-.pv-root .emr-mm-add tspan,
-.pv-root text.emr-mm-add,
-.pv-root .emr-mm-add span,
-.pv-root .emr-mm-add p,
-.pv-root .emr-mm-add div {
+.emr-mm-add text,
+.emr-mm-add tspan,
+text.emr-mm-add,
+.emr-mm-add span,
+.emr-mm-add p,
+.emr-mm-add div {
   fill: var(--ins) !important;
   color: var(--ins) !important;
   font-weight: 700 !important;
 }
-.pv-root .emr-mm-del > rect,
-.pv-root .emr-mm-del > polygon,
-.pv-root .emr-mm-del > circle,
-.pv-root .emr-mm-del > ellipse,
-.pv-root .emr-mm-del > path,
-.pv-root .emr-mm-del .label-container,
-.pv-root path.emr-mm-del {
+.emr-mm-del > rect,
+.emr-mm-del > polygon,
+.emr-mm-del > circle,
+.emr-mm-del > ellipse,
+.emr-mm-del > path,
+.emr-mm-del .label-container,
+path.emr-mm-del {
   stroke: var(--del) !important;
   stroke-width: 3px !important;
   stroke-dasharray: 6 4;
 }
-.pv-root .emr-mm-del text,
-.pv-root .emr-mm-del tspan,
-.pv-root text.emr-mm-del,
-.pv-root .emr-mm-del span,
-.pv-root .emr-mm-del p {
+.emr-mm-del text,
+.emr-mm-del tspan,
+text.emr-mm-del,
+.emr-mm-del span,
+.emr-mm-del p {
   fill: var(--del) !important;
   color: var(--del) !important;
   text-decoration: line-through;
 }
-/* 同じ図形のラベル・中身が変わったもの（新旧の両方の図に付ける） */
-.pv-root .emr-mm-chg > rect,
-.pv-root .emr-mm-chg > polygon,
-.pv-root .emr-mm-chg > circle,
-.pv-root .emr-mm-chg > ellipse,
-.pv-root .emr-mm-chg > path,
-.pv-root .emr-mm-chg .label-container,
-.pv-root .emr-mm-chg .basic,
-.pv-root path.emr-mm-chg,
-.pv-root rect.emr-mm-chg {
+/* 同じ図形で文字が変わったもの：枠は橙の線（新旧の両方の図に付ける）。文字は変わったところだけ下の印 */
+.emr-mm-chg > rect,
+.emr-mm-chg > polygon,
+.emr-mm-chg > circle,
+.emr-mm-chg > ellipse,
+.emr-mm-chg > path,
+.emr-mm-chg .label-container,
+.emr-mm-chg .basic,
+path.emr-mm-chg,
+rect.emr-mm-chg {
   stroke: var(--mmchg) !important;
-  stroke-width: 3px !important;
+  stroke-width: 2.5px !important;
 }
-.pv-root .emr-mm-chg text,
-.pv-root .emr-mm-chg tspan,
-.pv-root text.emr-mm-chg,
-.pv-root .emr-mm-chg span,
-.pv-root .emr-mm-chg p,
-.pv-root .emr-mm-chg div {
-  fill: var(--mmchg) !important;
-  color: var(--mmchg) !important;
-  font-weight: 700 !important;
+/* 図形の中の変わった文字だけ：追加は下線、削除は取り消し線（本文の差分と同じ） */
+tspan.emr-mm-tins {
+  fill: var(--ins) !important;
+  font-weight: 700;
+  text-decoration: underline;
 }
-
-/* 図の下の変更点の一覧 */
-.pv-root .mm-changes {
-  margin: 6px auto 0;
-  max-width: 100%;
-  padding: 6px 10px;
-  border: 1px solid var(--stroke2);
-  border-radius: 6px;
-  background: var(--bg2);
-  text-align: left;
-  font-family: var(--ui-font);
-  font-size: 12.5px;
-  line-height: 1.6;
+tspan.emr-mm-tdel {
+  fill: var(--del) !important;
+  font-weight: 700;
+  text-decoration: line-through;
 }
-.pv-root .mm-changes.none {
-  color: var(--fg3);
+span.emr-mm-tins {
+  color: var(--ins) !important;
+  background: var(--ins-bg);
+  text-decoration: underline 2px var(--ins);
+  text-underline-offset: 2px;
 }
-.pv-root .mm-chead {
-  font-weight: 600;
-}
-.pv-root .mm-changes ul {
-  margin: 2px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.pv-root .mm-changes li {
-  overflow-wrap: anywhere;
-}
-.pv-root .mm-badge {
-  display: inline-block;
-  margin-right: 6px;
-  padding: 0 5px;
-  border-radius: 4px;
-  font-size: 11px;
-  line-height: 17px;
-  color: #fff;
-}
-.pv-root .k-add .mm-badge {
-  background: var(--ins);
-}
-.pv-root .k-del .mm-badge {
-  background: var(--del);
-}
-.pv-root .k-chg .mm-badge {
-  background: var(--mmchg);
-}
-.pv-root .mm-changes .more {
-  color: var(--fg3);
+span.emr-mm-tdel {
+  color: var(--del) !important;
+  background: var(--del-bg);
+  text-decoration: line-through 2px var(--del);
 }
 
 /* ---- 差分のみ表示（変更のない部分を畳む） */

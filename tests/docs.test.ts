@@ -113,7 +113,7 @@ describe('リリース用 README', () => {
   const md = DOCS['../release/README.md'];
 
   it('主要な使い方と今回の機能を説明している', () => {
-    for (const k of ['インストール', 'Ctrl+O', 'プレビュー差分', '差分箇所のみ', 'スクロールを連動', 'メインと連動', '記入者', 'Markdown で書き出し', '外部通信', 'Mermaid', 'ショートカット']) {
+    for (const k of ['インストール', 'Ctrl+O', 'プレビュー差分', '差分箇所のみ', 'スクロールを連動', 'テキスト比較とスクロール連動', '記入者', 'Markdown で書き出し', '外部通信', 'Mermaid', 'ショートカット']) {
       expect(md, k).toContain(k);
     }
   });
@@ -162,5 +162,21 @@ describe('左右の幅の調整', () => {
     expect(SRC['../src/components/Tour.svelte']).toContain('左右の境目をドラッグ');
     expect(SRC['../src/components/HelpView.svelte']).toContain('左右の境目をドラッグ');
     expect(DOCS['../release/README.md']).toContain('左右の境目をドラッグ');
+  });
+});
+
+describe('Mermaid 図の差分の案内', () => {
+  const SRC = import.meta.glob('../src/**/*.svelte', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+  it('凡例・ヘルプ・README で、図の印の意味・クリックで変更前の図・拡大を案内する', () => {
+    const pane = SRC['../src/components/PreviewPane.svelte'];
+    for (const k of ['追加した図形', '削除した図形', '文字が変わった図形', '図をクリックで変更前の図']) expect(pane, k).toContain(k);
+    expect(SRC['../src/components/HelpView.svelte']).toContain('変わった文字だけ');
+    expect(SRC['../src/components/Tour.svelte']).toContain('［拡大］');
+    for (const k of ['変わった文字だけ', '変更前の図', '［拡大］', '別ウィンドウで表示中']) expect(DOCS['../release/README.md'], k).toContain(k);
+    // 「メイン」は何を指すか分かりにくいので、画面の文言には使わない
+    const popup = SRC['../src/popup/PopupApp.svelte'];
+    expect(popup).not.toContain('メインと連動');
+    expect(popup).not.toContain('メインウィンドウで');
+    expect(popup).toContain('テキスト比較とスクロール連動');
   });
 });
