@@ -181,22 +181,37 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
     let segs: Vec<&str> = sub.split('/').collect();
     match segs.as_slice() {
         [""] => json(serde_json::json!({"id": 7, "name": "docs", "path_with_namespace": PROJECT, "default_branch": "main", "web_url": "http://gitlab.invalid/grp/sub/docs"})),
-        ["repository", "branches"] => json(serde_json::json!([
-            {"name": "main", "default": true, "commit": {"id": r.base}},
-            {"name": "feature/review", "default": false, "commit": {"id": r.head}}
-        ])),
+        ["repository", "branches"] => {
+            // 実際の GitLab と同じくページに分けて返す（1 ページ 2 件）。search で名前を絞り込む
+            let mut all = vec![
+                serde_json::json!({"name": "feature/review", "default": false, "commit": {"id": r.head}}),
+                serde_json::json!({"name": "main", "default": true, "commit": {"id": r.base}}),
+            ];
+            for i in 1..=5 {
+                all.push(serde_json::json!({"name": format!("release/1.{}", i), "default": false, "commit": {"id": r.base}}));
+            }
+            let s = q("search").unwrap_or_default();
+            all.retain(|b| b["name"].as_str().unwrap().contains(&s));
+            paged(all, page)
+        }
         ["repository", "tree"] => {
             let rf = q("ref").unwrap_or_default();
             let dir = q("path").unwrap_or_default();
             let spec = if dir.is_empty() { rf.clone() } else { format!("{}:{}", rf, dir) };
-            let out = git_s(&r.dir, &["ls-tree", &spec]);
+            // 無いフォルダーは本物の GitLab と同じく 404
+            let o = Command::new("git").args(["ls-tree", &spec]).current_dir(&r.dir).output().unwrap();
+            if !o.status.success() {
+                return status(404);
+            }
+            let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
             let items = out
                 .lines()
                 .map(|l| {
                     let (meta, name) = l.split_once('\t').unwrap();
                     let kind = meta.split_whitespace().nth(1).unwrap();
+                    let id = meta.split_whitespace().nth(2).unwrap();
                     let p = if dir.is_empty() { name.to_string() } else { format!("{}/{}", dir, name) };
-                    serde_json::json!({"id": "x", "name": name, "type": kind, "path": p, "mode": "100644"})
+                    serde_json::json!({"id": id, "name": name, "type": kind, "path": p, "mode": "100644"})
                 })
                 .collect();
             paged(items, page)
@@ -221,6 +236,12 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
                 _ => status(404),
             }
         }
+        // ファイル取得 API が失敗する GitLab（プロキシの %2F の扱いなど）の代わり：docs/new.md だけ 500 を返す
+        ["repository", "files", fp, "raw"] if decode(fp) == "docs/new.md" => status(500),
+        ["repository", "blobs", id, "raw"] => match Command::new("git").args(["cat-file", "blob", id]).current_dir(&r.dir).output() {
+            Ok(o) if o.status.success() => (200, vec![("Content-Type".into(), "text/plain".into())], o.stdout),
+            _ => status(404),
+        },
         ["repository", "files", fp, "raw"] => {
             let fp = decode(fp);
             let sha = q("ref").unwrap_or_default();
@@ -289,6 +310,8 @@ fn start_on(port: u16, old_gitlab: bool) -> Server {
 }
 
 fn start_with(l: TcpListener, old_gitlab: bool, redirect_port: u16) -> Server {
+    // エラーログはテスト用の場所へ（ユーザーのデータフォルダーに書かない）
+    emr_lib::applog::use_dir(std::env::temp_dir().join(format!("emr-gitlab-mock-log-{}", std::process::id())));
     let port = l.local_addr().unwrap().port();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let seen2 = seen.clone();
@@ -416,11 +439,15 @@ fn file_at_commit_and_history() {
     let all = c.all_commits(PROJECT, 1).unwrap();
     assert_eq!(all.commits.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec![r.head.as_str(), r.base.as_str(), r.first.as_str()]);
     assert_eq!(all.commits[0].parent_ids, vec![r.base.clone()]);
+    // ブランチはすべてのページを取得し、既定のブランチを先頭に名前順
     let b = c.branches(PROJECT, "").unwrap();
+    assert_eq!(b.len(), 7);
     assert_eq!(
-        b.iter().map(|x| (x.name.as_str(), x.commit.as_ref().unwrap().id.as_str())).collect::<Vec<_>>(),
+        b.iter().take(2).map(|x| (x.name.as_str(), x.commit.as_ref().unwrap().id.as_str())).collect::<Vec<_>>(),
         vec![("main", r.base.as_str()), ("feature/review", r.head.as_str())]
     );
+    assert_eq!(b.last().unwrap().name, "release/1.5");
+    assert_eq!(c.branches(PROJECT, "release").unwrap().len(), 5);
 
     // 特定コミットのファイル
     let d = c.read_file(PROJECT, &r.first, "docs/a.md").unwrap();
@@ -439,7 +466,16 @@ fn file_at_commit_and_history() {
 
     // 画像などはバイナリとして返す・存在しないファイルは 404
     assert!(c.read_file(PROJECT, &r.first, "docs/img.png").unwrap().binary);
-    assert_eq!(c.read_file(PROJECT, &r.first, "docs/none.md").unwrap_err().status, Some(404));
+    let e = c.read_file(PROJECT, &r.first, "docs/none.md").unwrap_err();
+    assert_eq!(e.status, Some(404));
+    assert!(e.message.contains("この版") && e.message.contains("docs/none.md"), "{}", e.message);
+    // フォルダーごと無い版
+    assert_eq!(c.read_file(PROJECT, &r.first, "docs/zz/none.md").unwrap_err().status, Some(404));
+    // ファイル取得 API が 500 を返しても、フォルダーの一覧 → blob で取得できる
+    assert_eq!(c.read_file(PROJECT, &r.head, "docs/new.md").unwrap().text, "# 旧名\n\n内容\n");
+    // その版に無いファイル（名前変更前の版）は 500 ではなく「この版にありません」
+    let e = c.read_file(PROJECT, &r.base, "docs/new.md").unwrap_err();
+    assert!(e.message.contains("この版"), "{}", e.message);
     // ハッシュ以外（ブランチ名）は取得前に拒否
     assert!(c.read_file(PROJECT, "main", "docs/a.md").is_err());
     // 追加・削除の反対側は通信せずに空

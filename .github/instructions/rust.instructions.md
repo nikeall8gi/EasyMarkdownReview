@@ -10,3 +10,4 @@ applyTo: "src-tauri/**"
 - 設定・コメントの保存先は `%LOCALAPPDATA%\EasyMarkdownReview`（`paths.rs`）。それ以外の場所へ勝手に書き込まない。
 - エラー文やダイアログの文章は日本語。
 - 変更したら `mise exec -- pnpm test:rust` を通す。CSP（`tauri.conf.json` の `app.security.csp`）を緩めない。
+- 失敗は `applog::error(操作名, 内容)` でエラーログ（`logs\error.log`）に残す。ログは PC 内だけで送信しない。秘密は `applog::redact` で伏せる。テストは `applog::use_dir` で一時フォルダーに書く。

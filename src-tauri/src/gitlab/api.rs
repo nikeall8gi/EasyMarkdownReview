@@ -38,6 +38,36 @@ impl From<String> for ApiError {
     }
 }
 
+/// GitLab がエラー本文で返す説明（{"message": …} / {"error": …}）。長すぎる本文は切る
+pub fn body_detail(body: &[u8]) -> String {
+    let text = String::from_utf8_lossy(body);
+    let v: Option<serde_json::Value> = serde_json::from_str(&text).ok();
+    let d = match v {
+        Some(v) => {
+            let pick = |k: &str| v.get(k).map(|m| if let Some(s) = m.as_str() { s.to_string() } else { m.to_string() });
+            pick("message").or_else(|| pick("error_description")).or_else(|| pick("error")).unwrap_or_default()
+        }
+        // HTML のエラーページなどは中身を出さない（ログには残す）
+        None => String::new(),
+    };
+    let d = d.trim().replace(['\r', '\n'], " ");
+    if d.chars().count() > 200 {
+        format!("{}…", d.chars().take(200).collect::<String>())
+    } else {
+        d
+    }
+}
+
+/// 失敗した応答の画面向けメッセージ（GitLab の説明があれば添える）
+pub fn error_message(r: &Response) -> String {
+    let d = body_detail(&r.body);
+    if d.is_empty() {
+        status_message(r)
+    } else {
+        format!("{}［GitLab: {}］", status_message(r), d)
+    }
+}
+
 pub fn status_message(r: &Response) -> String {
     match r.status {
         300..=399 => format!(
@@ -101,6 +131,8 @@ pub struct TreeItem {
     pub path: String,
     #[serde(rename(deserialize = "type"))]
     pub kind: String,
+    /// blob（ファイル）の ID。パスを URL に入れずにファイルを取得するときに使う
+    pub id: String,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, Default)]
@@ -230,6 +262,15 @@ pub fn doc_name(sha: &str, file_path: &str) -> String {
     format!("{}@{}", name, &sha[..sha.len().min(8)])
 }
 
+/// その版にファイルが無いときの説明
+pub fn not_in_version(sha: &str, file_path: &str) -> String {
+    format!(
+        "この版（{}）に「{}」はありません。このコミットで削除・名前変更されたか、このファイルを含まないブランチのコミットです",
+        &sha[..sha.len().min(8)],
+        file_path
+    )
+}
+
 fn form(pairs: &[(&str, &str)]) -> String {
     pairs.iter().map(|(k, v)| format!("{}={}", k, encode_component(v))).collect::<Vec<_>>().join("&")
 }
@@ -266,11 +307,19 @@ impl Client {
     pub fn get(&self, path_and_query: &str) -> Result<Response, ApiError> {
         let url = self.url(path_and_query)?;
         let headers = [self.auth_header(), ("Accept", "application/json".to_string())];
-        let r = http::send(&self.approved, "GET", &url, &headers, None)?;
+        let r = match http::send(&self.approved, "GET", &url, &headers, None) {
+            Ok(r) => r,
+            Err(e) => {
+                crate::applog::error("GitLab 通信", &format!("GET {} → {}", path_and_query, e));
+                return Err(e.into());
+            }
+        };
         if (200..300).contains(&r.status) {
             Ok(r)
         } else {
-            Err(ApiError { status: Some(r.status), message: status_message(&r) })
+            let body = String::from_utf8_lossy(&r.body[..r.body.len().min(1500)]).to_string();
+            crate::applog::error("GitLab 応答", &format!("GET {} → HTTP {}\n{}", path_and_query, r.status, body));
+            Err(ApiError { status: Some(r.status), message: error_message(&r) })
         }
     }
 
@@ -314,10 +363,13 @@ impl Client {
         self.get_json(&format!("/api/v4/projects/{}", Self::proj(project)?))
     }
 
+    /// ブランチの一覧（すべてのページ。上限 MAX_PAGES × 100 件）。search を指定すると名前で絞り込む
     pub fn branches(&self, project: &str, search: &str) -> Result<Vec<Branch>, ApiError> {
-        let q = if search.trim().is_empty() { String::new() } else { format!("&search={}", encode_component(search.trim())) };
-        let r = self.get(&format!("/api/v4/projects/{}/repository/branches?per_page=100{}", Self::proj(project)?, q))?;
-        serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))
+        let q = if search.trim().is_empty() { String::new() } else { format!("?search={}", encode_component(search.trim())) };
+        let mut list: Vec<Branch> = self.get_all(&format!("/api/v4/projects/{}/repository/branches{}", Self::proj(project)?, q))?;
+        // 既定のブランチを先頭に、あとは名前順
+        list.sort_by(|a, b| b.default.cmp(&a.default).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        Ok(list)
     }
 
     /// フォルダーの 1 階層だけを取得（フォルダーが先、名前順）
@@ -385,7 +437,17 @@ impl Client {
             return Ok(base);
         }
         let api_path = gitlab_raw_file_api_path(project, &file_path, sha)?;
-        let r = self.get(&api_path)?;
+        let r = match self.get(&api_path) {
+            Ok(r) => r,
+            // 見つからない・サーバーエラーのときは、パスを URL に入れない方法（フォルダーの一覧 → blob）で取り直す。
+            // 社内のプロキシが %2F を解釈してしまう環境や、ファイル取得 API だけが失敗する GitLab でも開けるようにする
+            Err(e) if matches!(e.status, Some(404) | Some(500..=599)) => match self.read_blob(project, sha, &file_path)? {
+                Some(r) => r,
+                // フォルダーの一覧で確かめても無い＝その版にファイルが無い
+                None => return Err(ApiError { status: Some(404), message: not_in_version(sha, &file_path) }),
+            },
+            Err(e) => return Err(e),
+        };
         if r.body.len() as u64 > crate::docio::MAX_TEXT_BYTES {
             return Err(ApiError::from("ファイルが大きすぎます（64MB 超）".to_string()));
         }
@@ -395,6 +457,26 @@ impl Client {
         let d = decode(&r.body);
         let eol = detect_eol(&d.text).to_string();
         Ok(TextDoc { size: r.body.len() as u64, text: d.text, encoding: d.encoding.into(), bom: d.bom, eol, ..base })
+    }
+
+    /// フォルダーの一覧から blob の ID を探して取得する。フォルダーやファイルがその版に無ければ None
+    fn read_blob(&self, project: &str, sha: &str, file_path: &str) -> Result<Option<Response>, ApiError> {
+        let (dir, name) = match file_path.rsplit_once('/') {
+            Some((d, n)) => (d, n),
+            None => ("", file_path),
+        };
+        let items = match self.tree(project, sha, dir) {
+            Ok(i) => i,
+            Err(e) if e.status == Some(404) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let Some(blob) = items.iter().find(|i| i.kind == "blob" && i.name == name && !i.id.is_empty()) else {
+            return Ok(None);
+        };
+        if !blob.id.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Ok(None);
+        }
+        self.get(&format!("/api/v4/projects/{}/repository/blobs/{}/raw", Self::proj(project)?, blob.id)).map(Some)
     }
 
     pub fn merge_requests(&self, project: &str, state: &str, search: &str) -> Result<Vec<MergeRequest>, ApiError> {
@@ -463,8 +545,16 @@ fn token_request(approved: &Approved, body: &str) -> Result<Auth, ApiError> {
     let base = approved.base().as_str().trim_end_matches('/');
     let url = Url::parse(&format!("{}/oauth/token", base)).map_err(|e| e.to_string())?;
     let headers = [("Content-Type", "application/x-www-form-urlencoded".to_string()), ("Accept", "application/json".to_string())];
-    let r = http::send(approved, "POST", &url, &headers, Some(body.as_bytes()))?;
+    let r = match http::send(approved, "POST", &url, &headers, Some(body.as_bytes())) {
+        Ok(r) => r,
+        Err(e) => {
+            crate::applog::error("GitLab 通信", &format!("POST /oauth/token → {}", e));
+            return Err(e.into());
+        }
+    };
     if !(200..300).contains(&r.status) {
+        // 送った内容（ID・パスワード）は記録しない
+        crate::applog::error("GitLab 応答", &format!("POST /oauth/token → HTTP {}: {}", r.status, body_detail(&r.body)));
         return Err(ApiError { status: Some(r.status), message: status_message(&r) });
     }
     let t: TokenResponse = serde_json::from_slice(&r.body).map_err(|_| ApiError::from("ログインの応答を解釈できません".to_string()))?;

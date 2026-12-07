@@ -28,6 +28,16 @@
   let busy = $state('');
   let error = $state('');
   let branches = $state<string[]>([]);
+  /** ブランチの候補一覧（入力欄の下に出す） */
+  let refOpen = $state(false);
+  let refQuery = $state('');
+  let refFocus = $state(-1);
+  /** 一覧の取得上限に達したときだけ、入力した名前で GitLab に問い合わせた結果 */
+  let refSearch = $state<string[] | null>(null);
+  let refTimer: ReturnType<typeof setTimeout> | undefined;
+  let refBefore = $state('');
+  /** GitLab から一度に取る件数の上限（Rust 側 MAX_PAGES × 100） */
+  const BRANCH_LIMIT = 5000;
   let selectedChange = $state(-1);
   /** 拡張子の絞り込み（設定に保存）と名前の絞り込み（ツリー・変更ファイル一覧で別々） */
   const ext = $derived(app.settings.gitlabFilter);
@@ -162,6 +172,7 @@
     const r = await run('ブランチを取得中', () => api.gitlabBranches(tab.project, ''));
     if (!r) return;
     branches = r.map((b) => b.name);
+    refSearch = null;
     const heads: Record<string, string[]> = {};
     for (const b of r) if (b.commit?.id) (heads[b.commit.id] ??= []).push(b.name);
     tab.heads = heads;
@@ -191,6 +202,62 @@
   async function loadTree(path: string) {
     const r = await run('フォルダーを取得中', () => api.gitlabTree(tab.project, tab.ref, path));
     if (r) tab.tree[path] = r;
+  }
+
+  // ------------------------------------------------------------------ ブランチの候補
+  const refList = $derived.by(() => {
+    const q = refQuery.trim().toLowerCase();
+    const src = refSearch && q ? refSearch : branches;
+    return q ? src.filter((b) => b.toLowerCase().includes(q)) : src;
+  });
+
+  function openRefList(all: boolean) {
+    if (!refOpen) refBefore = tab.ref;
+    refQuery = all ? '' : tab.ref;
+    refFocus = -1;
+    refOpen = true;
+  }
+
+  function onRefInput() {
+    openRefList(false);
+    // 全件を取り切れていない大きなリポジトリだけ、入力した名前で GitLab に問い合わせる
+    clearTimeout(refTimer);
+    if (branches.length < BRANCH_LIMIT || !refQuery.trim()) return (refSearch = null);
+    const q = refQuery.trim();
+    refTimer = setTimeout(async () => {
+      const r = await run('ブランチを検索中', () => api.gitlabBranches(tab.project, q));
+      if (r && refQuery.trim() === q) refSearch = r.map((b) => b.name);
+    }, 400);
+  }
+
+  function closeRefList(apply: boolean) {
+    refOpen = false;
+    clearTimeout(refTimer);
+    if (apply && tab.ref.trim() && tab.ref !== refBefore) changeRef();
+    refBefore = tab.ref;
+  }
+
+  function pickRef(name: string) {
+    tab.ref = name;
+    closeRefList(true);
+  }
+
+  function onRefKey(e: KeyboardEvent) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!refOpen) openRefList(true);
+      const n = Math.min(refList.length, 300);
+      if (n) refFocus = e.key === 'ArrowDown' ? (refFocus + 1) % n : (refFocus - 1 + n) % n;
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (refOpen && refFocus >= 0 && refList[refFocus]) pickRef(refList[refFocus]);
+      else closeRefList(true);
+    } else if (e.key === 'Escape' && refOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      tab.ref = refBefore;
+      closeRefList(false);
+    }
   }
 
   async function changeRef() {
@@ -447,8 +514,37 @@
       <div class="tree card" data-tour="gitlab-tree">
         <div class="thead">
           <label for="gl-ref">ブランチ</label>
-          <input id="gl-ref" class="input grow" list="gl-branches" spellcheck="false" bind:value={tab.ref} onchange={changeRef} />
-          <datalist id="gl-branches">{#each branches as b}<option value={b}></option>{/each}</datalist>
+          <div class="refpick">
+            <input
+              id="gl-ref"
+              class="input"
+              spellcheck="false"
+              autocomplete="off"
+              role="combobox"
+              aria-expanded={refOpen}
+              aria-controls="gl-reflist"
+              bind:value={tab.ref}
+              onfocus={() => openRefList(true)}
+              oninput={onRefInput}
+              onkeydown={onRefKey}
+              onblur={() => setTimeout(() => refOpen && closeRefList(true), 150)}
+            />
+            <button class="btn subtle icon small" title="ブランチの一覧" aria-label="ブランチの一覧" onclick={() => (refOpen ? closeRefList(false) : openRefList(true))}><Icon name="chevronDown" size={14} /></button>
+            {#if refOpen}
+              <div id="gl-reflist" class="reflist card" role="listbox" aria-label="ブランチ">
+                <div class="rhead muted">
+                  <span>{refList.length} 件{branches.length ? ` / 全 ${branches.length}${branches.length >= BRANCH_LIMIT ? '+' : ''} 件` : ''}</span>
+                  <button class="btn subtle small" title="GitLab から一覧を取り直す" onmousedown={(e) => e.preventDefault()} onclick={() => loadBranches()}><Icon name="refresh" size={12} />更新</button>
+                </div>
+                {#each refList.slice(0, 300) as b, i (b)}
+                  <button class="ropt" class:focus={i === refFocus} class:cur={b === refBefore} role="option" aria-selected={b === refBefore} onmousedown={(e) => e.preventDefault()} onclick={() => pickRef(b)}>{b}</button>
+                {:else}
+                  <div class="muted rempty">{branches.length ? '一致するブランチはありません（ハッシュ・タグはそのまま Enter）' : 'ブランチを読み込めていません（更新を押してください）'}</div>
+                {/each}
+                {#if refList.length > 300}<div class="muted rempty">ほか {refList.length - 300} 件。名前を入力して絞り込んでください</div>{/if}
+              </div>
+            {/if}
+          </div>
         </div>
         <FileFilterBar idPrefix="gl-tree" {ext} bind:name={treeName} onExt={setExt} />
         <div class="tlist" role="tree">
@@ -638,6 +734,59 @@
   }
   .thead .grow {
     min-width: 60px;
+  }
+  .refpick {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 60px;
+  }
+  .refpick .input {
+    flex: 1;
+    min-width: 0;
+  }
+  .reflist {
+    position: absolute;
+    top: calc(100% + 2px);
+    left: 0;
+    right: 0;
+    z-index: 50;
+    max-height: 320px;
+    overflow: auto;
+    padding: 4px;
+    box-shadow: var(--shadow16);
+  }
+  .rhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 6px 4px;
+    font-size: 12px;
+  }
+  .ropt {
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+    color: var(--fg1);
+    padding: 4px 8px;
+    border-radius: var(--radius-m);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ropt:hover,
+  .ropt.focus {
+    background: var(--bg-hover);
+  }
+  .ropt.cur {
+    font-weight: 600;
+  }
+  .rempty {
+    padding: 6px 8px;
+    font-size: 12px;
   }
   .bar strong {
     font-size: 16px;

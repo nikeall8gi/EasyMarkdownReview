@@ -3,6 +3,7 @@
 //! 重い処理（ファイル IO・文字コード判定・フォルダ比較）は Rust 側、
 //! 表示（差分ビュー・プレビュー・Mermaid）は WebView 側で行う。
 
+pub mod applog;
 pub mod cli;
 pub mod commands;
 pub mod docio;
@@ -88,6 +89,8 @@ pub fn run() {
             commands::set_desktop_shortcut,
             commands::pin_taskbar,
             commands::app_info,
+            commands::write_log,
+            commands::open_log,
             commands::open_popup_preview,
             gitlab::cmd::gitlab_status,
             gitlab::cmd::gitlab_save_token,

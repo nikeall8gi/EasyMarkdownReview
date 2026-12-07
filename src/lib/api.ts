@@ -61,6 +61,10 @@ export const api = {
   setDesktopShortcut: (enabled: boolean) => invoke<IntegrationStatus>('set_desktop_shortcut', { enabled }),
   pinTaskbar: () => invoke<'pinned' | 'manual'>('pin_taskbar'),
   appInfo: () => invoke<AppInfo>('app_info'),
+  /** エラーログ（PC 内のファイル）に書く */
+  writeLog: (source: string, message: string) => invoke<void>('write_log', { source, message: message.slice(0, 4000) }),
+  /** エラーログのフォルダー、またはログファイルを開く */
+  openLog: (target: 'folder' | 'file') => invoke<void>('open_log', { target }),
   openPopupPreview: () => invoke<void>('open_popup_preview'),
   // ---- GitLab 連携（接続先は設定の gitlabUrl。初回の通信前に Rust 側で承認ダイアログを表示）
   gitlabStatus: () => invoke<GitLabStatus>('gitlab_status'),

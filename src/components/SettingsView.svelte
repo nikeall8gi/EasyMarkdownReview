@@ -67,6 +67,11 @@
     }
   }
 
+  /** エラーログのフォルダー、またはログファイルを開く */
+  function openLog(target: 'folder' | 'file') {
+    api.openLog(target).catch((e) => app.toast(String(e), 'error'));
+  }
+
   // ---- コメント分類
   function addCategory() {
     const palette = ['#D13438', '#0F6CBD', '#107C10', '#CA5010', '#8764B8', '#038387', '#C239B3', '#986F0B'];
@@ -424,7 +429,7 @@
               <li>アプリが通信するのは、承認した <b>GitLab の 1 か所だけ</b>です。自動更新・利用統計・エラー送信はありません。</li>
               <li>GitLab へ送るのはプロジェクト名・パス・ブランチ名などと認証情報だけで、文書の内容やコメントは送りません。トークンは Windows の資格情報マネージャーに保存します。</li>
               <li>画面からの通信は二重に遮断しています。Markdown 内の外部画像・スクリプトは読み込みません。</li>
-              <li>設定・コメントはこの PC の <code>{info?.dataDir ?? '%LOCALAPPDATA%\\EasyMarkdownReview'}</code> にだけ保存します。</li>
+              <li>設定・コメントはこの PC の <code>{info?.dataDir ?? '%LOCALAPPDATA%\\EasyMarkdownReview'}</code> にだけ保存します。エラーログも同じ場所の <code>logs</code> に残すだけで、送信しません。</li>
             </ul>
           </div>
         </div>
@@ -466,6 +471,14 @@
               <td class="dir">
                 <code>{info?.dataDir ?? '-'}</code>
                 <button class="btn small" disabled={!info?.dataDir} onclick={openDataDir}><Icon name="folderOpen" size={14} />フォルダーを開く</button>
+              </td>
+            </tr>
+            <tr>
+              <th>エラーログ</th>
+              <td class="dir">
+                <code>{info?.logFile ?? '-'}</code>
+                <button class="btn small" onclick={() => openLog('folder')}><Icon name="folderOpen" size={14} />フォルダーを開く</button>
+                <button class="btn small" onclick={() => openLog('file')}><Icon name="file" size={14} />ファイルを開く</button>
               </td>
             </tr>
             <tr><th>実行ファイル</th><td><code>{info?.exePath ?? '-'}</code></td></tr>

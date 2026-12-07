@@ -191,8 +191,13 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
     case 'gitlab_project':
       if (!String(a.project).includes('/')) throw new Error('見つかりません（プロジェクト名・パス・ハッシュ・番号を確認してください）');
       return { id: 7, name: 'docs', pathWithNamespace: String(a.project), defaultBranch: 'main', webUrl: '' };
-    case 'gitlab_branches':
-      return [{ name: 'main', default: true, commit: { id: SHA.v2 } }, { name: 'feature/keihi-v3', default: false, commit: { id: SHA.v3 } }];
+    case 'gitlab_branches': {
+      // 候補一覧の確認用に、たくさんのブランチを返す
+      const extra = Array.from({ length: 40 }, (_, i) => ({ name: `feature/task-${String(i + 1).padStart(3, '0')}`, default: false, commit: { id: SHA.v2 } }));
+      const all = [{ name: 'main', default: true, commit: { id: SHA.v2 } }, { name: 'feature/keihi-v3', default: false, commit: { id: SHA.v3 } }, ...extra];
+      const q = String(a.search ?? '');
+      return q ? all.filter((b) => b.name.includes(q)) : all;
+    }
     case 'gitlab_tree': {
       const p = String(a.path);
       if (p === '') return [{ name: 'docs', path: 'docs', kind: 'tree' }, { name: 'README.md', path: 'README.md', kind: 'blob' }];
@@ -313,11 +318,13 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'pin_taskbar':
       return 'manual';
     case 'app_info':
-      return { appVersion: '1.0.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)' };
+      return { appVersion: '1.0.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log' };
     case 'open_popup_preview':
       window.open('/?view=popup', 'popup', 'width=900,height=900');
       return null;
     case 'reveal_in_explorer':
+    case 'write_log':
+    case 'open_log':
       return null;
     default:
       if (cmd.startsWith('gitlab_')) return mockGitLab(cmd, args);
