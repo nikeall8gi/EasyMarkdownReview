@@ -78,6 +78,7 @@ pub fn run() {
             commands::load_review,
             commands::save_review,
             commands::export_markdown,
+            commands::export_csv,
             commands::get_selected_left,
             commands::set_selected_left,
             commands::open_external,

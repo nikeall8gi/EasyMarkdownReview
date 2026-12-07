@@ -4,7 +4,9 @@
  */
 import { describe, it, expect } from 'vitest';
 import { displayPath, gitlabDocPath, isGitlabPath, NULL_SHA, parseGitlabDocPath, shortName } from '../src/lib/api';
-import { defaultSettings, mergeSettings } from '../src/lib/settings';
+import { changeKind, changeLabel, csvCell, mrChangesCsv, mrCsvFileName } from '../src/lib/gitlabCsv';
+import { defaultSettings, GITLAB_SPLIT_DEFAULT, mergeSettings } from '../src/lib/settings';
+import type { GitLabMrChange } from '../src/lib/types';
 
 const SRC = import.meta.glob(
   [
@@ -64,6 +66,13 @@ describe('GitLab の設定', () => {
     expect(s.gitlabProjects.every((x) => typeof x === 'string' && x)).toBe(true);
   });
 
+  it('GitLab 画面の左の欄の幅は 15〜85% に収め、不正値は既定に戻す', () => {
+    expect(defaultSettings('u').gitlabSplitRatio).toBe(GITLAB_SPLIT_DEFAULT);
+    expect(mergeSettings({ gitlabSplitRatio: 0.6 }, 'u').gitlabSplitRatio).toBe(0.6);
+    expect(mergeSettings({ gitlabSplitRatio: 2 }, 'u').gitlabSplitRatio).toBe(0.85);
+    expect(mergeSettings({ gitlabSplitRatio: 'x' }, 'u').gitlabSplitRatio).toBe(GITLAB_SPLIT_DEFAULT);
+  });
+
   it('トークン・パスワードを設定ファイルに保存しない', () => {
     const keys = Object.keys(defaultSettings('u'));
     expect(keys.filter((k) => /token|password|secret/i.test(k))).toEqual([]);
@@ -88,6 +97,59 @@ describe('GitLab の通信は Rust 側の承認を通す', () => {
     const st = src('../src/lib/state/app.svelte.ts');
     expect(st).toContain("GitLab のファイルは保存できません（読み取り専用）");
     expect(st).toMatch(/tab\.readonly = \{ left: isGitlabPath/);
+  });
+});
+
+describe('マージリクエストの変更ファイル一覧（番号・CSV）', () => {
+  const ch = (p: Partial<GitLabMrChange> & { newPath: string }): GitLabMrChange => ({ oldPath: p.newPath, newFile: false, deletedFile: false, renamedFile: false, ...p });
+  const list = [
+    ch({ newPath: 'docs/用語集.md', newFile: true }),
+    ch({ newPath: 'docs/仕様, 第2版.md' }),
+    ch({ oldPath: 'docs/旧.md', newPath: 'docs/新.md', renamedFile: true }),
+    ch({ newPath: 'docs/廃止.md', deletedFile: true }),
+  ];
+
+  it('状態と表示するパス（名前変更は「旧 → 新」）', () => {
+    expect(list.map(changeKind)).toEqual(['追加', '変更', '名前変更', '削除']);
+    expect(changeLabel(list[2])).toBe('docs/旧.md → docs/新.md');
+    expect(changeLabel(list[0])).toBe('docs/用語集.md');
+  });
+
+  it('CSV は BOM 付き・CRLF で、渡した行（表示中の一覧）を 1 からの番号で書く', () => {
+    const csv = mrChangesCsv(list);
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    expect(csv.slice(1).split('\r\n')).toEqual([
+      'ファイル番号,変更ファイル,状態',
+      '1,docs/用語集.md,追加',
+      '2,"docs/仕様, 第2版.md",変更',
+      '3,docs/旧.md → docs/新.md,名前変更',
+      '4,docs/廃止.md,削除',
+      '',
+    ]);
+    // 絞り込んで表示している行だけを渡すと、画面と同じく 1 から振り直す
+    expect(mrChangesCsv([list[3]]).slice(1).split('\r\n')[1]).toBe('1,docs/廃止.md,削除');
+  });
+
+  it('引用符・改行を含む値は囲み、Excel が数式として扱う値は先頭に \' を付ける', () => {
+    expect(csvCell('a"b')).toBe('"a""b"');
+    expect(csvCell('a\nb')).toBe('"a\nb"');
+    expect(csvCell('=1+1')).toBe("'=1+1");
+    expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
+    for (const v of ['+1', '-a.md', '@SUM(A1)']) expect(csvCell(v), v).toBe(`'${v}`);
+    expect(csvCell(12)).toBe('12');
+  });
+
+  it('既定のファイル名（リポジトリ名・MR 番号・日付）', () => {
+    expect(mrCsvFileName('grp/sub/docs', 12, new Date(2026, 11, 7))).toBe('docs_MR12_変更ファイル一覧_20261207.csv');
+    expect(mrCsvFileName('', 3, new Date(2026, 0, 9))).toBe('gitlab_MR3_変更ファイル一覧_20260109.csv');
+  });
+
+  it('画面は番号の列と件数を出し、表示中の一覧を CSV に書き出す（保存先は Rust 側のダイアログ）', () => {
+    const view = src('../src/components/GitLabView.svelte');
+    expect(view).toContain('<td class="num">{i + 1}</td>');
+    expect(view).toContain('{mrCount}');
+    expect(view).toContain('api.exportCsv(mrCsvFileName(tab.project, mr.mr.iid), mrChangesCsv(changes))');
+    expect(src('../src/lib/api.ts')).toContain("invoke<string | null>('export_csv', { defaultName, content })");
   });
 });
 

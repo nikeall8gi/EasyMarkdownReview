@@ -166,6 +166,25 @@ pub async fn export_markdown(app: AppHandle, default_name: String, content: Stri
     Ok(Some(path.to_string_lossy().to_string()))
 }
 
+/// 一覧を CSV として保存（保存先は Rust 側のダイアログでユーザーが選ぶ。内容は画面側で作った BOM 付き UTF-8）
+#[tauri::command]
+pub async fn export_csv(app: AppHandle, default_name: String, content: String) -> Result<Option<String>, String> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("一覧を CSV で保存")
+        .set_file_name(&default_name)
+        .add_filter("CSV（カンマ区切り）", &["csv"])
+        .blocking_save_file();
+    let Some(fp) = picked else { return Ok(None) };
+    let path = fp.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, content.as_bytes()).map_err(|e| {
+        crate::applog::error("CSV の保存", &format!("{} → {}", path.display(), e));
+        format!("保存に失敗しました: {}", e)
+    })?;
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+
 #[tauri::command]
 pub fn get_selected_left() -> Option<String> {
     cli::read_selected_left(&paths::select_left_file())
