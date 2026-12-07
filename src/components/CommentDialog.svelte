@@ -130,7 +130,7 @@
             <button class:on={status === 'done'} role="radio" aria-checked={status === 'done'} onclick={() => (status = 'done')}><Icon name="check" size={14} />対応済み</button>
           </div>
         </div>
-        <textarea class="textarea small" rows="3" placeholder="対応内容（どう直したか・回答など。任意）" bind:value={response} aria-label="対応内容"></textarea>
+        <textarea class="textarea small" rows="3" placeholder="対応内容（どう直したか・回答など・任意）" bind:value={response} aria-label="対応内容"></textarea>
       </div>
     {/if}
     <footer>

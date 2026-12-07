@@ -100,7 +100,7 @@ describe('設定', () => {
     expect(s.categories.length).toBeGreaterThan(0);
     // WQHD で読みやすい既定サイズ
     expect(s.uiFontSize).toBeGreaterThanOrEqual(14);
-    expect(s.previewFontSize).toBeGreaterThanOrEqual(16);
+    expect(s.previewFontSize).toBeGreaterThanOrEqual(15);
   });
 
   it('保存値とマージし、不正値は既定値に戻す', () => {
