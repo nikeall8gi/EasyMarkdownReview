@@ -86,6 +86,8 @@ export interface Settings {
   gitlabClientId: string;
   /** GitLab 画面の左の欄（ツリー・マージリクエストの一覧）の幅（割合 0.15〜0.85） */
   gitlabSplitRatio: number;
+  /** メモリのモード（standard: 8GB の PC 向けの上限／large: 16GB 以上の PC で上限を大きく） */
+  memoryMode: 'standard' | 'large';
   // ---- 過去の指摘（書き出したレビュー md）の取り込み
   /** 文書を開いたとき、過去のレビュー md を探して取り込みを提案する */
   reviewImportAuto: boolean;
@@ -192,6 +194,7 @@ export function defaultSettings(userName = ''): Settings {
     gitlabProjects: [],
     gitlabClientId: '',
     gitlabSplitRatio: GITLAB_SPLIT_DEFAULT,
+    memoryMode: 'standard',
     reviewImportAuto: false,
     reviewFolder: '',
     reviewImportSide: 'left',
@@ -223,6 +226,7 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.textSplitRatio = clampRatio(s.textSplitRatio, 0.5);
   s.previewSplitRatio = clampRatio(s.previewSplitRatio, 0.5);
   s.gitlabSplitRatio = clampRatio(s.gitlabSplitRatio, GITLAB_SPLIT_DEFAULT);
+  if (s.memoryMode !== 'large') s.memoryMode = 'standard';
   // 旧設定 treeShowAll からの移行
   s.treeFilter = 'treeFilter' in (saved ?? {}) ? sanitizeExtFilter(s.treeFilter) : { mode: s.treeShowAll ? 'all' : 'md', exts: '' };
   s.gitlabFilter = sanitizeExtFilter(s.gitlabFilter);

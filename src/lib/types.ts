@@ -91,6 +91,12 @@ export interface AppInfo {
   exePath: string;
   /** エラーログのファイル */
   logFile: string;
+  /** PC のメモリ（GB。不明なら 0） */
+  memoryGb: number;
+  /** 大容量モードを使えるか（メモリ 16GB 以上） */
+  largeMemoryAvailable: boolean;
+  /** いま大容量モードで動いているか */
+  largeMemory: boolean;
 }
 
 export type Side = 'left' | 'right' | 'single';
@@ -190,6 +196,8 @@ export interface GitLabMergeRequest {
   author: { name: string; username: string };
   updatedAt: string;
   webUrl: string;
+  /** 変更ファイルの数（GitLab の差分の上限を超えると "1000+"） */
+  changesCount?: string | null;
 }
 
 export interface GitLabMrChange {

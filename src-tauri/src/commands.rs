@@ -116,6 +116,7 @@ pub async fn pick_paths(app: AppHandle, folder: bool, multiple: bool, title: Opt
 #[tauri::command]
 pub fn load_settings(state: State<'_, AppState>) -> Value {
     let v = store::load_settings();
+    crate::limits::apply_settings(&v);
     if let Ok(mut s) = state.settings.lock() {
         *s = v.clone();
     }
@@ -125,6 +126,7 @@ pub fn load_settings(state: State<'_, AppState>) -> Value {
 #[tauri::command]
 pub fn save_settings(state: State<'_, AppState>, settings: Value) -> Result<(), String> {
     store::save_json(&paths::settings_file(), &settings)?;
+    crate::limits::apply_settings(&settings);
     if let Ok(mut s) = state.settings.lock() {
         *s = settings;
     }
@@ -283,6 +285,12 @@ pub struct AppInfo {
     pub data_dir: String,
     pub exe_path: String,
     pub log_file: String,
+    /// PC のメモリ（GB。取得できなければ 0）
+    pub memory_gb: f64,
+    /// 大容量モードを使えるか（メモリ 16GB 以上）
+    pub large_memory_available: bool,
+    /// いま大容量モードで動いているか
+    pub large_memory: bool,
 }
 
 #[tauri::command]
@@ -295,6 +303,9 @@ pub fn app_info(app: AppHandle) -> AppInfo {
         data_dir: paths::data_dir().display().to_string(),
         exe_path: exe_path().display().to_string(),
         log_file: crate::applog::log_file().display().to_string(),
+        memory_gb: crate::limits::total_memory_bytes().map(|b| (b as f64 / 1073741824.0 * 10.0).round() / 10.0).unwrap_or(0.0),
+        large_memory_available: crate::limits::large_available(),
+        large_memory: crate::limits::large(),
     }
 }
 

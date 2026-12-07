@@ -182,6 +182,9 @@ pub struct MergeRequest {
     pub updated_at: String,
     pub web_url: String,
     pub diff_refs: Option<DiffRefs>,
+    /// 変更ファイルの数（GitLab の差分の上限を超えると "1000+" のように + が付く）
+    #[serde(default)]
+    pub changes_count: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -278,14 +281,65 @@ fn form(pairs: &[(&str, &str)]) -> String {
 
 // ------------------------------------------------------------------ クライアント
 
+/// 進み具合（画面のプログレスバー用。件数は取得済みの数と、分かれば全体の数）
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    pub stage: String,
+    pub done: u64,
+    pub total: Option<u64>,
+}
+
+pub type ProgressFn = std::sync::Arc<dyn Fn(Progress) + Send + Sync>;
+
+/// 取得の中止（画面の［中止］。次のページを取りに行く前に確かめる）
+static CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn request_cancel() {
+    CANCEL.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn reset_cancel() {
+    CANCEL.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn cancelled() -> bool {
+    CANCEL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub const CANCELLED: &str = "取得を中止しました";
+
+/// ページ分割された一覧の取り方
+struct Pages<'a> {
+    per_page: u32,
+    /// たどるページ数の上限（None なら件数の上限まで）
+    max_pages: Option<u32>,
+    /// 件数の上限（メモリ保護）
+    max_items: usize,
+    /// 進み具合を知らせるときの表示（None なら知らせない）
+    stage: Option<&'a str>,
+}
+
 pub struct Client {
     approved: Approved,
     auth: Auth,
+    progress: Option<ProgressFn>,
 }
 
 impl Client {
     pub fn new(approved: Approved, auth: Auth) -> Self {
-        Self { approved, auth }
+        Self { approved, auth, progress: None }
+    }
+
+    pub fn with_progress(mut self, f: Option<ProgressFn>) -> Self {
+        self.progress = f;
+        self
+    }
+
+    fn report(&self, stage: &str, done: u64, total: Option<u64>) {
+        if let Some(f) = &self.progress {
+            f(Progress { stage: stage.to_string(), done, total });
+        }
     }
 
     pub fn auth(&self) -> &Auth {
@@ -329,32 +383,42 @@ impl Client {
         serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))
     }
 
-    /// ページ分割された一覧をすべて（上限 MAX_PAGES）取得する
+    /// ページ分割された一覧をすべて（上限 MAX_PAGES ページ）取得する（ブランチ・フォルダーの 1 階層など、小さな一覧用）
     fn get_all<T: DeserializeOwned>(&self, path_and_query: &str) -> Result<Vec<T>, ApiError> {
-        self.get_all_n(path_and_query, 100)
+        let p = Pages { per_page: 100, max_pages: Some(MAX_PAGES), max_items: usize::MAX, stage: None };
+        self.get_pages(path_and_query, &p).map(|(items, _)| items)
     }
 
-    /// 1 ページの件数を指定して、すべてのページを取得する
-    fn get_all_n<T: DeserializeOwned>(&self, path_and_query: &str, per_page: u32) -> Result<Vec<T>, ApiError> {
-        self.get_pages(path_and_query, per_page).map(|(items, _)| items)
-    }
-
-    /// すべてのページを取得する。上限 MAX_PAGES に達してもまだ続きがあれば、2 つ目の値が true
-    fn get_pages<T: DeserializeOwned>(&self, path_and_query: &str, per_page: u32) -> Result<(Vec<T>, bool), ApiError> {
+    /// すべてのページを取得する。上限に達してもまだ続きがあれば、2 つ目の値が true。
+    /// 次のページは `x-next-page` で知る。GitLab が付けない場合（件数が多いと省くことがある）は、1 ページ分そろっている限り続ける
+    fn get_pages<T: DeserializeOwned>(&self, path_and_query: &str, p: &Pages) -> Result<(Vec<T>, bool), ApiError> {
         let mut out = Vec::new();
         let sep = if path_and_query.contains('?') { '&' } else { '?' };
         let mut page = 1u32;
         loop {
-            let r = self.get(&format!("{}{}per_page={}&page={}", path_and_query, sep, per_page, page))?;
+            if cancelled() {
+                return Err(ApiError::from(CANCELLED.to_string()));
+            }
+            let r = self.get(&format!("{}{}per_page={}&page={}", path_and_query, sep, p.per_page, page))?;
             let mut items: Vec<T> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;
             let n = items.len();
             out.append(&mut items);
-            let next = r.header("x-next-page").unwrap_or("").trim().parse::<u32>().ok();
-            match next {
-                Some(p) if p > page && page < MAX_PAGES && n > 0 => page = p,
-                Some(p) if p > page && n > 0 => return Ok((out, true)),
-                _ => break,
+            if let Some(stage) = p.stage {
+                // 全体の件数（x-total）。無ければページ数から見積もる
+                let total = r.header("x-total").and_then(|v| v.trim().parse::<u64>().ok()).or_else(|| {
+                    r.header("x-total-pages").and_then(|v| v.trim().parse::<u64>().ok()).map(|t| (t * p.per_page as u64).max(out.len() as u64))
+                });
+                self.report(stage, out.len() as u64, total.map(|t| t.max(out.len() as u64)));
             }
+            let next = match r.header("x-next-page") {
+                Some(v) => v.trim().parse::<u32>().ok().filter(|&x| x > page),
+                None => (n as u32 >= p.per_page).then_some(page + 1),
+            };
+            let Some(next) = next.filter(|_| n > 0) else { break };
+            if p.max_pages.is_some_and(|m| page >= m) || out.len() >= p.max_items {
+                return Ok((out, true));
+            }
+            page = next;
         }
         Ok((out, false))
     }
@@ -404,14 +468,21 @@ impl Client {
 
     /// フォルダー以下をサブフォルダーまですべて取得する（フォルダー比較用）。
     /// 取り切れないほど多いときは、途中までの一覧で比べない（消えたと誤って出さない）ようエラーにする。その版に無いフォルダーは空
-    pub fn tree_all(&self, project: &str, git_ref: &str, path: &str) -> Result<Vec<TreeItem>, ApiError> {
+    pub fn tree_all(&self, project: &str, git_ref: &str, path: &str, stage: &str) -> Result<Vec<TreeItem>, ApiError> {
         let path = check_path(path)?;
         let mut q = format!("/api/v4/projects/{}/repository/tree?ref={}&recursive=true", Self::proj(project)?, encode_component(check_ref(git_ref)?));
         if !path.is_empty() {
             q.push_str(&format!("&path={}", encode_component(&path)));
         }
-        match self.get_pages::<TreeItem>(&q, 100) {
-            Ok((_, true)) => Err(ApiError::from(format!("ファイルとフォルダーが多すぎて比べられません（{} 件まで）。比べるフォルダーを絞ってください", MAX_PAGES * 100))),
+        // 件数の上限はアプリのメモリ保護のため（GitLab 側の上限ではない）。大容量モードでは大きくなる
+        let max = crate::limits::max_list_items();
+        let pages = Pages { per_page: 100, max_pages: None, max_items: max, stage: Some(stage) };
+        match self.get_pages::<TreeItem>(&q, &pages) {
+            Ok((_, true)) => Err(ApiError::from(format!(
+                "ファイルとフォルダーが多すぎて取得できません（{} 件まで{}）。比べるフォルダーを絞ってください",
+                max,
+                if crate::limits::large() || !crate::limits::large_available() { "" } else { "。設定の「メモリ」を大容量にすると増やせます" }
+            ))),
             Ok((items, false)) => Ok(items),
             Err(e) if e.status == Some(404) => Ok(Vec::new()),
             Err(e) => Err(e),
@@ -427,7 +498,7 @@ impl Client {
             Ok(if is_full_sha(r) { r.to_lowercase() } else { self.resolve(project, r)?.id })
         };
         let (l, r) = (sha(left_ref)?, sha(right_ref)?);
-        let (lt, rt) = (self.tree_all(project, &l, &path)?, self.tree_all(project, &r, &path)?);
+        let (lt, rt) = (self.tree_all(project, &l, &path, "左の版の一覧を取得中")?, self.tree_all(project, &r, &path, "右の版の一覧を取得中")?);
         if lt.is_empty() && rt.is_empty() {
             return Err(ApiError::from(if path.is_empty() { "どちらの版にもファイルがありません".to_string() } else { format!("どちらの版にもフォルダー「{}」がありません", path) }));
         }
@@ -494,8 +565,9 @@ impl Client {
             },
             Err(e) => return Err(e),
         };
-        if r.body.len() as u64 > crate::docio::MAX_TEXT_BYTES {
-            return Err(ApiError::from("ファイルが大きすぎます（64MB 超）".to_string()));
+        let max = crate::limits::max_text_bytes();
+        if r.body.len() as u64 > max {
+            return Err(ApiError::from(format!("ファイルが大きすぎます（{}MB 超）", max / 1024 / 1024)));
         }
         if looks_binary(&r.body) {
             return Ok(TextDoc { binary: true, size: r.body.len() as u64, ..base });
@@ -551,9 +623,19 @@ impl Client {
         }
         // 変更ファイルの一覧。差分の計算でサーバーが失敗する（大きな MR・タイムアウトなど）ことがあるため、
         // 1) /diffs（15.7 以降。1 ページを小さく）→ 2) /changes（15.7 より前）→ 3) 分岐点 ⇔ 最新 の compare の順に試す
+        //    /diffs は 1 ページ 100 件で取り、古い GitLab（30 件を超えると HTTP 500）なら 20 件で取り直す
+        // 4) GitLab の差分の上限（既定 1000 ファイル。changes_count が "1000+"）で途中までしか返らないときは、
+        //    両方の版のファイル一覧（blob の ID）を突き合わせて、すべての変更ファイルを求める
         let retry = |e: &ApiError| matches!(e.status, Some(404) | Some(500..=599));
-        let changes = match self.get_all_n::<MrChange>(&format!("/api/v4/projects/{}/merge_requests/{}/diffs", p, iid), 20) {
-            Ok(c) => c,
+        let diffs = format!("/api/v4/projects/{}/merge_requests/{}/diffs", p, iid);
+        let max = crate::limits::max_list_items();
+        let page = |per_page| Pages { per_page, max_pages: None, max_items: max, stage: Some("変更ファイルを取得中") };
+        let got = match self.get_pages::<MrChange>(&diffs, &page(100)) {
+            Err(e) if e.status.is_some_and(|s| s >= 500) => self.get_pages::<MrChange>(&diffs, &page(20)),
+            r => r,
+        };
+        let changes = match got {
+            Ok((c, _)) => c,
             Err(e) if retry(&e) => match self.get_json::<Changes>(&format!("/api/v4/projects/{}/merge_requests/{}/changes", p, iid)) {
                 Ok(c) => c.changes,
                 Err(e) if retry(&e) => self.compare_files(&p, &base, &head)?,
@@ -561,7 +643,15 @@ impl Client {
             },
             Err(e) => return Err(e),
         };
+        let changes = if mr_truncated(mr.changes_count.as_deref(), changes.len()) { self.changes_by_tree(project, &base, &head)? } else { changes };
         Ok(MergeRequestDetail { mr, base_sha: base, head_sha: head, changes })
+    }
+
+    /// 2 つの版のファイル一覧（サブフォルダーまで）を突き合わせて、変わったファイルを求める（GitLab の差分の上限を受けない）
+    pub fn changes_by_tree(&self, project: &str, from: &str, to: &str) -> Result<Vec<MrChange>, ApiError> {
+        let a = self.tree_all(project, from, "", "変更前の版のファイル一覧を取得中（差分の上限を超えたため）")?;
+        let b = self.tree_all(project, to, "", "変更後の版のファイル一覧を取得中（差分の上限を超えたため）")?;
+        Ok(super::compare::changed_files(&a, &b))
     }
 
     /// 2 つのコミットの間で変わったファイル（straight=true: from ⇔ to をそのまま比べる）
@@ -574,6 +664,15 @@ impl Client {
         let c: Compare = self.get_json(&format!("/api/v4/projects/{}/repository/compare?from={}&to={}&straight=true", p, from, to))?;
         Ok(c.diffs)
     }
+}
+
+/// GitLab の差分の上限で変更ファイルが途中までしか返っていないか（changes_count が "1000+" など、または取れた数より多い）
+pub fn mr_truncated(changes_count: Option<&str>, got: usize) -> bool {
+    let Some(c) = changes_count.map(str::trim).filter(|c| !c.is_empty()) else { return false };
+    if c.ends_with('+') {
+        return true;
+    }
+    c.parse::<usize>().map(|n| n > got).unwrap_or(false)
 }
 
 /// ID・パスワードでログインし、OAuth のアクセストークンを得る（ID・パスワードは保存しない）。
@@ -646,6 +745,15 @@ mod tests {
         assert_eq!(doc_path("g/r", sha, "docs/a.md"), format!("gitlab:{}:g/r:docs/a.md", sha));
         assert_eq!(doc_name(sha, "docs/a.md"), "a.md@01234567");
         assert_eq!(doc_name(NULL_SHA, "docs/a.md"), "a.md（なし）");
+    }
+
+    #[test]
+    fn truncated_mr_is_detected() {
+        assert!(mr_truncated(Some("1000+"), 1000));
+        assert!(mr_truncated(Some("1500"), 1000));
+        assert!(!mr_truncated(Some("12"), 12));
+        assert!(!mr_truncated(None, 1000));
+        assert!(!mr_truncated(Some(""), 0));
     }
 
     #[test]

@@ -190,6 +190,29 @@
             </select>
           </div>
         </div>
+        <div class="row">
+          <div class="lbl">
+            <strong>メモリ</strong>
+            <span>
+              既定は<b>標準（8GB）</b>です。大容量にすると、開けるファイルの大きさ（64MB → 256MB）と GitLab の一覧の件数（30 万 → 200 万件）が増えます。メモリ 16GB 以上の PC だけ選べます。
+              {#if info}この PC：{info.memoryGb ? `${info.memoryGb} GB` : '不明'}・いまは{info.largeMemory ? '大容量' : '標準'}で動作中{/if}
+            </span>
+          </div>
+          <div class="ctl">
+            <select
+              class="select"
+              bind:value={s.memoryMode}
+              onchange={async () => {
+                // すぐ保存して、実際に有効になったモードを表示し直す
+                await api.saveSettings($state.snapshot(app.settings)).catch(() => {});
+                info = await api.appInfo().catch(() => info);
+              }}
+            >
+              <option value="standard">標準（8GB）</option>
+              <option value="large" disabled={!info?.largeMemoryAvailable}>大容量（16GB 以上）{info && !info.largeMemoryAvailable ? '：この PC では使えません' : ''}</option>
+            </select>
+          </div>
+        </div>
       </section>
       {/if}
 

@@ -12,6 +12,7 @@
   import { gitlabJoin, rootSha } from '../lib/gitlabFolder';
   import Icon from './Icon.svelte';
   import GitLabRefPicker from './GitLabRefPicker.svelte';
+  import LoadProgress from './LoadProgress.svelte';
 
   let { tab }: { tab: FolderTab } = $props();
 
@@ -364,8 +365,11 @@
     <button class="btn small icon" title="再比較 (F5)" onclick={recompare}><Icon name="refresh" size={16} /></button>
   </div>
 
+  {#if tab.gitlab && tab.loading}
+    <div class="lpwrap"><LoadProgress progress={tab.progress ?? null} label="GitLab からフォルダーの一覧を取得しています" oncancel={() => api.gitlabCancel()} /></div>
+  {/if}
   {#if tab.loading && !tab.result}
-    <div class="state muted">{tab.gitlab ? 'GitLab からフォルダーの一覧を取得しています…' : 'フォルダーを比較しています…'}</div>
+    {#if !tab.gitlab}<div class="state muted">フォルダーを比較しています…</div>{/if}
   {:else if tab.error}
     <div class="state err"><Icon name="warning" /> {tab.error}</div>
   {:else if tab.result}
@@ -466,6 +470,9 @@
   }
   .fcv.gl {
     --cols: minmax(180px, 2fr) minmax(120px, 2fr) minmax(130px, 1.3fr) 70px;
+  }
+  .lpwrap {
+    padding: 8px 10px 0;
   }
   .glbar {
     display: flex;
