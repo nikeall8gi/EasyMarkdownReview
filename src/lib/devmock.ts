@@ -154,8 +154,27 @@ function glText(sha: string, path: string): string {
   if (sha === SHA.v2) return NEW;
   return NEW.replace('3営業日', '2営業日');
 }
+let glCancel = false;
+/** 大量取得の模擬：少しずつ進み具合を知らせる（［中止］で止まる） */
+async function glProgress(a: Record<string, unknown>, stage: string, total: number, ms = 2500) {
+  glCancel = false;
+  const ch = a.onProgress as { onmessage?: (p: { stage: string; done: number; total: number | null }) => void } | undefined;
+  const steps = 20;
+  for (let i = 1; i <= steps; i++) {
+    await new Promise((r) => setTimeout(r, ms / steps));
+    if (glCancel) throw new Error('取得を中止しました');
+    ch?.onmessage?.({ stage, done: Math.round((total * i) / steps), total });
+  }
+}
+/** 大量の変更ファイル（進み具合の表示の確認用） */
+function manyChanges(n: number) {
+  return Array.from({ length: n }, (_, i) => {
+    const p = `docs/章${String(Math.floor(i / 100) + 1).padStart(2, '0')}/節${String(i + 1).padStart(4, '0')}.md`;
+    return { oldPath: p, newPath: p, newFile: i % 7 === 0, renamedFile: false, deletedFile: i % 11 === 0 && i % 7 !== 0 };
+  });
+}
 async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
-  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_compare_folders', 'gitlab_login'];
+  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_compare_folders', 'gitlab_files', 'gitlab_login'];
   if (net.includes(cmd)) {
     if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
     if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
@@ -226,8 +245,20 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       return [
         { iid: 12, title: '経費精算 要件定義書 第3版', state: 'opened', sourceBranch: 'feature/keihi-v3', targetBranch: 'main', author: { name: '佐藤 花子', username: 'sato' }, updatedAt: '2026-12-03T10:00:00+09:00', webUrl: '' },
         { iid: 9, title: 'README の誤字修正', state: 'opened', sourceBranch: 'fix/readme', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, updatedAt: '2026-11-28T10:00:00+09:00', webUrl: '' },
+        { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '' },
       ];
+    case 'gitlab_cancel':
+      glCancel = true;
+      return null;
+    case 'gitlab_files':
+      await glProgress(a, 'ファイルの一覧を取得中', 3200, 1500);
+      return ['README.md', 'docs/要件定義書.md', 'docs/旧資料.md', 'docs/追加資料.md', 'docs/設計/設計.md', 'docs/設計/基本設計書.md', 'docs/img.png', ...manyChanges(40).map((c) => c.newPath)];
     case 'gitlab_merge_request':
+      if (Number(a.iid) === 15) {
+        await glProgress(a, '変更ファイルを取得中', 1000, 1500);
+        await glProgress(a, '変更後の版のファイル一覧を取得中（差分の上限を超えたため）', 12400, 3000);
+        return { mr: { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, updatedAt: '', webUrl: '', changesCount: '1000+' }, baseSha: SHA.v2, headSha: SHA.v3, changes: manyChanges(2500) };
+      }
       return {
         mr: { iid: Number(a.iid), title: '経費精算 要件定義書 第3版', state: 'opened', sourceBranch: 'feature/keihi-v3', targetBranch: 'main', author: { name: '佐藤 花子', username: 'sato' }, updatedAt: '', webUrl: '' },
         baseSha: SHA.v2,
@@ -241,6 +272,8 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
         ],
       };
     case 'gitlab_compare_folders':
+      await glProgress(a, '左の版の一覧を取得中', 5400, 1200);
+      await glProgress(a, '右の版の一覧を取得中', 5600, 1200);
       return glCompareFolders(a, commits.map((c) => c.id));
   }
   throw new Error(`mock: 未対応のコマンド ${cmd}`);
@@ -356,7 +389,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'pin_taskbar':
       return 'manual';
     case 'app_info':
-      return { appVersion: '1.0.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log' };
+      return { appVersion: '1.0.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
     case 'open_popup_preview':
       window.open('/?view=popup', 'popup', 'width=900,height=900');
       return null;

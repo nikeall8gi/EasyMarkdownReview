@@ -2,7 +2,8 @@
  * Rust 側コマンドの呼び出し窓口。
  * 開発時にブラウザ単体で UI を確認できるよう、Tauri 外ではモックへ切り替える（本番ビルドには含めない）。
  */
-import { invoke as tauriInvoke, convertFileSrc } from '@tauri-apps/api/core';
+import { invoke as tauriInvoke, convertFileSrc, Channel } from '@tauri-apps/api/core';
+import type { LoadProgress } from './progress';
 import type {
   AppInfo,
   DirEntryInfo,
@@ -31,6 +32,16 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
     return m.mockInvoke(cmd, args) as Promise<T>;
   }
   throw new Error('Tauri 環境ではありません');
+}
+
+/** 進み具合を受け取る窓口（Tauri の Channel。開発用の模擬では onmessage を直接呼ぶ） */
+function progressChannel(on?: (p: LoadProgress) => void): unknown {
+  if (isTauri) {
+    const ch = new Channel<LoadProgress>();
+    ch.onmessage = (p) => on?.(p);
+    return ch;
+  }
+  return { onmessage: (p: LoadProgress) => on?.(p) };
 }
 
 export const api = {
@@ -87,10 +98,16 @@ export const api = {
   gitlabReadFile: (project: string, sha: string, path: string) => invoke<TextDoc>('gitlab_read_file', { project, sha, path }),
   gitlabMergeRequests: (project: string, state: string, search: string) =>
     invoke<GitLabMergeRequest[]>('gitlab_merge_requests', { project, state, search }),
-  gitlabMergeRequest: (project: string, iid: number) => invoke<GitLabMrDetail>('gitlab_merge_request', { project, iid }),
+  gitlabMergeRequest: (project: string, iid: number, onProgress?: (p: LoadProgress) => void) =>
+    invoke<GitLabMrDetail>('gitlab_merge_request', { project, iid, onProgress: progressChannel(onProgress) }),
+  /** ある版のファイルの一覧（サブフォルダーまで。パスだけ） */
+  gitlabFiles: (project: string, gitRef: string, onProgress?: (p: LoadProgress) => void) =>
+    invoke<string[]>('gitlab_files', { project, gitRef, onProgress: progressChannel(onProgress) }),
+  /** 進み具合つきの取得を中止する */
+  gitlabCancel: () => invoke<void>('gitlab_cancel'),
   /** 2 つの版の同じフォルダーを比べる（path が空ならリポジトリ全体） */
-  gitlabCompareFolders: (project: string, leftRef: string, rightRef: string, path: string, options: FolderCompareOptions) =>
-    invoke<FolderCompareResult>('gitlab_compare_folders', { project, leftRef, rightRef, path, options }),
+  gitlabCompareFolders: (project: string, leftRef: string, rightRef: string, path: string, options: FolderCompareOptions, onProgress?: (p: LoadProgress) => void) =>
+    invoke<FolderCompareResult>('gitlab_compare_folders', { project, leftRef, rightRef, path, options, onProgress: progressChannel(onProgress) }),
 };
 
 /** GitLab 上のファイルを表す画面用のパス（Rust の gitlab::api::doc_path と同じ形式） */

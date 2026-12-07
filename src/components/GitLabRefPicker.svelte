@@ -18,6 +18,7 @@
     fixed = [],
     label,
     onpick,
+    wide = false,
   }: {
     id: string;
     project: string;
@@ -26,6 +27,8 @@
     fixed?: string[];
     label: string;
     onpick: (ref: string) => void;
+    /** 欄の幅いっぱいに広げる */
+    wide?: boolean;
   } = $props();
 
   const BRANCH_LIMIT = 5000;
@@ -118,7 +121,7 @@
   }
 </script>
 
-<div class="refpick">
+<div class="refpick" class:wide>
   <button {id} class="input refbtn" title="{label}：{value}（押して一覧から選びます）" aria-haspopup="listbox" aria-expanded={open} onclick={() => (open ? close() : openList())}>
     <Icon name="branch" size={14} /><span class="rname">{show(value)}</span><Icon name="chevronDown" size={14} />
   </button>
@@ -162,6 +165,10 @@
     position: relative;
     display: inline-flex;
     width: 190px;
+    max-width: 100%;
+  }
+  .refpick.wide {
+    width: 100%;
   }
   .refbtn {
     flex: 1;

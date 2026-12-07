@@ -4,7 +4,7 @@
 //! - ファイルの中身は blob の ID（中身のハッシュ）で比べる。ファイルの中身は取得しない
 //! - 片側にしか無いフォルダーは 1 行だけ出す（そのフォルダーが消えた・増えたことが分かる）
 
-use super::api::TreeItem;
+use super::api::{MrChange, TreeItem};
 use crate::docio::SKIP_DIRS;
 use crate::folder::{file_wanted, merge_entries, EntryMeta, FolderCompareOptions, FolderCompareResult, Item};
 use std::collections::{BTreeMap, HashMap};
@@ -48,6 +48,51 @@ pub fn compare_trees(left: &[TreeItem], right: &[TreeItem], base: &str, opts: &F
     let (rmap, rids) = side(right, base, opts);
     let (entries, summary) = merge_entries(&lmap, &rmap, |key| Ok(lids.get(key) == rids.get(key)));
     FolderCompareResult { left_root: roots.0, right_root: roots.1, entries, summary, elapsed_ms }
+}
+
+/// 2 つの版のファイル一覧（リポジトリ全体）から、変わったファイルを求める（MR の変更ファイル一覧と同じ形）。
+/// 中身が同じまま場所だけ変わったファイル（同じ blob の ID が 1 対 1 で消えて増えた）は「名前変更」にする
+pub fn changed_files(before: &[TreeItem], after: &[TreeItem]) -> Vec<MrChange> {
+    let blobs = |items: &[TreeItem]| items.iter().filter(|i| i.kind == "blob").map(|i| (i.path.clone(), i.id.clone())).collect::<BTreeMap<String, String>>();
+    let (a, b) = (blobs(before), blobs(after));
+    let mut out = Vec::new();
+    let mut gone: Vec<(&String, &String)> = Vec::new();
+    let mut added: Vec<(&String, &String)> = Vec::new();
+    for (path, id) in &a {
+        match b.get(path) {
+            Some(nid) if nid != id => out.push(MrChange { old_path: path.clone(), new_path: path.clone(), ..Default::default() }),
+            Some(_) => {}
+            None => gone.push((path, id)),
+        }
+    }
+    for (path, id) in &b {
+        if !a.contains_key(path) {
+            added.push((path, id));
+        }
+    }
+    // 中身（blob の ID）ごとの数。1 対 1 のときだけ名前変更とみなす
+    fn count<'a>(list: &[(&String, &'a String)]) -> HashMap<&'a String, usize> {
+        let mut m: HashMap<&'a String, usize> = HashMap::new();
+        for (_, id) in list {
+            *m.entry(*id).or_default() += 1;
+        }
+        m
+    }
+    let (gc, ac) = (count(&gone), count(&added));
+    let renamed_to: HashMap<&String, &String> = added.iter().filter(|(_, id)| ac.get(id) == Some(&1) && gc.get(id) == Some(&1)).map(|(p, id)| (*id, *p)).collect();
+    for (path, id) in &gone {
+        match renamed_to.get(id) {
+            Some(np) => out.push(MrChange { old_path: (*path).clone(), new_path: (*np).clone(), renamed_file: true, ..Default::default() }),
+            None => out.push(MrChange { old_path: (*path).clone(), new_path: (*path).clone(), deleted_file: true, ..Default::default() }),
+        }
+    }
+    for (path, id) in &added {
+        if !renamed_to.contains_key(id) {
+            out.push(MrChange { old_path: (*path).clone(), new_path: (*path).clone(), new_file: true, ..Default::default() });
+        }
+    }
+    out.sort_by(|x, y| x.new_path.cmp(&y.new_path));
+    out
 }
 
 #[cfg(test)]
@@ -98,6 +143,30 @@ mod tests {
         );
         assert_eq!((r.summary.different, r.summary.identical, r.summary.left_only, r.summary.right_only), (1, 1, 1, 1));
         assert_eq!((r.left_root.as_str(), r.right_root.as_str()), ("L", "R"));
+    }
+
+    #[test]
+    fn changed_files_with_renames() {
+        let before = vec![tree("d"), blob("d/a.md", "a1"), blob("d/same.md", "s"), blob("d/old.md", "o"), blob("d/moved.md", "m"), blob("x.md", "dup"), blob("y.md", "dup")];
+        let after = vec![tree("e"), blob("d/a.md", "a2"), blob("d/same.md", "s"), blob("e/moved.md", "m"), blob("d/new.md", "n"), blob("z.md", "dup")];
+        let got: Vec<(String, String, &str)> = changed_files(&before, &after)
+            .into_iter()
+            .map(|c| (c.old_path, c.new_path, if c.new_file { "追加" } else if c.deleted_file { "削除" } else if c.renamed_file { "名前変更" } else { "変更" }))
+            .collect();
+        let s = |a: &str, b: &str, k| (a.to_string(), b.to_string(), k);
+        assert_eq!(
+            got,
+            vec![
+                s("d/a.md", "d/a.md", "変更"),
+                s("d/new.md", "d/new.md", "追加"),
+                s("d/old.md", "d/old.md", "削除"),
+                s("d/moved.md", "e/moved.md", "名前変更"),
+                s("x.md", "x.md", "削除"),
+                s("y.md", "y.md", "削除"),
+                s("z.md", "z.md", "追加"),
+            ],
+            "同じ中身が複数あるとき（dup）は名前変更とみなさない"
+        );
     }
 
     #[test]

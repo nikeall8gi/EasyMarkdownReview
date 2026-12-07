@@ -3,6 +3,7 @@
  * CodeMirror などの重いオブジェクトはリアクティブにせず controllers に保持する。
  */
 import { api, basename, dirname, displayPath, isGitlabPath, isTauri, isTourPath, parseGitlabDocPath, TOUR_PREFIX } from '../api';
+import type { LoadProgress } from '../progress';
 import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME } from '../tourSample';
 import { SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE } from '../gitlabSample';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
@@ -81,6 +82,8 @@ export interface FolderTab {
   nameFilter?: string;
   /** GitLab の 2 つの版のフォルダー比較（left・right は表示用の文字列） */
   gitlab?: GitLabFolderSpec;
+  /** GitLab から一覧を取得している間の進み具合 */
+  progress?: LoadProgress | null;
 }
 
 /** GitLab のフォルダー比較の条件（path が空ならリポジトリ全体） */
@@ -116,7 +119,8 @@ export interface GitLabTab {
   version: number;
   diffIndex: number;
   diffCount: number;
-  mode: 'file' | 'mr';
+  /** file: 同じファイルの版どうし／free: 左右を別々に指定／mr: マージリクエスト */
+  mode: 'file' | 'free' | 'mr';
   /** 開いているプロジェクト（group/repo） */
   project: string;
   /** フォルダーツリー・履歴の基準にするブランチ */
@@ -144,6 +148,15 @@ export interface GitLabTab {
   heads?: Record<string, string[]>;
   /** ツアー・使い方用のサンプル（通信しない） */
   demo?: boolean;
+  /** 左右を別々に指定して比べるときの指定 */
+  free?: { l: GitLabFreeSide; r: GitLabFreeSide };
+}
+
+/** 左右を別々に指定して比べるときの片側（ブランチ・ファイル・版） */
+export interface GitLabFreeSide {
+  ref: string;
+  path: string;
+  sha: string;
 }
 
 export type Tab = CompareTab | PreviewTab | FolderTab | SelectTab | GitLabTab;
@@ -507,7 +520,8 @@ class AppState {
       if (t.gitlab) {
         const g = t.gitlab;
         Object.assign(t, gitlabFolderLabels(g));
-        t.result = await api.gitlabCompareFolders(g.project, g.leftRef.trim(), g.rightRef.trim(), g.path.trim(), options);
+        t.progress = null;
+        t.result = await api.gitlabCompareFolders(g.project, g.leftRef.trim(), g.rightRef.trim(), g.path.trim(), options, (p) => (t.progress = p));
       } else {
         t.result = await api.compareFolders(t.left, t.right, options);
       }
@@ -515,6 +529,7 @@ class AppState {
       t.error = String(e).replace(/^Error: /, '');
     } finally {
       t.loading = false;
+      t.progress = null;
       t.version++;
     }
   }
@@ -542,7 +557,7 @@ class AppState {
   }
 
   /** GitLab 画面を開く（既にあればそこへ移動） */
-  openGitLab(mode?: 'file' | 'mr') {
+  openGitLab(mode?: 'file' | 'free' | 'mr') {
     const existing = this.tabs.find((t) => t.kind === 'gitlab' && !t.demo) as GitLabTab | undefined;
     if (existing) {
       if (mode) existing.mode = mode;

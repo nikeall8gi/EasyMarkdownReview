@@ -9,6 +9,7 @@ pub mod commands;
 pub mod docio;
 pub mod folder;
 pub mod gitlab;
+pub mod limits;
 pub mod netpolicy;
 pub mod paths;
 pub mod shell;
@@ -54,7 +55,7 @@ pub fn run() {
             focus_main(app);
         }))
         .plugin(tauri_plugin_dialog::init())
-        .manage(AppState { settings: Mutex::new(store::load_settings()), launch: Mutex::new(Some(initial)), gitlab: Mutex::new(Default::default()) })
+        .manage(AppState { settings: Mutex::new({ let s = store::load_settings(); limits::apply_settings(&s); s }), launch: Mutex::new(Some(initial)), gitlab: Mutex::new(Default::default()) })
         .on_window_event(|window, event| {
             // メインウィンドウを閉じたらポップアップも閉じてプロセスを終了
             if window.label() == "main" {
@@ -109,6 +110,8 @@ pub fn run() {
             gitlab::cmd::gitlab_merge_requests,
             gitlab::cmd::gitlab_merge_request,
             gitlab::cmd::gitlab_compare_folders,
+            gitlab::cmd::gitlab_files,
+            gitlab::cmd::gitlab_cancel,
         ])
         .run(tauri::generate_context!())
         .expect("EasyMarkdownReview の起動に失敗しました");

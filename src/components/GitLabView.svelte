@@ -19,6 +19,9 @@
   import { GITLAB_SPLIT_DEFAULT } from '../lib/settings';
   import { dragSplitX } from '../lib/splitDrag';
   import Icon from './Icon.svelte';
+  import LoadProgress from './LoadProgress.svelte';
+  import GitLabFreeCompare from './GitLabFreeCompare.svelte';
+  import type { LoadProgress as Progress } from '../lib/progress';
 
   let { tab }: { tab: GitLabTab } = $props();
 
@@ -31,6 +34,8 @@
   let clientSecret = $state('');
   let checkMsg = $state('');
   let busy = $state('');
+  /** 大量に取得しているときの進み具合（プログレスバーと［中止］を出す） */
+  let big = $state<{ label: string; p: Progress | null } | null>(null);
   let error = $state('');
   let branches = $state<string[]>([]);
   /** ブランチの候補一覧（入力欄の下に出す） */
@@ -88,6 +93,16 @@
     } finally {
       busy = '';
       refreshStatus();
+    }
+  }
+
+  /** 件数の多い取得：進み具合を受け取りながら実行する */
+  async function runBig<T>(label: string, f: (on: (p: Progress) => void) => Promise<T>): Promise<T | undefined> {
+    big = { label, p: null };
+    try {
+      return await run(label, () => f((p) => big && (big.p = p)));
+    } finally {
+      big = null;
     }
   }
 
@@ -406,7 +421,7 @@
   }
 
   async function openMr(iid: number) {
-    const r = await run('変更されたファイルを取得中', () => api.gitlabMergeRequest(tab.project, iid));
+    const r = await runBig('変更されたファイルを取得中', (on) => api.gitlabMergeRequest(tab.project, iid, on));
     if (r) {
       tab.mr = r;
       selectedChange = -1;
@@ -425,11 +440,19 @@
     void ext;
     selectedChange = -1;
   });
-  /** GitLab から取る変更ファイルの上限（Rust 側 MAX_PAGES × 1 ページ 20 件）。届いたら「+」を付ける */
-  const MR_FILE_LIMIT = 1000;
   const mrTotal = $derived(tab.mr?.changes.length ?? 0);
-  /** 件数の表示（絞り込んでいるときは「表示中 / 全体」） */
-  const mrCount = $derived(`${changes.length === mrTotal ? '' : `${changes.length} 件 / `}全 ${mrTotal}${mrTotal >= MR_FILE_LIMIT ? '+' : ''} 件`);
+  /** 一度に描く行数（数万件でも画面が固まらないよう少しずつ。CSV はすべて書き出す） */
+  const MR_PAGE = 2000;
+  let mrShown = $state(MR_PAGE);
+  $effect(() => {
+    void tab.mr;
+    void changes.length;
+    mrShown = MR_PAGE;
+  });
+  /** 件数の表示（絞り込んでいるときは「表示中 / 全体」。件数の上限なし） */
+  const mrCount = $derived(`${changes.length === mrTotal ? '' : `${changes.length.toLocaleString('ja-JP')} 件 / `}全 ${mrTotal.toLocaleString('ja-JP')} 件`);
+  /** GitLab の差分の上限（1000+ など）を超えた MR：ファイル一覧の突き合わせで全件を求めている */
+  const mrOverLimit = $derived(!!tab.mr?.mr.changesCount?.trim().endsWith('+'));
 
   /** 表示中の変更ファイルを、画面と同じ番号で CSV に書き出す（保存先はダイアログで選ぶ） */
   async function exportChangesCsv() {
@@ -603,10 +626,12 @@
     <span class="sp"></span>
     <div class="seg" role="tablist" data-tour="gitlab-mode">
       <button class="btn small" class:on={tab.mode === 'file'} role="tab" aria-selected={tab.mode === 'file'} onclick={() => ((tab.mode = 'file'), tab.project && tab.ref && !tab.tree[''] && loadTree(''))}><Icon name="compare" size={16} />ファイルを比較</button>
+      <button class="btn small" class:on={tab.mode === 'free'} role="tab" aria-selected={tab.mode === 'free'} title="左右で別々のブランチ・版・ファイルを選んで比べます" onclick={() => (tab.mode = 'free')}><Icon name="swap" size={16} />左右を個別に指定</button>
       <button class="btn small" class:on={tab.mode === 'mr'} role="tab" aria-selected={tab.mode === 'mr'} onclick={() => ((tab.mode = 'mr'), tab.project && tab.ref && !tab.mrs && loadMrs())}><Icon name="merge" size={16} />マージリクエスト</button>
     </div>
   </section>
 
+  {#if big}<LoadProgress progress={big.p} label={big.label} oncancel={() => api.gitlabCancel()} />{/if}
   {#if error}<div class="err" role="alert"><Icon name="warning" size={16} />{error}</div>{/if}
 
   {#if !ready}
@@ -767,6 +792,8 @@
         </div>
       </div>
     </div>
+  {:else if tab.mode === 'free'}
+    <div class="freewrap" data-tour="gitlab-free-area"><GitLabFreeCompare {tab} /></div>
   {:else}
     <div class="cols" data-tour="gitlab-mr-area" style="--gs:{split}">
       <div class="mrs card" data-tour="gitlab-mrs">
@@ -797,13 +824,14 @@
           <div class="mrhead">
             <strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong>
             <span class="muted small">{tab.mr.mr.sourceBranch} → {tab.mr.mr.targetBranch}　比較：<code>{tab.mr.baseSha.slice(0, 8)}</code>（マージ先）⇔ <code>{tab.mr.headSha.slice(0, 8)}</code>（変更後）</span>
+            {#if mrOverLimit}<span class="muted small" title="GitLab の差分は {tab.mr.mr.changesCount} ファイルで打ち切られるため、両方の版のファイル一覧を突き合わせて全件を求めました">GitLab の差分の上限（{tab.mr.mr.changesCount}）を超えたため、ファイル一覧から全件を求めました（中身が同じまま移動したファイルは名前変更として表示）</span>{/if}
           </div>
           <FileFilterBar idPrefix="gl-mr" {ext} bind:name={mrName} onExt={setExt} />
           <div class="tablewrap">
             <table class="commits">
               <thead><tr><th class="num" title="表示中の一覧の通し番号（CSV と同じ番号）">番号</th><th>状態</th><th>ファイル <span class="cnt">{mrCount}</span></th></tr></thead>
               <tbody>
-                {#each changes as c, i (c.oldPath + '>' + c.newPath)}
+                {#each changes.slice(0, mrShown) as c, i (c.oldPath + '>' + c.newPath)}
                   <tr class:sel={selectedChange === i} onclick={() => (selectedChange = i)} ondblclick={() => openChange(c)}>
                     <td class="num">{i + 1}</td>
                     <td class="nowrap"><span class="kind k-{changeKind(c)}">{changeKind(c)}</span></td>
@@ -812,6 +840,15 @@
                 {:else}
                   <tr><td colspan="3" class="muted pad">{mrTotal === 0 ? '変更されたファイルはありません' : `条件に合う変更ファイルはありません（全 ${mrTotal} 件。絞り込みを解除すると表示されます）`}</td></tr>
                 {/each}
+                {#if changes.length > mrShown}
+                  <tr>
+                    <td colspan="3" class="muted pad">
+                      {mrShown.toLocaleString('ja-JP')} 件まで表示しています（残り {(changes.length - mrShown).toLocaleString('ja-JP')} 件）
+                      <button class="btn small" onclick={() => (mrShown += MR_PAGE)}>さらに {MR_PAGE.toLocaleString('ja-JP')} 件表示</button>
+                      <button class="btn subtle small" onclick={() => (mrShown = changes.length)}>すべて表示</button>
+                    </td>
+                  </tr>
+                {/if}
               </tbody>
             </table>
           </div>
@@ -1044,6 +1081,11 @@
   .empty {
     padding: 32px;
     text-align: center;
+  }
+  .freewrap {
+    flex: 1;
+    min-height: 0;
+    display: flex;
   }
   .cols {
     position: relative;

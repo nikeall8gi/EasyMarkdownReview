@@ -102,6 +102,9 @@
       items: [
         ['履歴のハッシュで「この版に…ありません」と出る', 'そのコミットではファイルが削除・名前変更されているか、別ブランチのコミットです。● の付いたコミットを選んでください。'],
         ['ブランチの流れが、どのファイルでも同じ', '流れはリポジトリ全体の図です。選んだファイルを変えたコミットだけ ● で示します。'],
+        ['変更ファイルが 1000 件で止まる？', '止まりません。GitLab の差分が「1000+」で打ち切られたときは、ファイル一覧から全件を求めます。'],
+        ['取得に時間がかかる', '件数と残り時間がバーで出ます。［中止］で止められます。'],
+        ['もっと大きな一覧・ファイルを扱いたい', 'メモリ 16GB 以上の PC なら、設定 →「メモリ」を大容量にすると上限が増えます。'],
       ],
     },
     {
@@ -364,6 +367,16 @@
               </div>
             </div>
             <p class="cap">2 つの版の同じフォルダーを比べます。<b>消えたフォルダー・増えたフォルダーは 1 行</b>で出て、ダブルクリックで中身を確認できます。</p>
+          </figure>
+          <figure class="shot card fshot">
+            <figcaption><Icon name="swap" size={16} /><b>左右を個別に指定</b><span class="muted">左右それぞれ ブランチ → ファイル → 版</span></figcaption>
+            <div class="scr">
+              <div class="schanges">
+                <div class="mrow"><span class="kind fst k-変更">左</span><Icon name="branch" size={14} />release/1.0<code>a1b2c3d4</code><Icon name="fileMd" size={14} />docs/仕様.md</div>
+                <div class="mrow"><span class="kind fst k-追加">右</span><Icon name="branch" size={14} />feature/x<code>d4e5f6a7</code><Icon name="fileMd" size={14} />docs/新仕様.md</div>
+              </div>
+            </div>
+            <p class="cap">ブランチ・版・ファイルが<b>左右で違っても</b>比べられます。すべて一覧から選びます。</p>
           </figure>
         </div>
         <div class="tips">

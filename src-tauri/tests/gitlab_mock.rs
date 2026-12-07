@@ -6,7 +6,7 @@
 #![cfg(windows)]
 
 use emr_lib::folder::{EntryStatus, FolderCompareOptions, FolderCompareResult};
-use emr_lib::gitlab::api::{self, Client, NULL_SHA};
+use emr_lib::gitlab::api::{self, Client, Progress, NULL_SHA};
 use emr_lib::gitlab::{approve_with, http, Approved, Auth};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -266,6 +266,9 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
         // 差分の計算でサーバーが失敗する MR（大きすぎる差分など）
         ["merge_requests", "3"] => json(serde_json::json!({"iid": 3, "title": "大きな変更", "state": "opened", "diff_refs": {"base_sha": r.base, "head_sha": r.head, "start_sha": r.base}})),
         ["merge_requests", "3", _] => status(500),
+        // GitLab の差分の上限を超えた MR：changes_count が "1000+" で、/diffs は途中まで（次のページの見出しも無い）
+        ["merge_requests", "4"] => json(serde_json::json!({"iid": 4, "title": "とても大きな変更", "state": "opened", "changes_count": "1000+", "diff_refs": {"base_sha": r.base, "head_sha": r.head, "start_sha": r.base}})),
+        ["merge_requests", "4", "diffs"] => json(serde_json::Value::Array(mr_items(r).into_iter().take(1).collect())),
         ["repository", "compare"] => {
             if q("from").as_deref() != Some(r.base.as_str()) || q("to").as_deref() != Some(r.head.as_str()) || q("straight").as_deref() != Some("true") {
                 return status(400);
@@ -589,6 +592,18 @@ fn merge_request_changes() {
         let mut ch3: Vec<_> = d3.changes.iter().map(|c| (c.old_path.as_str(), c.new_path.as_str(), c.new_file, c.deleted_file, c.renamed_file)).collect();
         ch3.sort();
         assert_eq!(ch3, ch, "MR の差分 API が 500 のときの代わり");
+        // 差分の上限（1000+）で途中までしか返らないときは、両方の版のファイル一覧から全件を求める。進み具合も知らせる
+        let seen: Arc<Mutex<Vec<Progress>>> = Arc::default();
+        let s2 = seen.clone();
+        let c4 = client(srv.port).with_progress(Some(Arc::new(move |p| s2.lock().unwrap().push(p))));
+        let d4 = c4.merge_request(PROJECT, 4).unwrap();
+        let mut ch4: Vec<_> = d4.changes.iter().map(|c| (c.old_path.as_str(), c.new_path.as_str(), c.new_file, c.deleted_file, c.renamed_file)).collect();
+        ch4.sort();
+        assert_eq!(ch4, ch, "差分の上限を超えた MR でも全件（名前変更も分かる）");
+        let seen = seen.lock().unwrap();
+        assert!(seen.iter().any(|p| p.stage.contains("変更前の版")), "{:?}", *seen);
+        assert!(seen.iter().any(|p| p.stage.contains("変更後の版")), "{:?}", *seen);
+        assert!(seen.windows(2).all(|w| w[0].stage != w[1].stage || w[0].done <= w[1].done), "件数は増えていく");
     }
 }
 

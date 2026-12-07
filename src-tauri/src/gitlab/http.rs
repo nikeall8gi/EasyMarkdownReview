@@ -9,7 +9,6 @@
 use super::Approved;
 use tauri::Url;
 
-pub const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct Response {
@@ -51,7 +50,7 @@ pub fn send(approved: &Approved, method: &str, url: &Url, headers: &[(&str, Stri
 
 #[cfg(windows)]
 mod platform {
-    use super::{Response, MAX_BODY_BYTES};
+    use super::Response;
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
     use tauri::Url;
@@ -258,8 +257,9 @@ mod platform {
             if avail == 0 {
                 break;
             }
-            if out.len() + avail as usize > MAX_BODY_BYTES {
-                return Err("応答が大きすぎます（64MB 超）".into());
+            let max = crate::limits::max_body_bytes();
+            if out.len() + avail as usize > max {
+                return Err(format!("応答が大きすぎます（{}MB 超）", max / 1024 / 1024));
             }
             let start = out.len();
             out.resize(start + avail as usize, 0);

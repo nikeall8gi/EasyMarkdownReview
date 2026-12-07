@@ -30,7 +30,7 @@
     { sel: '[data-tour="comment-import"]', title: '過去の指摘を取り込む', text: '書き出した md を読み戻し、前回の指摘を旧・新どちらかに付けます。直ったら対応済みに。', need: 'compare' },
     { sel: '[data-tour="popup"]', title: 'ポップアップ', text: 'プレビューを別ウィンドウに出して、2 画面で並べられます。', need: 'compare' },
     { sel: '.cmdbar [data-tour="views"]', title: '表示の切り替え', text: '1 つのファイルを開いたときだけ出ます。プレビュー・ソース・分割を切り替えます（Ctrl+1/2/3）。', need: 'preview' },
-    { sel: '[data-tour="gitlab-file-area"]', title: 'GitLab：ファイルを比較', text: 'Ctrl+Shift+G で開きます。ファイルを選び、ブランチの流れで左（旧）・右（新）の版を選んで［比較］。', need: 'gitlab-file' },
+    { sel: '[data-tour="gitlab-file-area"]', title: 'GitLab：ファイルを比較', text: 'Ctrl+Shift+G で開きます。ファイルと左右の版を選んで［比較］。別ブランチの別ファイルは［左右を個別に指定］。', need: 'gitlab-file' },
     { sel: '[data-tour="gitlab-mr-area"]', title: 'GitLab：マージリクエスト', text: '選ぶと変更ファイルが番号付きで並びます。ダブルクリックで比較。CSV 書き出し・フォルダー比較もできます。', need: 'gitlab-mr' },
     { sel: '[data-tour="settings"]', title: '設定', text: 'ユーザー名・コメントの分類・文字の大きさなどはここで変えます。' },
     { sel: '[data-tour="help"]', title: '使い方', text: '困ったときは F1 またはこのボタンで、図入りの使い方を開けます。' },

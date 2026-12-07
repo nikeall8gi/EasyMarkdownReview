@@ -9,8 +9,6 @@ use std::io::Read;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-/// これより大きいファイルはテキストとして開かない（8GB RAM 端末でのメモリ保護）
-pub const MAX_TEXT_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -148,11 +146,13 @@ pub fn read_text_file(path: &Path) -> Result<TextDoc, String> {
         readonly: meta.permissions().readonly(),
         binary: false,
     };
-    if meta.len() > MAX_TEXT_BYTES {
+    // これより大きいファイルはテキストとして開かない（メモリ保護。上限はメモリのモードで変わる）
+    let max = crate::limits::max_text_bytes();
+    if meta.len() > max {
         return Err(format!(
             "ファイルが大きすぎます（{} MB）。{} MB 以下のファイルを指定してください",
             meta.len() / 1024 / 1024,
-            MAX_TEXT_BYTES / 1024 / 1024
+            max / 1024 / 1024
         ));
     }
     let mut bytes = Vec::with_capacity(meta.len() as usize);
