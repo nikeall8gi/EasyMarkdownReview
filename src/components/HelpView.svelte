@@ -234,7 +234,12 @@
           </div>
           <div class="lg card">
             <h3><Icon name="diagram" />Mermaid 図</h3>
-            <p>新旧の図を比べ、<b>変わった箱・線・文字だけ</b>に印を付けます。追加は<b class="red">赤の太線</b>、削除は<b class="red">赤の破線</b>、文字の変更は<b class="orange">橙</b>で、図の下に変更点の一覧も出ます（設定 → 比較 →「変化点の点滅」で点滅も可）。図の書き間違いは自動で補正し、補正した内容を図の上に表示します。</p>
+            <div class="mmdemo" aria-hidden="true">
+              <span class="mmbox m-add">追加した図形</span>
+              <span class="mmbox m-del">削除した図形</span>
+              <span class="mmbox m-chg"><span class="del">課</span><span class="ins">部</span>長が承認</span>
+            </div>
+            <p><b>変わった文字だけ</b>に下線・取消線。文字が変わった図形は<b class="orange">橙の枠</b>。見え消しでは<b>図をクリック</b>で変更前の図、右上の［拡大］で大きく表示。</p>
           </div>
         </div>
       {:else if cur === 'comment'}
@@ -582,6 +587,29 @@
   }
   .orange {
     color: var(--mmchg);
+  }
+  .mmdemo {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 4px 0 8px;
+    font-size: 12px;
+  }
+  .mmbox {
+    padding: 4px 10px;
+    border: 2.5px solid var(--stroke1);
+    border-radius: 4px;
+    background: var(--bg1);
+  }
+  .mmbox.m-add {
+    border-color: var(--ins);
+  }
+  .mmbox.m-del {
+    border-color: var(--del);
+    border-style: dashed;
+  }
+  .mmbox.m-chg {
+    border-color: var(--mmchg);
   }
   .ins {
     color: var(--ins);

@@ -246,6 +246,8 @@ class AppState {
   goToLineOpen = $state(false);
   /** GitLab への通信を承認済みか（承認はアプリを閉じるまで有効。ステータスバーの表示用） */
   gitlabApproved = $state(false);
+  /** プレビュー差分を別ウィンドウ（ポップアップ）で表示中か。表示中は比較画面の下のプレビュー差分を隠す */
+  popupOpen = $state(false);
   commentDialog = $state<{ tabId: string; anchor: CommentAnchor; editing: ReviewComment | null } | null>(null);
   contextMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   codeZoom = $state(100);

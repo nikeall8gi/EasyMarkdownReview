@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 /// すべての WebView で共通にする WebView2 起動引数。
@@ -346,12 +346,29 @@ pub async fn open_popup_preview(app: AppHandle) -> Result<(), String> {
         let _ = w.set_focus();
         return Ok(());
     }
-    WebviewWindowBuilder::new(&app, "popup", WebviewUrl::App("index.html?view=popup".into()))
+    let w = WebviewWindowBuilder::new(&app, "popup", WebviewUrl::App("index.html?view=popup".into()))
         .title("プレビュー - EasyMarkdownReview")
         .inner_size(960.0, 1000.0)
         .min_inner_size(420.0, 320.0)
         .additional_browser_args(BROWSER_ARGS)
         .build()
         .map_err(|e| e.to_string())?;
+    // 閉じたことをアプリ本体のウィンドウに知らせる（下のプレビュー差分を元に戻す）。
+    // ページ側の通知（beforeunload）は閉じ方によって届かないことがあるため、ウィンドウの破棄で確実に知らせる
+    let handle = app.clone();
+    w.on_window_event(move |e| {
+        if let WindowEvent::Destroyed = e {
+            let _ = handle.emit("popup-closed", ());
+        }
+    });
+    Ok(())
+}
+
+/// ポップアップのプレビューウィンドウを閉じる（アプリ本体の「ここに戻す」）
+#[tauri::command]
+pub async fn close_popup_preview(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("popup") {
+        w.close().map_err(|e| e.to_string())?;
+    }
     Ok(())
 }

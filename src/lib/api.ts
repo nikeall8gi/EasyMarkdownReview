@@ -79,6 +79,7 @@ export const api = {
   /** エラーログのフォルダー、またはログファイルを開く */
   openLog: (target: 'folder' | 'file') => invoke<void>('open_log', { target }),
   openPopupPreview: () => invoke<void>('open_popup_preview'),
+  closePopupPreview: () => invoke<void>('close_popup_preview'),
   // ---- GitLab 連携（接続先は設定の gitlabUrl。初回の通信前に Rust 側で承認ダイアログを表示）
   gitlabStatus: () => invoke<GitLabStatus>('gitlab_status'),
   gitlabSaveToken: (token: string) => invoke<GitLabStatus>('gitlab_save_token', { token }),

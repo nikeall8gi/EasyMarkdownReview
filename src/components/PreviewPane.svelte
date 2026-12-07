@@ -32,7 +32,9 @@
   import { blockIndexAtLine, lineFraction } from '../lib/markdown/lineMap';
   import { renderMermaid, type MermaidOptions, type MermaidRender } from '../lib/mermaid/engine';
   import { diffMermaidTerms, highlightSvg } from '../lib/mermaid/highlight';
-  import { applyMarks, diffMermaidSvg, parseSvg, type MmChange, type MmKind } from '../lib/mermaid/svgDiff';
+  import { applyMarks, applyTextDiff, diffMermaidSvg, parseSvg } from '../lib/mermaid/svgDiff';
+  import MermaidViewer from './MermaidViewer.svelte';
+  import { ICONS } from '../lib/icons';
   import { api, dirname, displayPath, gitlabDocPath, isTourPath, localFileUrl, parseGitlabDocPath, resolvePath } from '../lib/api';
   import type { CommentAnchor, ReviewComment, Side } from '../lib/types';
   import type { FindQuery, MenuItem, ViewController } from '../lib/state/app.svelte';
@@ -123,6 +125,10 @@
     );
   }
   let stats = $state({ added: 0, removed: 0, modified: 0 });
+  /** 変更のあるブロックに Mermaid 図があるか（凡例に図の印の説明を出す） */
+  let mmChanged = $state(false);
+  /** 拡大表示している図 */
+  let zoomView = $state<{ svg: string; caption: string } | null>(null);
   /** 変更のあった Mermaid 図：相手側（旧 ⇔ 新）の図のコード */
   const mmPair = new WeakMap<Element, { other: string; side: 'old' | 'new' }>();
 
@@ -254,7 +260,17 @@
           else {
             markRow(row, 'inline');
             node = wrap(row.right!, 'right', 'modified');
-            if (row.left!.mermaid !== null) {
+            if (row.left!.mermaid !== null && row.right!.mermaid !== null) {
+              // 見え消し：図をクリックすると変更前の図に切り替わる（もう一度クリックで戻る）
+              node.classList.add('pv-mmswap');
+              const hint = el('button', 'pv-swaphint');
+              hint.setAttribute('type', 'button');
+              const old = el('div', 'pv-oldfig');
+              old.append(wrap(row.left!, 'left', 'removed'));
+              node.prepend(hint);
+              node.append(old);
+              setSwapHint(node, false);
+            } else if (row.left!.mermaid !== null) {
               const det = el('details', 'pv-old');
               det.append(Object.assign(el('summary'), { textContent: '変更前の図を表示' }), wrap(row.left!, 'left', 'removed'));
               node.append(det);
@@ -272,6 +288,7 @@
     stats = s;
     suppress();
     root.replaceChildren(frag);
+    mmChanged = effMode !== 'single' && !!root.querySelector('.pblk:not([data-status="same"]) .mermaid-block');
     buildIndex();
     if (rendered) root.scrollTop = ratio * root.scrollHeight;
     rendered = true;
@@ -436,7 +453,11 @@
     if (r.svg) {
       const holder = el('div', 'mm-svg');
       holder.innerHTML = r.svg;
-      block.append(holder);
+      const zoom = el('button', 'mm-zoom');
+      zoom.setAttribute('type', 'button');
+      zoom.title = '拡大して表示（虫眼鏡）';
+      zoom.innerHTML = `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="${ICONS.zoomIn}"/></svg><span>拡大</span>`;
+      block.append(zoom, holder);
       const pair = mmPair.get(block);
       if (pair) await markMermaidDiff(block, holder, src, pair);
     } else {
@@ -448,11 +469,7 @@
     }
   }
 
-  const MM_KIND: Record<MmKind, string> = { chg: '変更', add: '追加', del: '削除' };
-  /** 変更点の一覧に出す最大件数 */
-  const MM_LIST_MAX = 30;
-
-  /** 変更のあった図：相手側の図も描画して比べ、変わった図形だけに印を付ける。新しい側の図の下に変更点の一覧を出す */
+  /** 変更のあった図：相手側の図も描画して比べ、変わった図形の枠と、変わった文字だけに印を付ける */
   async function markMermaidDiff(block: HTMLElement, holder: HTMLElement, src: string, pair: { other: string; side: 'old' | 'new' }) {
     const other = await renderMermaid(pair.other, opts.mermaid);
     if (!block.isConnected) return;
@@ -461,42 +478,39 @@
     if (mine && theirs) {
       const d = pair.side === 'new' ? diffMermaidSvg(theirs, mine) : diffMermaidSvg(mine, theirs);
       applyMarks(pair.side === 'new' ? d.newMarks : d.oldMarks);
-      if (pair.side === 'new') block.append(changeList(d.changes, d.sameShapes));
+      applyTextDiff(d.textPairs, pair.side);
     } else {
       // 相手側の図を描画できない（構文エラーなど）ときは、コードの変更行から推測して印を付ける
       const { added, removed } = pair.side === 'new' ? diffMermaidTerms(pair.other, src) : diffMermaidTerms(src, pair.other);
       highlightSvg(holder, pair.side === 'new' ? added : removed, pair.side === 'new' ? 'emr-mm-add' : 'emr-mm-del');
-      if (pair.side === 'new') block.append(Object.assign(el('div', 'mm-changes none'), { textContent: '変更前の図を表示できないため、コードの変わった行から推測して印を付けています' }));
+      if (pair.side === 'new') block.append(Object.assign(el('div', 'mm-guess'), { textContent: '変更前の図を表示できないため、コードの変わった行から推測して印を付けています' }));
     }
     const row = block.closest('.pv-row, .pblk') as HTMLElement | null;
     if (row && opts.blinkMode !== 'off') blink(row);
   }
 
-  function changeList(changes: MmChange[], sameShapes: boolean): HTMLElement {
-    const box = el('div', 'mm-changes');
-    if (!changes.length) {
-      box.classList.add('none');
-      box.textContent = sameShapes ? '図形や文字に違いはありません（配置や書き方だけの変更です）' : '線などの図形が変わっています（どれかは特定できませんでした）';
-      return box;
-    }
-    const count = (k: MmKind) => changes.filter((c) => c.kind === k).length;
-    const head = el('div', 'mm-chead');
-    head.textContent = `図の変更：${(['chg', 'add', 'del'] as MmKind[]).filter((k) => count(k)).map((k) => `${MM_KIND[k]} ${count(k)}`).join('・')}`;
-    const ul = el('ul');
-    for (const c of changes.slice(0, MM_LIST_MAX)) {
-      const li = el('li', `k-${c.kind}`);
-      li.append(Object.assign(el('span', 'mm-badge'), { textContent: MM_KIND[c.kind] }), document.createTextNode(c.edge ? `矢印 ${c.text}` : c.text));
-      ul.append(li);
-    }
-    if (changes.length > MM_LIST_MAX) ul.append(Object.assign(el('li', 'more'), { textContent: `ほか ${changes.length - MM_LIST_MAX} 件` }));
-    box.append(head, ul);
-    return box;
+  /** 見え消しの図の切り替えボタンの文言 */
+  function setSwapHint(node: HTMLElement, showOld: boolean) {
+    node.classList.toggle('show-old', showOld);
+    const hint = node.querySelector(':scope > .pv-swaphint');
+    if (hint) hint.textContent = showOld ? '変更前の図を表示中 ― クリックで変更後に戻す' : '変更後の図 ― クリックで変更前の図を表示';
+  }
+
+  /** 図の拡大表示を開く（差分の印も含めてそのまま写す） */
+  function openZoom(block: HTMLElement) {
+    const svg = block.querySelector(':scope > .mm-svg')?.innerHTML;
+    if (!svg) return;
+    const blk = block.closest<HTMLElement>('.pblk');
+    const st = blk?.dataset.status;
+    const side = blk?.dataset.side;
+    const caption = renderedMode === 'single' ? '図の拡大表示' : st === 'same' ? '図（変更なし）' : side === 'left' ? '変更前（旧）の図' : '変更後（新）の図';
+    zoomView = { svg, caption };
   }
 
   // ---------------------------------------------------------------- 点滅・ナビゲーション
   function blink(target: HTMLElement) {
     if (opts.blinkMode === 'off') return;
-    const marks = target.querySelectorAll<HTMLElement>('.emr-ins, .emr-del, .emr-mm-add, .emr-mm-del, .emr-mm-chg');
+    const marks = target.querySelectorAll<HTMLElement>('.emr-ins, .emr-del, .emr-mm-add, .emr-mm-del, .emr-mm-chg, .emr-mm-tins, .emr-mm-tdel');
     const list: Element[] = marks.length ? Array.from(marks) : [target.matches('.pblk') ? target : (target.querySelector('.pblk[data-status="added"], .pblk[data-status="removed"]') ?? target)];
     for (const m of list) {
       m.classList.remove('emr-blink');
@@ -601,7 +615,20 @@
   }
 
   function onClick(e: MouseEvent) {
-    const a = (e.target as Element).closest('a');
+    const t = e.target as Element;
+    const zoom = t.closest('.mm-zoom');
+    if (zoom) {
+      const block = zoom.closest<HTMLElement>('.mermaid-block');
+      if (block) openZoom(block);
+      return;
+    }
+    // 見え消し：図（または切り替えボタン）をクリックすると変更前／変更後の図を切り替える
+    const swap = t.closest<HTMLElement>('.pv-mmswap');
+    if (swap && !t.closest('a') && (t.closest('.pv-swaphint') || t.closest('.mm-svg'))) {
+      setSwapHint(swap, !swap.classList.contains('show-old'));
+      return;
+    }
+    const a = t.closest('a');
     if (!a) return;
     e.preventDefault();
     const href = a.getAttribute('data-href') ?? a.getAttribute('href') ?? '';
@@ -682,7 +709,7 @@
         return { index: 0, total: 0 };
       }
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-        acceptNode: (n) => (n.parentElement?.closest('pre.mermaid-src, .pv-cbadge, .pv-head, .mm-changes') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+        acceptNode: (n) => (n.parentElement?.closest('pre.mermaid-src, .pv-cbadge, .pv-head, .pv-swaphint, .mm-zoom, .mm-guess') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
       });
       let n: Node | null;
       while ((n = walker.nextNode()) && findRanges.length < 5000) {
@@ -781,6 +808,15 @@
       <span class="lg"><span class="sw ins">追加</span>下線</span>
       <span class="lg"><span class="sw del">削除</span>取消線</span>
       <span class="lg"><span class="bar"></span>変更のある段落</span>
+      {#if mmChanged}
+        <span class="lg-group" title="Mermaid 図の差分の印。図の中の文字も、追加は下線・削除は取消線で示します">
+          <span class="lg-head">図：</span>
+          <span class="lg"><span class="box add"></span>追加した図形</span>
+          <span class="lg"><span class="box del"></span>削除した図形</span>
+          <span class="lg"><span class="box chg"></span>文字が変わった図形</span>
+          {#if renderedMode === 'inline'}<span class="lg muted">図をクリックで変更前の図</span>{/if}
+        </span>
+      {/if}
       <span class="muted">変更 {stats.modified} / 追加 {stats.added} / 削除 {stats.removed} ブロック</span>
     </div>
   {/if}
@@ -817,6 +853,9 @@
       ondblclick={() => onSplit?.(0.5)}
     ></div>
   {/if}
+  {#if zoomView}
+    <MermaidViewer svg={zoomView.svg} caption={zoomView.caption} onClose={() => (zoomView = null)} />
+  {/if}
 </div>
 
 <style>
@@ -839,6 +878,8 @@
     background: var(--bg2);
     color: var(--fg2);
     padding-right: 110px;
+    flex-wrap: wrap;
+    row-gap: 2px;
   }
   .lg {
     display: inline-flex;
@@ -865,6 +906,33 @@
     height: 14px;
     background: var(--chg);
     border-radius: 2px;
+  }
+  .lg-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding-left: 12px;
+    border-left: 1px solid var(--stroke2);
+  }
+  .lg-head {
+    font-weight: 600;
+  }
+  .box {
+    width: 18px;
+    height: 12px;
+    border-radius: 2px;
+    border: 2.5px solid var(--fg3);
+    background: var(--bg1);
+  }
+  .box.add {
+    border-color: var(--ins);
+  }
+  .box.del {
+    border-color: var(--del);
+    border-style: dashed;
+  }
+  .box.chg {
+    border-color: var(--mmchg);
   }
   .toc-btn {
     position: absolute;

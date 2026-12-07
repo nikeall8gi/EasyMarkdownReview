@@ -13,7 +13,9 @@
   let { tab, onPopup }: { tab: CompareTab; onPopup?: () => void } = $props();
   let body = $state<HTMLDivElement | null>(null);
 
-  const showPane = $derived(tab.view !== 'text');
+  /** 下のプレビュー差分。別ウィンドウで表示している間は隠す（閉じたら戻る） */
+  const showPane = $derived(tab.view !== 'text' && !app.popupOpen);
+  const inPopup = $derived(tab.view !== 'text' && app.popupOpen);
   const follow = $derived(app.settings.diffPaneFollow ? (tab.sync ?? null) : null);
 
   /** 上下の境界をドラッグして高さを変える */
@@ -139,6 +141,12 @@
       />
           </div>
         </section>
+      {:else if inPopup}
+        <div class="pane-away">
+          <Icon name="popup" size={14} />
+          <span>プレビュー差分は別ウィンドウで表示中です</span>
+          <button class="btn subtle small" title="別ウィンドウを閉じて、この画面の下に表示します" onclick={() => api.closePopupPreview().finally(() => (app.popupOpen = false))}>ここに戻す</button>
+        </div>
       {/if}
     {/if}
   </div>
@@ -244,6 +252,18 @@
     background: var(--bg2);
     border-bottom: 1px solid var(--stroke2);
     font-size: 13px;
+  }
+  .pane-away {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 8px 0 10px;
+    font-size: 12.5px;
+    color: var(--fg2);
+    background: var(--bg2);
+    border-top: 1px solid var(--stroke2);
   }
   .pane-head .sp {
     flex: 1;

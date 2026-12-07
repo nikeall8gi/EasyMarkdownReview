@@ -36,7 +36,6 @@
   let dragging = $state(false);
   let gotoValue = $state('');
   let lastBlockToast = 0;
-  let popupAlive = $state(false);
   let bc: BroadcastChannel | null = null;
 
   // ------------------------------------------------------------ 見た目の反映
@@ -94,7 +93,7 @@
   async function openPopup() {
     try {
       await api.openPopupPreview();
-      popupAlive = true;
+      app.popupOpen = true;
       postState();
     } catch (e) {
       app.toast(String(e), 'error');
@@ -330,19 +329,19 @@
     return $state.snapshot({ ...base, tabId: null, title: '', compare: false, mode: 'single', left: null, right: null, single: null, comments: [] }) as PopupState;
   }
   function postState() {
-    if (!bc || !popupAlive) return;
+    if (!bc || !app.popupOpen) return;
     bc.postMessage({ type: 'state', state: buildPopupState() } satisfies ToPopup);
   }
   $effect(() => {
     // 表示中のタブ・内容・コメント・設定が変わったらポップアップへ送る（間引きあり）
-    if (!popupAlive) return;
+    if (!app.popupOpen) return;
     void buildPopupState();
     clearTimeout(postTimer);
     postTimer = setTimeout(postState, 150);
   });
   $effect(() => {
     const id = app.selectedCommentId;
-    if (bc && popupAlive) bc.postMessage({ type: 'select', id } satisfies ToPopup);
+    if (bc && app.popupOpen) bc.postMessage({ type: 'select', id } satisfies ToPopup);
   });
 
   // ------------------------------------------------------------ 起動
@@ -380,9 +379,9 @@
     bc.onmessage = (ev: MessageEvent<FromPopup>) => {
       const m = ev.data;
       if (m.type === 'hello') {
-        popupAlive = true;
+        app.popupOpen = true;
         postState();
-      } else if (m.type === 'bye') popupAlive = false;
+      } else if (m.type === 'bye') app.popupOpen = false;
       else if (m.type === 'addComment') app.saveComment(m.tabId, m.anchor, { category: m.category, author: m.author, body: m.body }, null);
       else if (m.type === 'selectComment') app.selectedCommentId = m.id;
       else if (m.type === 'openLocal') app.openPreview(m.path);
@@ -402,6 +401,8 @@
           import('@tauri-apps/api/window'),
         ]);
         unlisten.push(await listen<{ kind: string; paths: string[] }>('launch-request', (ev) => app.handleLaunch(ev.payload as never)));
+        // 別ウィンドウを閉じたら、比較画面の下にプレビュー差分を戻す
+        unlisten.push(await listen('popup-closed', () => (app.popupOpen = false)));
         unlisten.push(
           await getCurrentWebview().onDragDropEvent((ev) => {
             const p = ev.payload;

@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
    * ポップアップ（別ウィンドウ）のプレビュー。
-   * メインウィンドウで表示中のタブを BroadcastChannel（ウィンドウ間のローカル通信）で受け取り表示する。
-   * コメントはメインウィンドウへ送り、メイン側で保存する。
+   * アプリ本体のウィンドウで表示中のタブを BroadcastChannel（ウィンドウ間のローカル通信）で受け取り表示する。
+   * コメントはアプリ本体のウィンドウへ送り、本体側で保存する。
    */
   import { onMount } from 'svelte';
   import PreviewPane from '../components/PreviewPane.svelte';
@@ -28,13 +28,13 @@
   let counts = $state({ total: 0, index: -1 });
   /** 差分箇所のみ表示するか（このウィンドウの設定。ローカルストレージに保存） */
   let diffOnly = $state(localStorage.getItem('emr-popup-diff-only') === '1');
-  /** 並列表示の左右の幅（ポップアップ専用。メインとは独立） */
+  /** 並列表示の左右の幅（ポップアップ専用。本体とは独立） */
   let split = $state(clampRatio(Number(localStorage.getItem('emr-popup-split') ?? '0.5'), 0.5));
   function saveSplit(r: number) {
     split = r;
     localStorage.setItem('emr-popup-split', String(r));
   }
-  /** スクロールをメインの差分ビューに連動させるか */
+  /** スクロールをアプリ本体のテキスト比較に連動させるか */
   let syncScroll = $state(localStorage.getItem('emr-popup-sync') !== '0');
   $effect(() => {
     localStorage.setItem('emr-popup-diff-only', diffOnly ? '1' : '0');
@@ -150,8 +150,8 @@
       </div>
     {/if}
     <span class="sp"></span>
-    <label class="chk" title="このウィンドウでスクロールすると、メインウィンドウの差分ビューも同じ箇所を表示します">
-      <input type="checkbox" bind:checked={syncScroll} />メインと連動
+    <label class="chk" title="このウィンドウでスクロールすると、アプリ本体のウィンドウのテキスト比較も同じ箇所までスクロールします">
+      <input type="checkbox" bind:checked={syncScroll} />テキスト比較とスクロール連動
     </label>
     <button class="btn subtle icon small" title="検索 (Ctrl+F)" onclick={openFind}><Icon name="search" size={16} /></button>
     <button class="btn subtle small" title="文字サイズを元に戻す (Ctrl+0)" onclick={() => (zoom = 100)}>{zoom}%</button>
@@ -185,7 +185,7 @@
     {:else}
       <div class="empty">
         <Icon name="popup" size={36} />
-        <p>メインウィンドウで比較またはプレビューのタブを選ぶと、ここに表示されます。</p>
+        <p>アプリ本体のウィンドウで比較またはプレビューのタブを選ぶと、ここに表示されます。</p>
       </div>
     {/if}
     {#if findOpen}
