@@ -7,6 +7,7 @@ use super::api::{self, ApiError, Branch, Client, CommitPage, Commit, MergeReques
 use super::{approve_with, cred, parse_base_url, Approved, Auth};
 use crate::commands::AppState;
 use crate::docio::TextDoc;
+use crate::folder::{FolderCompareOptions, FolderCompareResult};
 use serde::Serialize;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -240,4 +241,17 @@ pub async fn gitlab_merge_requests(app: AppHandle, project: String, state: Strin
 #[tauri::command]
 pub async fn gitlab_merge_request(app: AppHandle, project: String, iid: u64) -> Result<MergeRequestDetail, String> {
     run(app, "gitlab_merge_request", move |c| c.merge_request(&project, iid)).await
+}
+
+/// 2 つの版の同じフォルダーを比べる（消えたフォルダー・増えたフォルダーも 1 行で分かる）
+#[tauri::command]
+pub async fn gitlab_compare_folders(
+    app: AppHandle,
+    project: String,
+    left_ref: String,
+    right_ref: String,
+    path: String,
+    options: FolderCompareOptions,
+) -> Result<FolderCompareResult, String> {
+    run(app, "gitlab_compare_folders", move |c| c.compare_folders(&project, &left_ref, &right_ref, &path, &options)).await
 }

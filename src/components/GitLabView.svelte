@@ -3,6 +3,7 @@
    * GitLab 画面：リポジトリ上のファイルの版どうし、またはマージリクエストの変更前後を比較する。
    * - 接続先は設定の GitLab の URL だけ。初回の通信の前に Rust 側の承認ダイアログが出る
    * - フォルダーツリーは開いたフォルダーの 1 階層ずつ取得する（clone しない・全体を読まない）
+   * - フォルダー比較は、比べるフォルダー以下の一覧だけを取得する（ファイルの中身は取得しない）
    * - 取得した内容はタブに保持し、タブを切り替えても再取得しない
    */
   import { onMount } from 'svelte';
@@ -14,6 +15,7 @@
   import GraphCell from './GraphCell.svelte';
   import { branchKind, graphColor, layoutGraph } from '../lib/gitGraph';
   import { changeKind, changeLabel, mrChangesCsv, mrCsvFileName } from '../lib/gitlabCsv';
+  import { mrCompareFolder, parentFolder } from '../lib/gitlabFolder';
   import { GITLAB_SPLIT_DEFAULT } from '../lib/settings';
   import { dragSplitX } from '../lib/splitDrag';
   import Icon from './Icon.svelte';
@@ -320,6 +322,11 @@
   }
 
   function treeMenu(e: MouseEvent, it: GitLabTreeItem) {
+    if (it.kind === 'tree') {
+      e.preventDefault();
+      app.openMenu(e.clientX, e.clientY, [{ label: 'このフォルダーを左右の版で比較', icon: 'folderCompare', action: () => compareFolderAt(it.path) }]);
+      return;
+    }
     if (it.kind !== 'blob') return;
     e.preventDefault();
     app.openMenu(e.clientX, e.clientY, [
@@ -382,6 +389,14 @@
     if (demoOnly()) return;
     const sha = await run('版を確認中', () => resolveSha(ref));
     if (sha) await app.openPreview(gitlabDocPath(tab.project, sha, path));
+  }
+
+  /** 左右の版で、フォルダーの中身（サブフォルダーも）を比べる。消えたフォルダー・増えたフォルダーも 1 行で分かる */
+  async function compareFolderAt(path: string) {
+    if (demoOnly()) return;
+    const [l, r] = [tab.leftRef.trim(), tab.rightRef.trim()];
+    if (!l || !r) return (error = '左右の版（ハッシュ・ブランチ・タグ）を指定してください');
+    await app.openGitLabFolderCompare({ project: tab.project, leftRef: l, rightRef: r, path });
   }
 
   // ------------------------------------------------------------------ マージリクエスト
@@ -452,6 +467,15 @@
     for (const c of list) await openChange(c);
     app.toast(`${list.length} 個のファイルの比較を開きました`, 'success');
     void back;
+  }
+
+  /** マージ先と変更後の版で、変更のあったフォルダーを比べる（消えたフォルダー・増えたフォルダーも 1 行で分かる） */
+  async function compareMrFolders() {
+    if (demoOnly()) return;
+    const mr = tab.mr;
+    if (!mr) return;
+    const path = mrCompareFolder(changes.length ? changes : mr.changes);
+    await app.openGitLabFolderCompare({ project: tab.project, leftRef: mr.baseSha, rightRef: mr.headSha, path });
   }
 
   // ------------------------------------------------------------------ 左右の幅（境目をドラッグで変更）
@@ -739,6 +763,7 @@
           <button class="btn primary" disabled={!tab.filePath.trim() || !tab.leftRef.trim() || !tab.rightRef.trim() || !!busy} onclick={compareVersions}><Icon name="compare" size={16} />比較</button>
           <button class="btn" disabled={!tab.filePath.trim() || !tab.rightRef.trim() || !!busy} onclick={compareWithLocal}>手元のファイルと比較…</button>
           <button class="btn subtle" disabled={!tab.filePath.trim() || !tab.rightRef.trim() || !!busy} onclick={() => previewAt(tab.rightRef, tab.filePath.trim())}><Icon name="book" size={16} />右の版をプレビュー</button>
+          <button class="btn" disabled={!tab.leftRef.trim() || !tab.rightRef.trim() || !!busy} title="左右の版で、選んだファイルのフォルダー（未選択ならリポジトリ全体）を比べます。消えたフォルダーも分かります" onclick={() => compareFolderAt(parentFolder(tab.filePath.trim()))}><Icon name="folderCompare" size={16} />フォルダー比較</button>
         </div>
       </div>
     </div>
@@ -794,6 +819,7 @@
             <button class="btn primary" disabled={selectedChange < 0 || !!busy} onclick={() => changes[selectedChange] && openChange(changes[selectedChange])}><Icon name="compare" size={16} />選んだファイルを比較</button>
             <button class="btn" disabled={!changes.some((c) => isMd(c.newPath) || isMd(c.oldPath)) || !!busy} onclick={openAllChanges}>Markdown をすべて開く</button>
             <button class="btn" disabled={changes.length === 0 || !!busy} title="表示中の一覧（番号・変更ファイル・状態）を保存します" onclick={exportChangesCsv}><Icon name="export" size={16} />CSV に書き出す…</button>
+            <button class="btn" disabled={!!busy} title="マージ先と変更後の版で、変更のあったフォルダーを比べます。消えたフォルダー・増えたフォルダーも分かります" onclick={compareMrFolders}><Icon name="folderCompare" size={16} />フォルダー比較</button>
             <span class="muted small">ダブルクリックでも比較を開きます</span>
           </div>
         {:else}

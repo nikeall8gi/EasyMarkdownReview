@@ -2,12 +2,14 @@
   /**
    * フォルダー比較（WinMerge のフォルダー比較ウィンドウに相当）。
    * Alt+↓/↑ で次/前の相違へ、Enter・ダブルクリックでファイル比較を開く。
+   * GitLab の 2 つの版のフォルダーも同じ画面で比べる（tab.gitlab。更新日時は無く、中身は blob の ID で比べる）。
    */
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, untrack } from 'svelte';
   import { api } from '../lib/api';
-  import { app, type FolderTab, type ViewController } from '../lib/state/app.svelte';
+  import { app, type FolderTab, type MenuItem, type ViewController } from '../lib/state/app.svelte';
   import type { EntryStatus, FolderEntry } from '../lib/types';
   import { describeExtFilter, folderExtOptions, parseExts, pathMatcher, type ExtFilter, type ExtMode } from '../lib/fileFilter';
+  import { gitlabJoin, rootSha } from '../lib/gitlabFolder';
   import Icon from './Icon.svelte';
 
   let { tab }: { tab: FolderTab } = $props();
@@ -101,7 +103,34 @@
     tab.diffIndex = diffIdx.indexOf(tab.selected);
   });
 
-  const full = (root: string, rel: string) => root.replace(/[\\/]+$/, '') + '\\' + rel.replace(/\//g, '\\');
+  const full = (root: string, rel: string) => (tab.gitlab ? gitlabJoin(root, rel) : root.replace(/[\\/]+$/, '') + '\\' + rel.replace(/\//g, '\\'));
+
+  // ---- GitLab の版どうしの比較：フォルダーと左右の版は画面で変えて比べ直せる
+  const glSha = $derived(tab.gitlab && tab.result ? { l: rootSha(tab.result.leftRoot), r: rootSha(tab.result.rightRoot) } : null);
+  // 入力中の値（Enter・再比較で確定）。画面はタブごとに作り直すので、開いたときの条件から始める
+  const g0 = untrack(() => tab.gitlab);
+  let glPath = $state(g0?.path ?? '');
+  let glLeft = $state(g0?.leftRef ?? '');
+  let glRight = $state(g0?.rightRef ?? '');
+  function recompare() {
+    const g = tab.gitlab;
+    if (g) {
+      const next = { path: glPath.trim().replace(/^\/+|\/+$/g, ''), leftRef: glLeft.trim(), rightRef: glRight.trim() };
+      glPath = next.path;
+      if (next.path !== g.path || next.leftRef !== g.leftRef || next.rightRef !== g.rightRef) {
+        Object.assign(g, next);
+        tab.selected = 0;
+        if (body) body.scrollTop = 0;
+      }
+    }
+    app.runFolderCompare(tab.id);
+  }
+  const onGlKey = (e: KeyboardEvent) => e.key === 'Enter' && recompare();
+  /** 片側にしか無いフォルダー：その中を同じ版どうしで比べる（GitLab にはエクスプローラーが無いため） */
+  function openGitLabFolder(e: FolderEntry) {
+    const g = tab.gitlab!;
+    app.openGitLabFolderCompare({ ...g, path: g.path ? `${g.path}/${e.relPath}` : e.relPath });
+  }
 
   function select(i: number) {
     if (i < 0 || i >= visible.length) return;
@@ -129,7 +158,8 @@
     const l = full(tab.result.leftRoot, e.relPath);
     const r = full(tab.result.rightRoot, e.relPath);
     if (e.isDir) {
-      if (e.status === 'leftOnly' || e.status === 'rightOnly') api.revealInExplorer(e.status === 'leftOnly' ? l : r);
+      if (tab.gitlab) openGitLabFolder(e);
+      else if (e.status === 'leftOnly' || e.status === 'rightOnly') api.revealInExplorer(e.status === 'leftOnly' ? l : r);
       else app.openFolderCompare(l, r);
       return;
     }
@@ -146,13 +176,19 @@
     const l = full(tab.result.leftRoot, e.relPath);
     const r = full(tab.result.rightRoot, e.relPath);
     const both = e.left && e.right;
+    // GitLab の版はエクスプローラーで表示できない
+    const reveal: MenuItem[] = tab.gitlab
+      ? []
+      : [
+          { separator: true },
+          { label: '左側をエクスプローラーで表示', icon: 'external', disabled: !e.left, action: () => api.revealInExplorer(l) },
+          { label: '右側をエクスプローラーで表示', icon: 'external', disabled: !e.right, action: () => api.revealInExplorer(r) },
+        ];
     app.openMenu(ev.clientX, ev.clientY, [
       { label: both ? '比較を開く' : '開く', icon: 'compare', shortcut: 'Enter', action: () => open(e) },
       { label: '左側をプレビュー', icon: 'book', disabled: !e.left || e.isDir, action: () => open(e, 'left') },
       { label: '右側をプレビュー', icon: 'book', disabled: !e.right || e.isDir, action: () => open(e, 'right') },
-      { separator: true },
-      { label: '左側をエクスプローラーで表示', icon: 'external', disabled: !e.left, action: () => api.revealInExplorer(l) },
-      { label: '右側をエクスプローラーで表示', icon: 'external', disabled: !e.right, action: () => api.revealInExplorer(r) },
+      ...reveal,
       { separator: true },
       { label: '相対パスをコピー', icon: 'copy', action: () => navigator.clipboard.writeText(e.relPath) },
     ]);
@@ -229,6 +265,8 @@
     { k: 'rmod', label: '右の更新日時' },
     { k: 'ext', label: '拡張子' },
   ];
+  // GitLab の一覧には更新日時が無いので列を出さない
+  const shownCols = $derived(tab.gitlab ? cols.filter((c) => c.k !== 'lmod' && c.k !== 'rmod') : cols);
   const filters = [
     { k: 'different', label: '相違', cls: 'different' },
     { k: 'leftOnly', label: '左のみ', cls: 'leftOnly' },
@@ -237,12 +275,33 @@
   ] as const;
 </script>
 
-<div class="fcv">
-  <div class="bar">
-    <div class="roots">
-      <span class="root" title={tab.left}><span class="lr">左</span>{tab.left}</span>
-      <span class="root" title={tab.right}><span class="lr">右</span>{tab.right}</span>
+<div class="fcv" class:gl={!!tab.gitlab}>
+  {#if tab.gitlab}
+    <div class="glbar">
+      <span class="gproj" title="GitLab のプロジェクト"><Icon name="branch" size={14} />{tab.gitlab.project}</span>
+      <span class="gfield">
+        <label for="fc-glpath-{tab.id}">フォルダー</label>
+        <input id="fc-glpath-{tab.id}" class="input gpath" spellcheck="false" placeholder="空欄ならリポジトリ全体" title="比べるフォルダー（Enter で比較し直します）" bind:value={glPath} onkeydown={onGlKey} />
+      </span>
+      <span class="gfield">
+        <label for="fc-glleft-{tab.id}" title="左（旧）の版"><span class="lr">左</span></label>
+        <input id="fc-glleft-{tab.id}" class="input gref" spellcheck="false" placeholder="ハッシュ・ブランチ・タグ" title="左（旧）の版（Enter で比較し直します）" bind:value={glLeft} onkeydown={onGlKey} />
+        {#if glSha?.l}<code class="gsha" title={glSha.l}>{glSha.l.slice(0, 8)}</code>{/if}
+      </span>
+      <span class="gfield">
+        <label for="fc-glright-{tab.id}" title="右（新）の版"><span class="lr">右</span></label>
+        <input id="fc-glright-{tab.id}" class="input gref" spellcheck="false" placeholder="ハッシュ・ブランチ・タグ" title="右（新）の版（Enter で比較し直します）" bind:value={glRight} onkeydown={onGlKey} />
+        {#if glSha?.r}<code class="gsha" title={glSha.r}>{glSha.r.slice(0, 8)}</code>{/if}
+      </span>
     </div>
+  {/if}
+  <div class="bar">
+    {#if !tab.gitlab}
+      <div class="roots">
+        <span class="root" title={tab.left}><span class="lr">左</span>{tab.left}</span>
+        <span class="root" title={tab.right}><span class="lr">右</span>{tab.right}</span>
+      </div>
+    {/if}
     <span class="sp"></span>
     <label class="vh" for="fc-ext-{tab.id}">拡張子</label>
     <select
@@ -293,16 +352,16 @@
         <span class="n">{tab.result?.summary[f.k] ?? 0}</span>
       </button>
     {/each}
-    <button class="btn small icon" title="再比較 (F5)" onclick={() => app.runFolderCompare(tab.id)}><Icon name="refresh" size={16} /></button>
+    <button class="btn small icon" title="再比較 (F5)" onclick={recompare}><Icon name="refresh" size={16} /></button>
   </div>
 
   {#if tab.loading && !tab.result}
-    <div class="state muted">フォルダーを比較しています…</div>
+    <div class="state muted">{tab.gitlab ? 'GitLab からフォルダーの一覧を取得しています…' : 'フォルダーを比較しています…'}</div>
   {:else if tab.error}
     <div class="state err"><Icon name="warning" /> {tab.error}</div>
   {:else if tab.result}
     <div class="thead" role="row">
-      {#each cols as c}
+      {#each shownCols as c}
         <button class="th c-{c.k}" role="columnheader" onclick={() => sortBy(c.k)} aria-sort={sortKey === c.k ? (sortAsc ? 'ascending' : 'descending') : 'none'}>
           {c.label}{#if sortKey === c.k}<Icon name={sortAsc ? 'chevronDown' : 'up'} size={12} />{/if}
         </button>
@@ -336,8 +395,10 @@
             </span>
             <span class="td c-folder" title={e.folder}>{e.folder}</span>
             <span class="td c-status" title={e.message ?? ''}>{STATUS_LABEL[e.status]}{e.message ? `: ${e.message}` : ''}</span>
-            <span class="td c-lmod">{fmt(e.left?.modified)}</span>
-            <span class="td c-rmod">{fmt(e.right?.modified)}</span>
+            {#if !tab.gitlab}
+              <span class="td c-lmod">{fmt(e.left?.modified)}</span>
+              <span class="td c-rmod">{fmt(e.right?.modified)}</span>
+            {/if}
             <span class="td c-ext">{e.ext}</span>
           </div>
         {/each}
@@ -345,6 +406,9 @@
     </div>
     <div class="foot muted">
       {visible.length} 項目表示 / 全 {tab.result.entries.length} 項目・{tab.result.elapsedMs} ms
+      {#if tab.gitlab}
+        ・{glSha && glSha.l === glSha.r ? '左右が同じ版です' : '中身が完全に同じかで比べます（改行コード・空白の違いも相違）'}
+      {/if}
       {#if tab.loading}・再比較中…{/if}
       <span class="sp"></span>
       <span><kbd>Alt</kbd>+<kbd>↓</kbd>/<kbd>↑</kbd> 次/前の相違　<kbd>Enter</kbd> 開く</span>
@@ -390,6 +454,48 @@
     flex-direction: column;
     background: var(--bg1);
     --cols: minmax(180px, 2fr) minmax(120px, 2fr) minmax(130px, 1.3fr) 150px 150px 70px;
+  }
+  .fcv.gl {
+    --cols: minmax(180px, 2fr) minmax(120px, 2fr) minmax(130px, 1.3fr) 70px;
+  }
+  .glbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 6px 10px 0;
+    background: var(--bg2);
+    font-size: 12px;
+    color: var(--fg2);
+  }
+  .glbar .input {
+    height: 26px;
+    font-size: 12px;
+  }
+  .gproj {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: 6px;
+    font-weight: 600;
+  }
+  .gfield {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: 6px;
+  }
+  .gfield .lr {
+    margin-right: 0;
+  }
+  .gpath {
+    width: 220px;
+  }
+  .gref {
+    width: 170px;
+  }
+  .gsha {
+    color: var(--fg3);
   }
   .bar {
     display: flex;

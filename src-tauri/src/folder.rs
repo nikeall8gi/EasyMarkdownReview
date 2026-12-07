@@ -83,10 +83,11 @@ pub struct FolderCompareResult {
     pub elapsed_ms: u64,
 }
 
+/// 片側の項目（フォルダーかどうかと、サイズ・更新日時）
 #[derive(Clone, Debug)]
-struct Item {
-    is_dir: bool,
-    meta: EntryMeta,
+pub(crate) struct Item {
+    pub is_dir: bool,
+    pub meta: EntryMeta,
 }
 
 fn meta_of(m: &fs::Metadata) -> EntryMeta {
@@ -102,7 +103,7 @@ fn meta_of(m: &fs::Metadata) -> EntryMeta {
 }
 
 /// 拡張子の条件に合うファイルか（extensions の指定があればそちらを優先）
-fn file_wanted(name: &str, rel: &Path, opts: &FolderCompareOptions) -> bool {
+pub(crate) fn file_wanted(name: &str, rel: &Path, opts: &FolderCompareOptions) -> bool {
     if !opts.extensions.is_empty() {
         let lower = name.to_lowercase();
         return opts.extensions.iter().any(|x| {
@@ -218,7 +219,22 @@ pub fn compare_folders(left: &Path, right: &Path, opts: &FolderCompareOptions) -
     let mut rmap = BTreeMap::new();
     walk(left, Path::new(""), opts, &mut lmap);
     walk(right, Path::new(""), opts, &mut rmap);
+    let (entries, summary) = merge_entries(&lmap, &rmap, |key| compare_files(&left.join(key), &right.join(key), opts).map_err(|e| e.to_string()));
 
+    // markdown のみ表示時、空フォルダ（片側のみ）でも行は残す。WinMerge と同様に結果順に並べる
+    Ok(FolderCompareResult {
+        left_root: left.to_string_lossy().to_string(),
+        right_root: right.to_string_lossy().to_string(),
+        entries,
+        summary,
+        elapsed_ms: start.elapsed().as_millis() as u64,
+    })
+}
+
+/// 両側の一覧を相対パスで突き合わせて結果の行を作る（ローカル・GitLab のフォルダー比較で共通）。
+/// 両側にあるフォルダーは行を出さずに中を比べ、片側にしか無いフォルダーはその 1 行だけ出す（WinMerge と同じ）。
+/// same: 両側にあるファイルの中身が同じか
+pub(crate) fn merge_entries(lmap: &BTreeMap<String, Item>, rmap: &BTreeMap<String, Item>, mut same: impl FnMut(&str) -> Result<bool, String>) -> (Vec<FolderEntry>, Summary) {
     let mut keys: Vec<&String> = lmap.keys().chain(rmap.keys()).collect();
     keys.sort();
     keys.dedup();
@@ -243,11 +259,11 @@ pub fn compare_folders(left: &Path, right: &Path, opts: &FolderCompareOptions) -
                 message = Some("ファイルとフォルダの種類が異なります".into());
                 EntryStatus::Different
             }
-            (Some(_), Some(_)) => match compare_files(&left.join(key), &right.join(key), opts) {
+            (Some(_), Some(_)) => match same(key) {
                 Ok(true) => EntryStatus::Identical,
                 Ok(false) => EntryStatus::Different,
                 Err(e) => {
-                    message = Some(e.to_string());
+                    message = Some(e);
                     EntryStatus::Error
                 }
             },
@@ -284,15 +300,7 @@ pub fn compare_folders(left: &Path, right: &Path, opts: &FolderCompareOptions) -
             message,
         });
     }
-
-    // markdown のみ表示時、空フォルダ（片側のみ）でも行は残す。WinMerge と同様に結果順に並べる
-    Ok(FolderCompareResult {
-        left_root: left.to_string_lossy().to_string(),
-        right_root: right.to_string_lossy().to_string(),
-        entries,
-        summary,
-        elapsed_ms: start.elapsed().as_millis() as u64,
-    })
+    (entries, summary)
 }
 
 pub fn join_rel(root: &str, rel: &str) -> PathBuf {

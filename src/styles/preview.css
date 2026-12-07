@@ -380,7 +380,7 @@
   cursor: pointer;
 }
 
-/* Mermaid 図の差分強調（赤枠・赤字） */
+/* Mermaid 図の差分強調（追加は実線・削除は破線と取り消し線・変更は橙の実線） */
 .pv-root .emr-mm-add > rect,
 .pv-root .emr-mm-add > polygon,
 .pv-root .emr-mm-add > circle,
@@ -422,15 +422,77 @@
   color: var(--del) !important;
   text-decoration: line-through;
 }
-.pv-root .mm-changed {
-  outline: 3px solid var(--ins);
-  outline-offset: 2px;
-  border-radius: 4px;
+/* 同じ図形のラベル・中身が変わったもの（新旧の両方の図に付ける） */
+.pv-root .emr-mm-chg > rect,
+.pv-root .emr-mm-chg > polygon,
+.pv-root .emr-mm-chg > circle,
+.pv-root .emr-mm-chg > ellipse,
+.pv-root .emr-mm-chg > path,
+.pv-root .emr-mm-chg .label-container,
+.pv-root .emr-mm-chg .basic,
+.pv-root path.emr-mm-chg,
+.pv-root rect.emr-mm-chg {
+  stroke: var(--mmchg) !important;
+  stroke-width: 3px !important;
 }
-.pv-root .mm-changed-old {
-  outline: 3px dashed var(--del);
-  outline-offset: 2px;
+.pv-root .emr-mm-chg text,
+.pv-root .emr-mm-chg tspan,
+.pv-root text.emr-mm-chg,
+.pv-root .emr-mm-chg span,
+.pv-root .emr-mm-chg p,
+.pv-root .emr-mm-chg div {
+  fill: var(--mmchg) !important;
+  color: var(--mmchg) !important;
+  font-weight: 700 !important;
+}
+
+/* 図の下の変更点の一覧 */
+.pv-root .mm-changes {
+  margin: 6px auto 0;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--stroke2);
+  border-radius: 6px;
+  background: var(--bg2);
+  text-align: left;
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.pv-root .mm-changes.none {
+  color: var(--fg3);
+}
+.pv-root .mm-chead {
+  font-weight: 600;
+}
+.pv-root .mm-changes ul {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pv-root .mm-changes li {
+  overflow-wrap: anywhere;
+}
+.pv-root .mm-badge {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
   border-radius: 4px;
+  font-size: 11px;
+  line-height: 17px;
+  color: #fff;
+}
+.pv-root .k-add .mm-badge {
+  background: var(--ins);
+}
+.pv-root .k-del .mm-badge {
+  background: var(--del);
+}
+.pv-root .k-chg .mm-badge {
+  background: var(--mmchg);
+}
+.pv-root .mm-changes .more {
+  color: var(--fg3);
 }
 
 /* ---- 差分のみ表示（変更のない部分を畳む） */

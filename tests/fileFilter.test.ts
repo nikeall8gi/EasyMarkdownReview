@@ -158,7 +158,7 @@ describe('はじめてのツアーは必ず実際の部品で説明する', () =
     // サンプル画面では状態の取得もしない・通信する操作はすべて止める
     expect(gl).toMatch(/onMount\(async \(\) => \{\s+if \(tab\.demo\) return;/);
     expect(gl).toMatch(/async function run<T>[^{]*\{\s+if \(demoOnly\(\)\) return undefined;/);
-    for (const fn of ['compareVersions', 'compareWithLocal', 'previewAt', 'openChange', 'openAllChanges', 'exportChangesCsv']) {
+    for (const fn of ['compareVersions', 'compareWithLocal', 'previewAt', 'openChange', 'openAllChanges', 'exportChangesCsv', 'compareFolderAt', 'compareMrFolders']) {
       expect(gl, fn).toMatch(new RegExp(`async function ${fn}\\([^)]*\\) \\{\\s+if \\(demoOnly\\(\\)\\) return;`));
     }
   });

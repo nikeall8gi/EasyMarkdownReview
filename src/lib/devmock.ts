@@ -1,7 +1,7 @@
 /**
  * 開発用モック（`pnpm dev` をブラウザで開いたときだけ使用。本番ビルドには含まれない）。
  */
-import type { DirEntryInfo, FolderCompareResult, TextDoc } from './types';
+import type { DirEntryInfo, EntryStatus, FolderCompareResult, FolderEntry, TextDoc } from './types';
 
 const OLD = `# 経費精算システム 要件定義書
 
@@ -155,7 +155,7 @@ function glText(sha: string, path: string): string {
   return NEW.replace('3営業日', '2営業日');
 }
 async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
-  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_login'];
+  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_compare_folders', 'gitlab_login'];
   if (net.includes(cmd)) {
     if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
     if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
@@ -240,8 +240,43 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
           { oldPath: 'docs/img.png', newPath: 'docs/img.png', newFile: false, renamedFile: false, deletedFile: false },
         ],
       };
+    case 'gitlab_compare_folders':
+      return glCompareFolders(a, commits.map((c) => c.id));
   }
   throw new Error(`mock: 未対応のコマンド ${cmd}`);
+}
+
+/** GitLab のフォルダー比較の模擬（Rust の compare_trees と同じ規則：片側にしか無いフォルダーは 1 行だけ） */
+function glCompareFolders(a: Record<string, unknown>, ids: string[]): FolderCompareResult {
+  const sha = (r: string) => (/^[0-9a-f]{40}$/.test(r) ? r : r === 'main' ? SHA.v2 : (ids.find((id) => id.startsWith(r)) ?? SHA.v3));
+  const [ls, rs] = [sha(String(a.leftRef)), sha(String(a.rightRef))];
+  // 版のツリー（パス → blob の ID。フォルダーは tree）。v3 で docs/廃止 フォルダーが消え、資料が増えた
+  const before: Record<string, string> = { 'README.md': 'r', docs: 'tree', 'docs/要件定義書.md': 'a1', 'docs/旧資料.md': 'o', 'docs/img.png': 'p1', 'docs/設計': 'tree', 'docs/設計/設計.md': 's', 'docs/廃止': 'tree', 'docs/廃止/旧手順.md': 'k', 'docs/廃止/旧様式.md': 'f' };
+  const after: Record<string, string> = { 'README.md': 'r', docs: 'tree', 'docs/要件定義書.md': 'a2', 'docs/追加資料.md': 'n', 'docs/img.png': 'p2', 'docs/設計': 'tree', 'docs/設計/基本設計書.md': 's' };
+  const tree = (s: string) => (s === SHA.v3 ? after : before);
+  const base = String(a.path ?? '');
+  const opts = (a.options ?? {}) as { markdownOnly?: boolean; extensions?: string[] };
+  const pre = base ? `${base}/` : '';
+  const wanted = (p: string) => (opts.extensions?.length ? opts.extensions.some((x) => p.toLowerCase().endsWith(`.${x.toLowerCase()}`)) : !opts.markdownOnly || p.endsWith('.md'));
+  const side = (t: Record<string, string>) => new Map(Object.entries(t).filter(([p, id]) => p.startsWith(pre) && (id === 'tree' || wanted(p))).map(([p, id]) => [p.slice(pre.length), id]));
+  const [L, R] = [side(tree(ls)), side(tree(rs))];
+  if (L.size === 0 && R.size === 0) throw new Error(base ? `どちらの版にもフォルダー「${base}」がありません` : 'どちらの版にもファイルがありません');
+  const gone: string[] = [];
+  const entries: FolderEntry[] = [];
+  for (const k of [...new Set([...L.keys(), ...R.keys()])].sort()) {
+    const [l, r] = [L.get(k), R.get(k)];
+    if (gone.some((d) => k.startsWith(`${d}/`)) || (l === 'tree' && r === 'tree')) continue;
+    const isDir = (l ?? r) === 'tree';
+    const status: EntryStatus = l && r ? (l === r ? 'identical' : 'different') : l ? 'leftOnly' : 'rightOnly';
+    if (isDir) gone.push(k);
+    const i = k.lastIndexOf('/');
+    const name = k.slice(i + 1);
+    const meta = { size: 0, modified: 0 };
+    entries.push({ relPath: k, name, folder: i < 0 ? '' : k.slice(0, i), ext: isDir ? '' : (name.split('.').pop() ?? ''), isDir, status, left: l ? meta : null, right: r ? meta : null, message: null });
+  }
+  const n = (s: EntryStatus) => entries.filter((e) => e.status === s).length;
+  const root = (s: string) => `gitlab:${s}:${a.project}:${base}`;
+  return { leftRoot: root(ls), rightRoot: root(rs), entries, summary: { identical: n('identical'), different: n('different'), leftOnly: n('leftOnly'), rightOnly: n('rightOnly'), errors: 0 }, elapsedMs: 120 };
 }
 
 export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {

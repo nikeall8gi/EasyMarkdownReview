@@ -88,6 +88,9 @@ export const api = {
   gitlabMergeRequests: (project: string, state: string, search: string) =>
     invoke<GitLabMergeRequest[]>('gitlab_merge_requests', { project, state, search }),
   gitlabMergeRequest: (project: string, iid: number) => invoke<GitLabMrDetail>('gitlab_merge_request', { project, iid }),
+  /** 2 つの版の同じフォルダーを比べる（path が空ならリポジトリ全体） */
+  gitlabCompareFolders: (project: string, leftRef: string, rightRef: string, path: string, options: FolderCompareOptions) =>
+    invoke<FolderCompareResult>('gitlab_compare_folders', { project, leftRef, rightRef, path, options }),
 };
 
 /** GitLab 上のファイルを表す画面用のパス（Rust の gitlab::api::doc_path と同じ形式） */

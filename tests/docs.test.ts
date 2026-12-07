@@ -48,6 +48,29 @@ function localTargets(md: string): string[] {
   return out;
 }
 
+/**
+ * 見出しの ID（GitHub と同じ規則）。小文字にし、文字・数字・_・空白・ハイフン以外を除いて空白をハイフンにする。
+ * 同じ見出しは 2 つ目から -1, -2 … を付ける。コードブロックの中の # は見出しにしない
+ */
+function headingIds(md: string): Set<string> {
+  const ids = new Set<string>();
+  const seen = new Map<string, number>();
+  for (const m of md.replace(/```[\s\S]*?```/g, '').matchAll(/^#{1,6}[ \t]+(.+)$/gm)) {
+    const id = m[1].trim().toLowerCase().replace(/[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc} -]/gu, '').replace(/ /g, '-');
+    const n = seen.get(id) ?? 0;
+    seen.set(id, n + 1);
+    ids.add(n ? `${id}-${n}` : id);
+  }
+  return ids;
+}
+
+/** 行き先の見出しが無いページ内リンク（[…](#…)。コード中の例を除く） */
+function missingAnchors(md: string): string[] {
+  const ids = headingIds(md);
+  const body = md.replace(/```[\s\S]*?```/g, '').replace(/`[^`\r\n]*`/g, '');
+  return [...body.matchAll(/\]\(#([^)\s]+)\)/g)].map((m) => decodeURIComponent(m[1])).filter((l) => !ids.has(l));
+}
+
 describe.each(['README.md', 'release/README.md', 'samples/README.md'])('%s', (file) => {
   const md = DOCS['../' + file];
   const dir = '../' + file.split('/').slice(0, -1).join('/');
@@ -59,16 +82,30 @@ describe.each(['README.md', 'release/README.md', 'samples/README.md'])('%s', (fi
   });
 
   it('ページ内リンク（#見出し）の行き先がある', () => {
-    const body = md.replace(/```[sS]*?```/g, '');
-    // GitHub と同じ見出しの ID（小文字・記号を除く・空白はハイフン）
-    const slug = (h: string) => h.trim().toLowerCase().replace(/[^p{L}p{N}s-]/gu, '').replace(/s/g, '-');
-    const ids = new Set([...body.matchAll(/^#{1,6}s+(.+)$/gm)].map((m) => slug(m[1])));
-    const links = [...body.matchAll(/](#([^)]+))/g)].map((m) => decodeURIComponent(m[1]));
-    expect(links.filter((l) => !ids.has(l))).toEqual([]);
+    expect(missingAnchors(md)).toEqual([]);
   });
 
   it('画面の絵はアスキーアートではなく画像で示す', () => {
     expect(md).not.toMatch(/[┌└├┬┴│].*[┐┘┤]/);
+  });
+});
+
+describe('ページ内リンクの確かめ方', () => {
+  it('行き先の無いリンクだけを見つける（コード中の例は数えない）', () => {
+    const md = [
+      '# 使い方ガイド',
+      '## 10. GitLab の資料を比較する',
+      '### GitLab のフォルダーを比較する',
+      '## 補足',
+      '## 補足',
+      '```bash',
+      '# 見出しではないコメント',
+      '[コード中の例](#無い見出し)',
+      '```',
+      '書き方の例：`[文字](#無い見出し)`',
+      '[章](#10-gitlab-の資料を比較する)・[節](#gitlab-のフォルダーを比較する)・[2 つ目](#補足-1)・[無い章](#11-設定)・[コメント](#見出しではないコメント)',
+    ].join('\r\n');
+    expect(missingAnchors(md)).toEqual(['11-設定', '見出しではないコメント']);
   });
 });
 

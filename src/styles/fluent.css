@@ -60,6 +60,7 @@
   --chg: #d13438; /* プレビューの変化点（赤字・赤線） */
   --ins: #d13438;
   --del: #d13438;
+  --mmchg: #b35c00; /* Mermaid 図で中身が変わった図形（追加・削除と区別する橙） */
   --ins-bg: rgba(209, 52, 56, 0.08);
   --del-bg: rgba(209, 52, 56, 0.06);
 
@@ -126,6 +127,7 @@
   --chg: #ff6b70;
   --ins: #ff6b70;
   --del: #ff6b70;
+  --mmchg: #f0a040;
   --ins-bg: rgba(255, 107, 112, 0.12);
   --del-bg: rgba(255, 107, 112, 0.08);
   --focus: 0 0 0 2px var(--bg1), 0 0 0 4px var(--fg1);
@@ -397,7 +399,8 @@ kbd {
 .blink-infinite .pv-root .emr-ins,
 .blink-infinite .pv-root .emr-del,
 .blink-infinite .pv-root .emr-mm-add,
-.blink-infinite .pv-root .emr-mm-del {
+.blink-infinite .pv-root .emr-mm-del,
+.blink-infinite .pv-root .emr-mm-chg {
   animation: emr-blink 1.2s steps(2, jump-none) 0s infinite;
 }
 @media (prefers-reduced-motion: reduce) {

@@ -79,6 +79,16 @@ export interface FolderTab {
   recursive?: boolean;
   /** 名前（またはフォルダーを含む相対パス）での絞り込み */
   nameFilter?: string;
+  /** GitLab の 2 つの版のフォルダー比較（left・right は表示用の文字列） */
+  gitlab?: GitLabFolderSpec;
+}
+
+/** GitLab のフォルダー比較の条件（path が空ならリポジトリ全体） */
+export interface GitLabFolderSpec {
+  project: string;
+  leftRef: string;
+  rightRef: string;
+  path: string;
 }
 
 /** WinMerge の「ファイルまたはフォルダーの選択」に相当する画面 */
@@ -487,19 +497,48 @@ class AppState {
     t.loading = true;
     t.error = '';
     try {
-      t.result = await api.compareFolders(t.left, t.right, {
+      const options = {
         ...folderExtOptions(t.extFilter ?? { mode: this.settings.folderMarkdownOnly ? 'md' : 'all', exts: '' }),
         ignoreEol: this.settings.folderIgnoreEol,
         ignoreWhitespace: this.settings.ignoreWhitespace !== 'none',
         ignoreCase: this.settings.ignoreCase,
         recursive: t.recursive ?? true,
-      });
+      };
+      if (t.gitlab) {
+        const g = t.gitlab;
+        Object.assign(t, gitlabFolderLabels(g));
+        t.result = await api.gitlabCompareFolders(g.project, g.leftRef.trim(), g.rightRef.trim(), g.path.trim(), options);
+      } else {
+        t.result = await api.compareFolders(t.left, t.right, options);
+      }
     } catch (e) {
-      t.error = String(e);
+      t.error = String(e).replace(/^Error: /, '');
     } finally {
       t.loading = false;
       t.version++;
     }
+  }
+
+  /** GitLab の 2 つの版の同じフォルダーを比べる（消えたフォルダー・増えたフォルダーも 1 行で分かる） */
+  async openGitLabFolderCompare(spec: GitLabFolderSpec) {
+    const g = { ...spec, path: spec.path.replace(/^\/+|\/+$/g, '') };
+    const tab: FolderTab = {
+      id: newId('fld'),
+      kind: 'folder',
+      ...gitlabFolderLabels(g),
+      result: null,
+      loading: true,
+      error: '',
+      selected: 0,
+      show: { identical: true, different: true, leftOnly: true, rightOnly: true },
+      version: 0,
+      diffIndex: -1,
+      diffCount: 0,
+      extFilter: { ...this.settings.gitlabFilter },
+      gitlab: g,
+    };
+    this.pushTab(tab);
+    await this.runFolderCompare(tab.id);
   }
 
   /** GitLab 画面を開く（既にあればそこへ移動） */
@@ -1110,6 +1149,13 @@ function sampleGitLabTab(): GitLabTab {
 
 function tourDoc(name: string, text: string): DocState {
   return { path: TOUR_PREFIX + name, name, text, saved: text, encoding: 'UTF-8', bom: false, eol: 'LF', modified: 0, dirty: false };
+}
+
+/** GitLab のフォルダー比較：タブ名と、左右の表示用の文字列（プロジェクト@版:フォルダー） */
+export function gitlabFolderLabels(g: GitLabFolderSpec): { title: string; left: string; right: string } {
+  const name = basename(g.path) || basename(g.project);
+  const at = (ref: string) => `${g.project}@${ref.trim()}:${g.path || '/'}`;
+  return { title: `${name}（GitLab）`, left: at(g.leftRef), right: at(g.rightRef) };
 }
 
 export function tabDirty(t: Tab): boolean {
