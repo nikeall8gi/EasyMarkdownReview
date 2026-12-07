@@ -4,12 +4,12 @@
  */
 
 :root {
-  --ui-font: "Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", "Meiryo UI", sans-serif;
+  --ui-font: "Meiryo UI", "Segoe UI", sans-serif;
   --ui-size: 14px;
-  --code-font: "BIZ UDGothic", "Cascadia Mono", Consolas, monospace;
+  --code-font: "Cascadia Mono", "BIZ UDGothic", monospace;
   --code-size: 15px;
-  --preview-font: "BIZ UDPGothic", "Yu Gothic UI", "Segoe UI", sans-serif;
-  --preview-size: 16px;
+  --preview-font: Meiryo, "Segoe UI", sans-serif;
+  --preview-size: 15px;
 
   /* Fluent 2 neutral (light) */
   --bg1: #ffffff;

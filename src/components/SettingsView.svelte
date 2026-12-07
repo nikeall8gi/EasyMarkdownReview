@@ -3,11 +3,13 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/state/app.svelte';
-  import { DEFAULT_CATEGORIES, DEFAULT_FONTS, FONT_CHOICES, type Category } from '../lib/settings';
+  import { DEFAULT_CATEGORIES, DEFAULT_FONTS, DEFAULT_FONT_SIZES, FONT_CHOICES, type Category } from '../lib/settings';
   import { MERMAID_VERSION, clearMermaidCache } from '../lib/mermaid/engine';
   import { blockedRequests } from '../lib/security/netguard';
   import type { AppInfo, IntegrationStatus, NetworkStatus } from '../lib/types';
   import Icon from './Icon.svelte';
+  import FontPicker from './FontPicker.svelte';
+  import SettingsArt from './SettingsArt.svelte';
 
   let { initialSection = 'general' }: { initialSection?: string } = $props();
 
@@ -109,8 +111,8 @@
       const r = await api.pinTaskbar();
       pinNote =
         r === 'pinned'
-          ? 'タスクバーにピン留めしました。'
-          : 'Windows の制限で、自動ではピン留めできません。スタートメニューかタスクバーの「EasyMarkdownReview」を右クリック →「タスクバーにピン留めする」を選んでください。';
+          ? 'タスクバーにピン留めしました'
+          : '自動ではピン留めできません（Windows の制限）\nスタートメニューの「EasyMarkdownReview」を右クリック →［タスクバーにピン留めする］';
       integ = await api.integrationStatus();
     } catch (e) {
       app.toast(String(e), 'error', 6000);
@@ -126,11 +128,11 @@
 
   function resetFonts() {
     s.uiFontFamily = DEFAULT_FONTS.ui;
-    s.uiFontSize = 14;
+    s.uiFontSize = DEFAULT_FONT_SIZES.ui;
     s.codeFontFamily = DEFAULT_FONTS.code;
-    s.codeFontSize = 15;
+    s.codeFontSize = DEFAULT_FONT_SIZES.code;
     s.previewFontFamily = DEFAULT_FONTS.preview;
-    s.previewFontSize = 16;
+    s.previewFontSize = DEFAULT_FONT_SIZES.preview;
     app.codeZoom = 100;
     app.previewZoom = 100;
     save();
@@ -143,6 +145,27 @@
     }
   }
 </script>
+
+{#snippet cards(opts: { v: string; art: string; label: string; sub?: string; disabled?: boolean }[], cur: string, set: (v: string) => void, name: string)}
+  <div class="cards" role="radiogroup" aria-label={name}>
+    {#each opts as o (o.v)}
+      <button class="cc" class:on={cur === o.v} role="radio" aria-checked={cur === o.v} disabled={o.disabled} onclick={() => set(o.v)}>
+        <SettingsArt name={o.art} />
+        <span class="cl">{#if cur === o.v}<Icon name="check" size={14} />{/if}{o.label}</span>
+        {#if o.sub}<span class="cs">{o.sub}</span>{/if}
+      </button>
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet numbox(k: 'uiFontSize' | 'codeFontSize' | 'previewFontSize' | 'diffContext', min: number, max: number, unit: string, label: string, disabled = false)}
+  <div class="numbox" class:dis={disabled}>
+    <button class="nb" title="小さく" aria-label="{label}を減らす" disabled={disabled || s[k] <= min} onclick={() => ((s[k] = Math.max(min, s[k] - 1)), save())}>−</button>
+    <input type="number" {min} {max} bind:value={s[k]} onchange={() => ((s[k] = Math.min(max, Math.max(min, Math.round(Number(s[k]) || min)))), save())} aria-label={label} {disabled} />
+    <button class="nb" title="大きく" aria-label="{label}を増やす" disabled={disabled || s[k] >= max} onclick={() => ((s[k] = Math.min(max, s[k] + 1)), save())}>＋</button>
+    <span class="unit">{unit}</span>
+  </div>
+{/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="overlay" onkeydown={onKey}>
@@ -165,7 +188,7 @@
       <section id="set-general">
         <h3>一般</h3>
         <div class="row">
-          <div class="lbl"><strong>ユーザー名</strong><span>コメントの記入者として記録されます。既定は Windows のログイン名です。</span></div>
+          <div class="lbl"><strong>ユーザー名</strong><span>コメントの記入者名（既定は Windows のログイン名）</span></div>
           <div class="ctl">
             <input class="input" bind:value={s.userName} oninput={save} placeholder={defaultUser} maxlength="64" />
             <button class="btn small" disabled={!defaultUser || s.userName === defaultUser} onclick={() => app.update('userName', defaultUser)}>ログイン名に戻す</button>
@@ -174,44 +197,47 @@
         <div class="row">
           <div class="lbl">
             <strong>編集モード</strong>
-            <span>既定は<b>閲覧専用</b>です。オンにすると、テキスト比較・ソース表示で編集・差分のコピー・置換・保存ができます。</span>
+            <span>オンにすると、テキスト比較で編集・差分のコピー・置換・保存ができます</span>
           </div>
           <div class="ctl">
             <label class="switch"><input type="checkbox" bind:checked={s.editMode} onchange={save} /><span>{s.editMode ? '編集可能' : '閲覧専用'}</span></label>
           </div>
         </div>
-        <div class="row">
-          <div class="lbl"><strong>テーマ</strong><span>既定はライトです。ダーク、または Windows の設定に合わせることもできます。</span></div>
-          <div class="ctl">
-            <select class="select" bind:value={s.theme} onchange={() => ((s.themeChosen = true), save())}>
-              <option value="light">ライト（既定）</option>
-              <option value="system">システム設定に合わせる</option>
-              <option value="dark">ダーク</option>
-            </select>
-          </div>
+        <div class="row stack">
+          <div class="lbl"><strong>テーマ</strong></div>
+          {@render cards(
+            [
+              { v: 'light', art: 'theme-light', label: 'ライト', sub: '既定' },
+              { v: 'dark', art: 'theme-dark', label: 'ダーク' },
+              { v: 'system', art: 'theme-system', label: 'Windows と同じ' },
+            ],
+            s.theme,
+            (v) => ((s.theme = v as typeof s.theme), (s.themeChosen = true), save()),
+            'テーマ',
+          )}
         </div>
-        <div class="row">
+        <div class="row stack">
           <div class="lbl">
             <strong>メモリ</strong>
             <span>
-              既定は<b>標準（8GB）</b>です。大容量にすると、開けるファイルの大きさ（64MB → 256MB）と GitLab の一覧の件数（30 万 → 200 万件）が増えます。メモリ 16GB 以上の PC だけ選べます。
-              {#if info}この PC：{info.memoryGb ? `${info.memoryGb} GB` : '不明'}・いまは{info.largeMemory ? '大容量' : '標準'}で動作中{/if}
+              大容量は、大きなファイルや GitLab の多くの件数を扱うとき用
+              {#if info}<span class="pcinfo">この PC：{info.memoryGb ? `${info.memoryGb} GB` : '不明'}・{info.largeMemory ? '大容量' : '標準'}で動作中</span>{/if}
             </span>
           </div>
-          <div class="ctl">
-            <select
-              class="select"
-              bind:value={s.memoryMode}
-              onchange={async () => {
-                // すぐ保存して、実際に有効になったモードを表示し直す
-                await api.saveSettings($state.snapshot(app.settings)).catch(() => {});
-                info = await api.appInfo().catch(() => info);
-              }}
-            >
-              <option value="standard">標準（8GB）</option>
-              <option value="large" disabled={!info?.largeMemoryAvailable}>大容量（16GB 以上）{info && !info.largeMemoryAvailable ? '：この PC では使えません' : ''}</option>
-            </select>
-          </div>
+          {@render cards(
+            [
+              { v: 'standard', art: 'mem-standard', label: '標準', sub: '既定・一覧 30 万件まで' },
+              { v: 'large', art: 'mem-large', label: '大容量', sub: info && !info.largeMemoryAvailable ? 'この PC では使えません' : '一覧 200 万件まで', disabled: !info?.largeMemoryAvailable },
+            ],
+            s.memoryMode,
+            async (v) => {
+              s.memoryMode = v as typeof s.memoryMode;
+              // すぐ保存して、実際に有効になったモードを表示し直す
+              await api.saveSettings($state.snapshot(app.settings)).catch(() => {});
+              info = await api.appInfo().catch(() => info);
+            },
+            'メモリ',
+          )}
         </div>
       </section>
       {/if}
@@ -220,11 +246,11 @@
       {#if current === 'categories'}
       <section id="set-categories">
         <h3>コメント分類</h3>
-        <p class="desc">コメントを付けるときに選ぶ分類です。名前と色は自由に変更できます（Alt+1〜9 で選択）。書き出す Markdown にも分類ごとの件数が出力されます。</p>
+        <p class="desc">名前と色は自由に変えられます（コメントの入力中に <kbd>Alt</kbd>+<kbd>1</kbd>〜<kbd>9</kbd> で選択）</p>
         <div class="cats">
           {#each s.categories as c, i (c.id)}
             <div class="cat">
-              <span class="num">{i + 1}</span>
+              <span class="idx">{i + 1}</span>
               <input type="color" bind:value={c.color} onchange={save} title="色" />
               <input class="input" bind:value={c.name} oninput={save} maxlength="24" aria-label="分類名" />
               <button class="btn subtle icon small" title="上へ" disabled={i === 0} onclick={() => moveCategory(i, -1)}><Icon name="up" size={14} /></button>
@@ -244,13 +270,13 @@
       {#if current === 'reviews'}
       <section id="set-reviews">
         <h3>過去の指摘</h3>
-        <p class="desc">書き出したコメント一覧（<code>名前_レビュー_日付.md</code>）を取り込み、前回の指摘が直っているか確認できます。</p>
+        <p class="desc">書き出したコメント一覧（<code>名前_レビュー_日付.md</code>）を取り込んで、前回の指摘が直ったかを確かめます</p>
         <div class="row">
-          <div class="lbl"><strong>開いたときに探す</strong><span>過去の指摘が見つかると、コメント一覧に「取り込む」を表示します。</span></div>
+          <div class="lbl"><strong>開いたときに探す</strong><span>見つかると、コメント一覧に［取り込む］を表示</span></div>
           <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.reviewImportAuto} onchange={save} /><span>{s.reviewImportAuto ? 'オン' : 'オフ'}</span></label></div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>保存・検索するフォルダー</strong><span>空欄なら文書と同じフォルダー。書き出しの保存先にもなります。</span></div>
+          <div class="lbl"><strong>保存・検索するフォルダー</strong><span>空欄なら文書と同じフォルダー（書き出し先も同じ）</span></div>
           <div class="ctl dirctl">
             <input class="input" bind:value={s.reviewFolder} onchange={save} placeholder="文書と同じフォルダー" spellcheck="false" />
             <button class="btn small" onclick={pickReviewFolder}><Icon name="folderOpen" size={14} />参照</button>
@@ -258,7 +284,7 @@
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>比較のときに付ける側</strong><span>右（新）に付けると、直ったかを新しい版で確かめられます。</span></div>
+          <div class="lbl"><strong>比較のときに付ける側</strong><span>右（新）に付けると、新しい版で直ったかを確かめられます</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.reviewImportSide} onchange={save}>
               <option value="left">左（旧）に付ける</option>
@@ -273,29 +299,28 @@
       {#if current === 'display'}
       <section id="set-display">
         <h3>表示・フォント</h3>
-        <p class="desc"><kbd>Ctrl</kbd>+ホイール、<kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> でも拡大縮小できます。</p>
+        <p class="desc"><kbd>Ctrl</kbd>+ホイール、<kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> でも拡大・縮小できます</p>
         {#each [{ k: 'ui', label: '画面（メニュー・一覧）', fam: 'uiFontFamily', size: 'uiFontSize', min: 10, max: 28 }, { k: 'code', label: 'テキスト比較・ソース', fam: 'codeFontFamily', size: 'codeFontSize', min: 8, max: 40 }, { k: 'preview', label: 'プレビュー本文', fam: 'previewFontFamily', size: 'previewFontSize', min: 8, max: 40 }] as const as f}
           <div class="row">
-            <div class="lbl"><strong>{f.label}</strong><span style="font-family:{s[f.fam]}">あいうえお 漢字 ABC abc 0123 -> =></span></div>
+            <div class="lbl"><strong>{f.label}</strong><span class="fsample" style="font-family:{s[f.fam]};font-size:{s[f.size]}px">あいうえお 漢字 ABC abc 0123 -&gt; =&gt;</span></div>
             <div class="ctl">
-              <select class="select" bind:value={s[f.fam]} onchange={save}>
-                {#each FONT_CHOICES[f.k] as o}<option value={o.value}>{o.label}</option>{/each}
-                {#if !FONT_CHOICES[f.k].some((o) => o.value === s[f.fam])}<option value={s[f.fam]}>（カスタム）</option>{/if}
-              </select>
-              <input class="input num" type="number" min={f.min} max={f.max} bind:value={s[f.size]} onchange={save} aria-label="文字サイズ" /><span class="muted">px</span>
+              <FontPicker bind:value={s[f.fam]} choices={FONT_CHOICES[f.k]} onchange={save} label={f.label} />
+              {@render numbox(f.size, f.min, f.max, 'px', `${f.label}の文字サイズ`)}
             </div>
           </div>
         {/each}
         <div class="row">
-          <div class="lbl"><strong>右端で折り返す</strong><span>テキスト比較・ソース表示で長い行を折り返します。</span></div>
+          <SettingsArt name="wrap" />
+          <div class="lbl"><strong>右端で折り返す</strong><span>テキスト比較で長い行を折り返す</span></div>
           <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.wordWrap} onchange={save} /><span>{s.wordWrap ? 'オン' : 'オフ'}</span></label></div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>改行をそのまま表示</strong><span>Markdown の 1 行改行をプレビューでも改行として表示します（GitLab 風）。</span></div>
+          <SettingsArt name="breaks" />
+          <div class="lbl"><strong>改行をそのまま表示</strong><span>1 つだけの改行もプレビューで改行する（GitLab と同じ）</span></div>
           <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.markdownBreaks} onchange={save} /><span>{s.markdownBreaks ? 'オン' : 'オフ'}</span></label></div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>テキスト比較の表示</strong><span>メニューの［表示］からも切り替えられます。</span></div>
+          <div class="lbl"><strong>テキスト比較の表示</strong><span>メニューの［表示］でも切り替えられます</span></div>
           <div class="ctl col">
             <label class="chk"><input type="checkbox" bind:checked={s.showLineNumbers} onchange={save} />行番号を表示</label>
             <label class="chk"><input type="checkbox" bind:checked={s.showWhitespace} onchange={save} />空白（スペース・タブ）を表示</label>
@@ -306,7 +331,7 @@
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>画面の構成</strong><span>非表示にしたメニュー バーは Alt+F などで再表示できます。</span></div>
+          <div class="lbl"><strong>画面の構成</strong><span>隠したメニュー バーは <kbd>Alt</kbd>+<kbd>F</kbd> などで出せます</span></div>
           <div class="ctl col">
             <label class="chk"><input type="checkbox" bind:checked={s.showMenuBar} onchange={save} />メニュー バー</label>
             <label class="chk"><input type="checkbox" bind:checked={s.showToolbar} onchange={save} />ツール バー</label>
@@ -322,18 +347,21 @@
       {#if current === 'compare'}
       <section id="set-compare">
         <h3>比較</h3>
-        <div class="row">
-          <div class="lbl"><strong>比較を開いたときの表示</strong><span>開いた後も Ctrl+J で下のプレビュー差分を開閉できます。</span></div>
-          <div class="ctl">
-            <select class="select" bind:value={s.defaultCompareView} onchange={save}>
-              <option value="text">テキスト比較のみ（WinMerge 形式）</option>
-              <option value="side">テキスト比較＋プレビュー差分（並列）</option>
-              <option value="inline">テキスト比較＋プレビュー差分（見え消し）</option>
-            </select>
-          </div>
+        <div class="row stack">
+          <div class="lbl"><strong>比較を開いたときの表示</strong><span>開いた後も <kbd>Ctrl</kbd>+<kbd>J</kbd> で下のプレビュー差分を開け閉めできます</span></div>
+          {@render cards(
+            [
+              { v: 'text', art: 'view-text', label: 'テキストのみ' },
+              { v: 'side', art: 'view-side', label: '＋プレビュー並列' },
+              { v: 'inline', art: 'view-inline', label: '＋見え消し' },
+            ],
+            s.defaultCompareView,
+            (v) => ((s.defaultCompareView = v as typeof s.defaultCompareView), save()),
+            '比較を開いたときの表示',
+          )}
         </div>
         <div class="row">
-          <div class="lbl"><strong>変化点の点滅</strong><span>プレビュー差分で、変わった文字や図形を点滅させて目立たせます。</span></div>
+          <div class="lbl"><strong>変化点の点滅</strong><span>プレビュー差分の変わった所を点滅させる</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.blinkMode} onchange={save}>
               <option value="off">点滅しない（既定）</option>
@@ -342,17 +370,20 @@
             </select>
           </div>
         </div>
-        <div class="row">
-          <div class="lbl"><strong>変化点の色</strong><span>追加は下線、削除は取消線で表示します。</span></div>
-          <div class="ctl">
-            <select class="select" bind:value={s.diffColors} onchange={save}>
-              <option value="red">赤（追加・削除とも赤）</option>
-              <option value="redgreen">追加＝緑 / 削除＝赤</option>
-            </select>
-          </div>
+        <div class="row stack">
+          <div class="lbl"><strong>変化点の色</strong></div>
+          {@render cards(
+            [
+              { v: 'red', art: 'color-red', label: 'どちらも赤', sub: '既定' },
+              { v: 'redgreen', art: 'color-redgreen', label: '追加は緑・削除は赤' },
+            ],
+            s.diffColors,
+            (v) => ((s.diffColors = v as typeof s.diffColors), save()),
+            '変化点の色',
+          )}
         </div>
         <div class="row">
-          <div class="lbl"><strong>空白の扱い</strong><span>テキスト比較で空白の違いを差分としないようにできます。</span></div>
+          <div class="lbl"><strong>空白の扱い</strong><span>テキスト比較で、空白だけの違いを差分にしない</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.ignoreWhitespace} onchange={save}>
               <option value="none">比較する</option>
@@ -370,11 +401,11 @@
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>Diff コンテキスト</strong><span>「同じ行を折りたたむ」がオンのとき、差分の前後に残す行数（0〜20）。</span></div>
-          <div class="ctl"><input class="input num" type="number" min="0" max="20" bind:value={s.diffContext} onchange={save} disabled={!s.collapseUnchanged} aria-label="Diff コンテキストの行数" /><span class="muted">行</span></div>
+          <div class="lbl"><strong>Diff コンテキスト</strong><span>折りたたむとき、差分の前後に残す行数</span></div>
+          <div class="ctl">{@render numbox('diffContext', 0, 20, '行', 'Diff コンテキストの行数', !s.collapseUnchanged)}</div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>フォルダー比較</strong><span>比較するファイルの種類と改行コードの扱い。</span></div>
+          <div class="lbl"><strong>フォルダー比較</strong><span>比べるファイルの種類と改行コードの扱い</span></div>
           <div class="ctl col">
             <label class="chk"><input type="checkbox" bind:checked={s.folderMarkdownOnly} onchange={save} />Markdown（.md など）のみ比較</label>
             <label class="chk"><input type="checkbox" bind:checked={s.folderIgnoreEol} onchange={save} />改行コード（CRLF/LF）の違いを無視</label>
@@ -387,21 +418,23 @@
       {#if current === 'mermaid'}
       <section id="set-mermaid">
         <h3>Mermaid 図</h3>
-        <p class="desc">
-          図は Mermaid に対応しています（内蔵 <b>{MERMAID_VERSION}</b>。外部から読み込みません）。
-        </p>
+        <p class="desc">Mermaid <b>{MERMAID_VERSION}</b> を内蔵（外部からは読み込みません）</p>
         <div class="row">
-          <div class="lbl"><strong>構文を自動補正して表示</strong><span>古い書き方や書き間違いを直して表示し、直した内容を図の上に示します（ファイルは変えません）。</span></div>
+          <SettingsArt name="autofix" />
+          <div class="lbl"><strong>構文を自動補正して表示</strong><span>古い書き方・書き間違いを直して描く（ファイルは変えません）</span></div>
           <div class="ctl"><label class="switch"><input type="checkbox" checked={s.mermaidAutoFix} onchange={(e) => setMermaid('mermaidAutoFix', e.currentTarget.checked)} /><span>{s.mermaidAutoFix ? 'オン' : 'オフ'}</span></label></div>
         </div>
-        <div class="row">
-          <div class="lbl"><strong>図の見た目</strong><span>classic は従来の Mermaid と同じ見た目で、描画も軽量です。</span></div>
-          <div class="ctl">
-            <select class="select" value={s.mermaidLook} onchange={(e) => setMermaid('mermaidLook', e.currentTarget.value as 'classic' | 'neo')}>
-              <option value="classic">classic（標準・軽量）</option>
-              <option value="neo">neo</option>
-            </select>
-          </div>
+        <div class="row stack">
+          <div class="lbl"><strong>図の見た目</strong></div>
+          {@render cards(
+            [
+              { v: 'classic', art: 'mm-classic', label: 'classic', sub: '既定・軽い' },
+              { v: 'neo', art: 'mm-neo', label: 'neo', sub: '角丸・影つき' },
+            ],
+            s.mermaidLook,
+            (v) => setMermaid('mermaidLook', v as 'classic' | 'neo'),
+            '図の見た目',
+          )}
         </div>
       </section>
       {/if}
@@ -410,30 +443,31 @@
       {#if current === 'windows'}
       <section id="set-windows">
         <h3>Windows 連携</h3>
-        {#if !app.isTauri}<p class="desc warnline">ブラウザーでの動作確認中のため、この項目は実際には反映されません。</p>{/if}
+        {#if !app.isTauri}<p class="desc warnline">ブラウザーで動かしているため、ここの設定は反映されません</p>{/if}
         <div class="row">
+          <SettingsArt name="ctxmenu" />
           <div class="lbl">
             <strong>エクスプローラーの右クリックメニュー</strong>
-            <span>右クリックに「左側として選択」「比較」「プレビューで開く」を追加します（管理者権限は不要）。Windows 11 では「その他のオプションを確認」の中に出ます。</span>
+            <span>「左側として選択」「比較」「プレビュー」を追加（Windows 11 は［その他のオプションを確認］の中）</span>
           </div>
           <div class="ctl">
             <label class="switch"><input type="checkbox" checked={integ?.contextMenu ?? false} disabled={busy || !integ} onchange={(e) => run(() => api.setContextMenu(e.currentTarget.checked))} /><span>{integ?.contextMenu ? '追加済み' : '未追加'}</span></label>
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>スタートメニューに追加</strong><span>スタートメニューにショートカットを作成します。</span></div>
+          <div class="lbl"><strong>スタートメニューに追加</strong><span>スタートメニューから起動できるようにする</span></div>
           <div class="ctl">
             <label class="switch"><input type="checkbox" checked={integ?.startMenu ?? false} disabled={busy || !integ} onchange={(e) => run(() => api.setStartMenu(e.currentTarget.checked))} /><span>{integ?.startMenu ? '追加済み' : '未追加'}</span></label>
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>デスクトップにショートカット</strong><span>ショートカットにファイルをドロップしてもプレビューで開けます。</span></div>
+          <div class="lbl"><strong>デスクトップにショートカット</strong><span>ショートカットにファイルをドロップしても開けます</span></div>
           <div class="ctl">
             <label class="switch"><input type="checkbox" checked={integ?.desktop ?? false} disabled={busy || !integ} onchange={(e) => run(() => api.setDesktopShortcut(e.currentTarget.checked))} /><span>{integ?.desktop ? '作成済み' : '未作成'}</span></label>
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>タスクバーにピン留め</strong><span>{integ?.taskbar ? 'ピン留め済みです。' : 'ボタンを押すとピン留めを試みます。できない場合は手順を表示します。'}</span></div>
+          <div class="lbl"><strong>タスクバーにピン留め</strong><span>{integ?.taskbar ? 'ピン留め済み' : 'できないときは手順を表示します'}</span></div>
           <div class="ctl"><button class="btn" disabled={busy || !integ} onclick={pin}><Icon name="pin" size={16} />タスクバーにピン留め</button></div>
         </div>
         {#if pinNote}<p class="note card"><Icon name="info" size={16} />{pinNote}</p>{/if}
@@ -445,16 +479,37 @@
       <section id="set-security">
         <h3>セキュリティ（外部通信）</h3>
         <div class="secbox card">
-          <Icon name="shield" size={28} />
-          <div>
-            <strong>開いた資料の内容が外部へ送られることはありません。</strong>
-            <ul>
-              <li>アプリが通信するのは、承認した <b>GitLab の 1 か所だけ</b>です。自動更新・利用統計・エラー送信はありません。</li>
-              <li>GitLab へ送るのはプロジェクト名・パス・ブランチ名などと認証情報だけで、文書の内容やコメントは送りません。トークンは Windows の資格情報マネージャーに保存します。</li>
-              <li>画面からの通信は二重に遮断しています。Markdown 内の外部画像・スクリプトは読み込みません。</li>
-              <li>設定・コメントはこの PC の <code>{info?.dataDir ?? '%LOCALAPPDATA%\\EasyMarkdownReview'}</code> にだけ保存します。エラーログも同じ場所の <code>logs</code> に残すだけで、送信しません。</li>
-            </ul>
-          </div>
+          <strong class="sechead"><Icon name="shield" size={22} />開いた資料の内容は、外部へ送りません</strong>
+          <svg class="secart" viewBox="0 0 560 150" role="img" aria-label="この PC からインターネットへの通信は遮断し、承認した GitLab にだけ接続し、送るのはプロジェクト名・パスと認証情報だけ">
+            <!-- この PC -->
+            <rect x="200" y="30" width="160" height="90" rx="10" fill="var(--bg1)" stroke="var(--stroke1)" />
+            <rect x="222" y="44" width="56" height="40" rx="3" fill="var(--bg2)" stroke="var(--fg3)" />
+            <rect x="244" y="84" width="12" height="8" fill="var(--fg3)" /><rect x="234" y="92" width="32" height="3" rx="1" fill="var(--fg3)" />
+            <rect x="292" y="44" width="50" height="62" rx="3" fill="var(--bg2)" stroke="var(--fg3)" />
+            {#each [54, 64, 74, 84, 94] as y}<rect x="299" {y} width={y === 84 ? 24 : 36} height="4" rx="1" fill="var(--fg3)" opacity=".5" />{/each}
+            <text x="280" y="140" text-anchor="middle" font-size="13" fill="var(--fg1)">この PC（資料・コメント・設定）</text>
+            <!-- インターネット：遮断 -->
+            <circle cx="60" cy="75" r="36" fill="var(--bg1)" stroke="var(--stroke1)" />
+            <ellipse cx="60" cy="75" rx="16" ry="36" fill="none" stroke="var(--fg3)" /><path d="M24 75h72M30 57h60M30 93h60" stroke="var(--fg3)" fill="none" />
+            <text x="60" y="130" text-anchor="middle" font-size="13" fill="var(--fg1)">インターネット</text>
+            <path d="M100 75h96" stroke="#d13438" stroke-width="2.5" stroke-dasharray="6 5" />
+            <circle cx="148" cy="75" r="14" fill="#d13438" /><path d="M142 69l12 12M154 69l-12 12" stroke="#fff" stroke-width="2.5" />
+            <text x="148" y="56" text-anchor="middle" font-size="12" fill="#d13438">遮断</text>
+            <!-- GitLab：承認した 1 か所だけ -->
+            <rect x="452" y="44" width="92" height="62" rx="10" fill="var(--bg1)" stroke="var(--stroke1)" />
+            <path d="M498 60l-14 10 5 16h18l5-16z" fill="#fc6d26" />
+            <text x="498" y="98" text-anchor="middle" font-size="12" fill="var(--fg1)">GitLab</text>
+            <text x="498" y="130" text-anchor="middle" font-size="13" fill="var(--fg1)">承認した 1 か所だけ</text>
+            <path d="M364 75h84" stroke="var(--success)" stroke-width="2.5" /><path d="M440 69l8 6-8 6" fill="none" stroke="var(--success)" stroke-width="2.5" />
+            <circle cx="406" cy="75" r="13" fill="var(--success)" /><path d="M400 75l4 4 8-8" stroke="#fff" stroke-width="2.5" fill="none" />
+            <text x="406" y="56" text-anchor="middle" font-size="12" fill="var(--success)">パス名・認証だけ</text>
+          </svg>
+          <ul>
+            <li>自動更新・利用統計・エラー送信はなし</li>
+            <li>GitLab へ文書の内容やコメントは送りません（トークンは Windows の資格情報マネージャーに保存）</li>
+            <li>Markdown 内の外部画像・スクリプトは読み込みません</li>
+            <li>設定・コメント・エラーログの保存先：<code>{info?.dataDir ?? '%LOCALAPPDATA%\\EasyMarkdownReview'}</code></li>
+          </ul>
         </div>
         {#if net}
           <table class="kv">
@@ -652,9 +707,6 @@
   .ctl .select {
     min-width: 240px;
   }
-  .input.num {
-    width: 72px !important;
-  }
   .chk {
     display: flex;
     align-items: center;
@@ -678,7 +730,7 @@
     flex: 1;
     max-width: 320px;
   }
-  .num {
+  .idx {
     width: 18px;
     text-align: center;
     color: var(--fg3);
@@ -710,20 +762,140 @@
   }
   .secbox {
     display: flex;
-    gap: 14px;
+    flex-direction: column;
+    gap: 10px;
     padding: 14px 18px;
-    color: var(--success);
     background: var(--success-bg);
     border: 1px solid color-mix(in srgb, var(--success) 40%, transparent);
   }
-  .secbox strong {
+  .sechead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
     color: var(--fg1);
   }
+  .sechead :global(svg) {
+    color: var(--success);
+  }
+  .secart {
+    width: 100%;
+    max-width: 620px;
+    height: auto;
+    align-self: center;
+    font-family: var(--ui-font);
+  }
   .secbox ul {
-    margin: 6px 0 0;
+    margin: 0;
     padding-left: 1.2em;
     color: var(--fg2);
     line-height: 1.8;
+  }
+  /* 絵で選ぶカード */
+  .row.stack {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .cc {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 150px;
+    padding: 10px 8px 8px;
+    border: 1px solid var(--stroke2);
+    border-radius: var(--radius-l);
+    background: var(--bg1);
+    color: var(--fg1);
+  }
+  .cc:hover:not(:disabled) {
+    border-color: var(--stroke1);
+    background: var(--bg-hover);
+  }
+  .cc.on {
+    border: 2px solid var(--brand);
+    padding: 9px 7px 7px;
+  }
+  .cc:disabled {
+    opacity: 0.5;
+  }
+  .cl {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 600;
+  }
+  .cl :global(svg) {
+    color: var(--brand);
+  }
+  .cs {
+    font-size: 12px;
+    color: var(--fg3);
+  }
+  .pcinfo {
+    display: block;
+  }
+  .fsample {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* 数字の入力（− 15 ＋） */
+  .numbox {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .numbox input {
+    width: 56px;
+    height: 34px;
+    padding: 0 4px;
+    border: 1px solid var(--stroke1);
+    border-radius: var(--radius-m);
+    background: var(--bg1);
+    color: var(--fg1);
+    font-size: 16px;
+    text-align: center;
+    appearance: textfield;
+  }
+  .numbox input::-webkit-inner-spin-button,
+  .numbox input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .numbox input:focus {
+    outline: none;
+    border-color: var(--brand);
+  }
+  .nb {
+    width: 30px;
+    height: 34px;
+    border: 1px solid var(--stroke1);
+    border-radius: var(--radius-m);
+    background: var(--bg1);
+    color: var(--fg1);
+    font-size: 17px;
+    line-height: 1;
+  }
+  .nb:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+  .nb:disabled,
+  .numbox.dis input {
+    opacity: 0.45;
+  }
+  .unit {
+    margin-left: 2px;
+    color: var(--fg3);
+  }
+  .note {
+    white-space: pre-line;
   }
   .kv {
     width: 100%;

@@ -21,6 +21,8 @@ export interface Settings {
   /** 利用者がテーマを選んだことがあるか（既定をライトに変えたとき、選んでいない人だけライトにするため） */
   themeChosen: boolean;
   uiFontFamily: string;
+  /** 既定フォントの版（2＝Meiryo UI／Cascadia Mono／メイリオ） */
+  fontDefaultsVer: number;
   uiFontSize: number;
   codeFontFamily: string;
   codeFontSize: number;
@@ -99,34 +101,64 @@ export interface Settings {
   reviewImportSide: 'left' | 'right';
 }
 
-/** WQHD (2560x1440) で読みやすい既定フォント。いずれも Windows 10 (1809) 以降に標準搭載 */
+/** 既定のフォント（画面＝Meiryo UI、テキスト比較＝Cascadia Mono、プレビュー＝メイリオ）。いずれも Windows 標準搭載 */
 export const DEFAULT_FONTS = {
+  ui: '"Meiryo UI", "Segoe UI", sans-serif',
+  code: '"Cascadia Mono", "BIZ UDGothic", monospace',
+  preview: 'Meiryo, "Segoe UI", sans-serif',
+};
+export const DEFAULT_FONT_SIZES = { ui: 14, code: 15, preview: 15 };
+/** 以前の既定フォント（変更していない人を新しい既定に移す） */
+const OLD_DEFAULT_FONTS = {
   ui: '"Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", "Meiryo UI", sans-serif',
   code: '"BIZ UDGothic", "Cascadia Mono", Consolas, "MS Gothic", monospace',
   preview: '"BIZ UDPGothic", "Yu Gothic UI", "Segoe UI", Meiryo, sans-serif',
 };
 
-export const FONT_CHOICES = {
+/** フォントの選択肢（いずれも Windows に入っていることが多いもの。この PC に無いものは選択画面で選べなくする） */
+export interface FontChoice {
+  label: string;
+  value: string;
+}
+const ui = (fam: string) => `${fam}, "Segoe UI", sans-serif`;
+const mono = (fam: string) => `${fam}, "BIZ UDGothic", monospace`;
+export const FONT_CHOICES: Record<'ui' | 'code' | 'preview', FontChoice[]> = {
   ui: [
-    { label: 'Segoe UI Variable（標準）', value: DEFAULT_FONTS.ui },
-    { label: 'Yu Gothic UI', value: '"Yu Gothic UI", "Segoe UI", sans-serif' },
-    { label: 'Meiryo UI', value: '"Meiryo UI", "Segoe UI", sans-serif' },
-    { label: 'BIZ UDPゴシック', value: '"BIZ UDPGothic", "Segoe UI", sans-serif' },
+    { label: 'Meiryo UI（標準）', value: DEFAULT_FONTS.ui },
+    { label: 'メイリオ', value: ui('Meiryo') },
+    { label: 'Yu Gothic UI', value: ui('"Yu Gothic UI"') },
+    { label: '游ゴシック', value: ui('"Yu Gothic Medium", "Yu Gothic"') },
+    { label: 'Segoe UI Variable', value: '"Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", sans-serif' },
+    { label: 'BIZ UDPゴシック', value: ui('"BIZ UDPGothic"') },
+    { label: 'MS UI Gothic', value: ui('"MS UI Gothic"') },
+    { label: 'MS Pゴシック', value: ui('"MS PGothic"') },
+    { label: 'UD デジタル 教科書体 NP', value: ui('"UD Digi Kyokasho NP-R"') },
   ],
   code: [
-    { label: 'BIZ UDゴシック（標準・等幅）', value: DEFAULT_FONTS.code },
-    { label: 'Cascadia Mono', value: '"Cascadia Mono", "BIZ UDGothic", monospace' },
-    { label: 'Consolas', value: 'Consolas, "BIZ UDGothic", monospace' },
+    { label: 'Cascadia Mono（標準）', value: DEFAULT_FONTS.code },
+    { label: 'Cascadia Code（合字あり）', value: mono('"Cascadia Code"') },
+    { label: 'BIZ UDゴシック', value: '"BIZ UDGothic", "Cascadia Mono", monospace' },
+    { label: 'Consolas', value: mono('Consolas') },
     { label: 'MS ゴシック', value: '"MS Gothic", monospace' },
+    { label: 'Courier New', value: mono('"Courier New"') },
+    { label: 'Lucida Console', value: mono('"Lucida Console"') },
+    { label: 'UD デジタル 教科書体 N', value: '"UD Digi Kyokasho N-R", "BIZ UDGothic", monospace' },
   ],
   preview: [
-    { label: 'BIZ UDPゴシック（標準）', value: DEFAULT_FONTS.preview },
-    { label: 'Yu Gothic UI', value: '"Yu Gothic UI", "Segoe UI", sans-serif' },
-    { label: 'メイリオ', value: 'Meiryo, "Segoe UI", sans-serif' },
-    { label: 'BIZ UD明朝', value: '"BIZ UDPMincho", "Yu Mincho", serif' },
-    { label: 'UD デジタル 教科書体', value: '"UD Digi Kyokasho NP-R", "BIZ UDPGothic", sans-serif' },
+    { label: 'メイリオ（標準）', value: DEFAULT_FONTS.preview },
+    { label: 'Meiryo UI', value: ui('"Meiryo UI"') },
+    { label: 'BIZ UDPゴシック', value: '"BIZ UDPGothic", "Yu Gothic UI", "Segoe UI", sans-serif' },
+    { label: 'Yu Gothic UI', value: ui('"Yu Gothic UI"') },
+    { label: '游ゴシック', value: ui('"Yu Gothic Medium", "Yu Gothic"') },
+    { label: 'Segoe UI Variable', value: '"Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", sans-serif' },
+    { label: 'MS Pゴシック', value: ui('"MS PGothic"') },
+    { label: 'BIZ UDP明朝', value: '"BIZ UDPMincho", "Yu Mincho", serif' },
+    { label: '游明朝', value: '"Yu Mincho", "BIZ UDPMincho", serif' },
+    { label: 'MS P明朝', value: '"MS PMincho", serif' },
+    { label: 'UD デジタル 教科書体 NP', value: '"UD Digi Kyokasho NP-R", "BIZ UDPGothic", sans-serif' },
   ],
 };
+
 
 export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'issue', name: '指摘', color: '#D13438' },
@@ -147,11 +179,12 @@ export function defaultSettings(userName = ''): Settings {
     theme: 'light',
     themeChosen: false,
     uiFontFamily: DEFAULT_FONTS.ui,
-    uiFontSize: 14,
+    fontDefaultsVer: 2,
+    uiFontSize: DEFAULT_FONT_SIZES.ui,
     codeFontFamily: DEFAULT_FONTS.code,
-    codeFontSize: 15,
+    codeFontSize: DEFAULT_FONT_SIZES.code,
     previewFontFamily: DEFAULT_FONTS.preview,
-    previewFontSize: 16,
+    previewFontSize: DEFAULT_FONT_SIZES.preview,
     wordWrap: true,
     blinkMode: 'off',
     diffColors: 'red',
@@ -217,6 +250,16 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   if (!s.userName?.trim()) s.userName = fallbackUser;
   s.categories = (s.categories ?? []).filter((c) => c && typeof c.name === 'string' && c.name.trim() && typeof c.id === 'string');
   if (s.categories.length === 0) s.categories = DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+  // 既定のフォントを変えた。以前の既定のままの人は新しい既定にする（自分で選んだフォントはそのまま）
+  if (typeof saved?.fontDefaultsVer !== 'number' || saved.fontDefaultsVer < 2) {
+    if (s.uiFontFamily === OLD_DEFAULT_FONTS.ui) s.uiFontFamily = DEFAULT_FONTS.ui;
+    if (s.codeFontFamily === OLD_DEFAULT_FONTS.code) s.codeFontFamily = DEFAULT_FONTS.code;
+    if (s.previewFontFamily === OLD_DEFAULT_FONTS.preview) {
+      s.previewFontFamily = DEFAULT_FONTS.preview;
+      if (s.previewFontSize === 16) s.previewFontSize = DEFAULT_FONT_SIZES.preview;
+    }
+  }
+  s.fontDefaultsVer = 2;
   s.uiFontSize = clamp(s.uiFontSize, 10, 28);
   s.codeFontSize = clamp(s.codeFontSize, 8, 40);
   s.previewFontSize = clamp(s.previewFontSize, 8, 40);

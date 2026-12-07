@@ -21,6 +21,7 @@
   import { onMount } from 'svelte';
   import { app, type FindQuery } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
+  import ComboInput from './ComboInput.svelte';
 
   let { replaceMode, canReplace, onClose }: { replaceMode: boolean; canReplace: boolean; onClose: () => void } = $props();
 
@@ -194,16 +195,14 @@
     <div class="fields">
       <label class="field">
         <span>検索する文字列(<u>N</u>):</span>
-        <input class="input" list="find-hist" spellcheck="false" bind:this={input} bind:value={text} oninput={() => ((result = null), (message = ''))} />
+        <ComboInput items={findHistory} bind:input bind:value={text} oninput={() => ((result = null), (message = ''))} />
       </label>
       {#if replaceMode}
         <label class="field">
           <span>置換後の文字列(<u>P</u>):</span>
-          <input class="input" list="replace-hist" spellcheck="false" bind:this={replaceInput} bind:value={replacement} disabled={!canReplace} />
+          <ComboInput items={replaceHistory} bind:input={replaceInput} bind:value={replacement} disabled={!canReplace} />
         </label>
       {/if}
-      <datalist id="find-hist">{#each findHistory as h}<option value={h}></option>{/each}</datalist>
-      <datalist id="replace-hist">{#each replaceHistory as h}<option value={h}></option>{/each}</datalist>
 
       <div class="checks">
         <label><input type="checkbox" bind:checked={wholeWord} />単語単位で探す(<u>W</u>)</label>
@@ -282,7 +281,7 @@
   .field span {
     white-space: nowrap;
   }
-  .field .input {
+  .field :global(.input) {
     min-width: 0;
   }
   .checks {

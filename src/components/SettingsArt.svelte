@@ -1,0 +1,96 @@
+<script lang="ts">
+  /** 設定画面の小さな図（文章の代わりに、選んだときの見た目を絵で示す） */
+  let { name, w = 112, h = 64 }: { name: string; w?: number; h?: number } = $props();
+</script>
+
+<svg class="art" width={w} height={h} viewBox="0 0 112 64" aria-hidden="true">
+  {#if name === 'theme-light' || name === 'theme-dark'}
+    {@const dk = name === 'theme-dark'}
+    <rect x="1" y="1" width="110" height="62" rx="6" fill={dk ? '#202020' : '#ffffff'} stroke="var(--stroke1)" />
+    <rect x="1" y="1" width="110" height="12" rx="6" fill={dk ? '#2c2c2c' : '#f3f3f3'} />
+    <rect x="8" y="20" width="28" height="36" rx="3" fill={dk ? '#2c2c2c' : '#f5f5f5'} />
+    {#each [22, 31, 40, 49] as y}<rect x="42" {y} width={y === 40 ? 40 : 60} height="4" rx="2" fill={dk ? '#5c5c5c' : '#d6d6d6'} />{/each}
+  {:else if name === 'theme-system'}
+    <clipPath id="sa-left"><rect x="0" y="0" width="56" height="64" /></clipPath>
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="#202020" stroke="var(--stroke1)" />
+    <g clip-path="url(#sa-left)">
+      <rect x="1" y="1" width="110" height="62" rx="6" fill="#ffffff" />
+      <rect x="1" y="1" width="110" height="12" rx="6" fill="#f3f3f3" />
+    </g>
+    <rect x="56" y="1" width="55" height="12" fill="#2c2c2c" />
+    {#each [22, 31, 40, 49] as y}<rect x="10" {y} width="40" height="4" rx="2" fill="#d6d6d6" /><rect x="62" {y} width="40" height="4" rx="2" fill="#5c5c5c" />{/each}
+    <circle cx="56" cy="34" r="9" fill="var(--brand)" /><path d="M52 34h8M56 30v8" stroke="#fff" stroke-width="1.6" />
+  {:else if name === 'view-text' || name === 'view-side' || name === 'view-inline'}
+    {@const bottom = name !== 'view-text'}
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    {#each [0, 1] as c}
+      {#each [8, 15, 22, ...(bottom ? [] : [29, 36, 43, 50])] as y, i}
+        <rect x={8 + c * 50} {y} width={i === 1 ? 30 : 42} height="4" rx="1" fill={i === 1 ? '#fde68a' : 'var(--stroke2)'} />
+      {/each}
+    {/each}
+    <line x1="56" y1="4" x2="56" y2={bottom ? 30 : 60} stroke="var(--stroke1)" />
+    {#if bottom}
+      <rect x="1" y="32" width="110" height="31" rx="0" fill="var(--bg2)" stroke="var(--stroke1)" />
+      {#if name === 'view-side'}
+        <line x1="56" y1="32" x2="56" y2="62" stroke="var(--stroke1)" />
+        <rect x="8" y="40" width="40" height="5" rx="1" fill="var(--stroke1)" /><rect x="8" y="50" width="24" height="4" rx="1" fill="#e5484d" opacity=".7" />
+        <rect x="62" y="40" width="40" height="5" rx="1" fill="var(--stroke1)" /><rect x="62" y="50" width="30" height="4" rx="1" fill="#e5484d" />
+      {:else}
+        <rect x="10" y="40" width="80" height="5" rx="1" fill="var(--stroke1)" />
+        <rect x="10" y="50" width="26" height="4" rx="1" fill="#e5484d" /><line x1="40" y1="52" x2="66" y2="52" stroke="#e5484d" stroke-width="1.5" /><rect x="40" y="50" width="26" height="4" rx="1" fill="#e5484d" opacity=".3" />
+      {/if}
+    {/if}
+  {:else if name === 'color-red' || name === 'color-redgreen'}
+    {@const add = name === 'color-red' ? '#d13438' : '#107c10'}
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <text x="12" y="27" font-size="14" fill={add} text-decoration="underline">追加した字</text>
+    <line x1="12" y1="30" x2="82" y2="30" stroke={add} stroke-width="1.6" />
+    <text x="12" y="50" font-size="14" fill="#d13438">削除した字</text>
+    <line x1="12" y1="45" x2="82" y2="45" stroke="#d13438" stroke-width="1.4" />
+  {:else if name === 'mm-classic' || name === 'mm-neo'}
+    {@const neo = name === 'mm-neo'}
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    {#if neo}<rect x="10" y="22" width="34" height="22" rx="8" fill="#000" opacity=".12" transform="translate(2 2)" /><rect x="66" y="22" width="34" height="22" rx="8" fill="#000" opacity=".12" transform="translate(2 2)" />{/if}
+    <rect x="10" y="22" width="34" height="22" rx={neo ? 8 : 1} fill={neo ? 'var(--bg1)' : '#ececff'} stroke={neo ? 'var(--stroke1)' : '#9370db'} />
+    <rect x="66" y="22" width="34" height="22" rx={neo ? 8 : 1} fill={neo ? 'var(--bg1)' : '#ececff'} stroke={neo ? 'var(--stroke1)' : '#9370db'} />
+    <path d="M44 33h18" stroke="var(--fg3)" stroke-width="1.5" /><path d="M58 29l5 4-5 4" fill="none" stroke="var(--fg3)" stroke-width="1.5" />
+    <text x="27" y="37" font-size="10" text-anchor="middle" fill="var(--fg1)">申請</text><text x="83" y="37" font-size="10" text-anchor="middle" fill="var(--fg1)">承認</text>
+  {:else if name === 'mem-standard' || name === 'mem-large'}
+    {@const big = name === 'mem-large'}
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <text x="10" y="22" font-size="12" font-weight="600" fill="var(--fg1)">{big ? '16GB 以上' : '8GB'}</text>
+    <rect x="10" y="30" width="92" height="8" rx="4" fill="var(--stroke2)" /><rect x="10" y="30" width={big ? 92 : 30} height="8" rx="4" fill="var(--brand)" />
+    <text x="10" y="54" font-size="10" fill="var(--fg3)">{big ? '256MB まで' : '64MB まで'}</text>
+  {:else if name === 'wrap'}
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <rect x="10" y="12" width="88" height="5" rx="1" fill="var(--fg3)" opacity=".6" />
+    <rect x="10" y="22" width="52" height="5" rx="1" fill="var(--fg3)" opacity=".6" /><path d="M102 14v8h-6" fill="none" stroke="var(--brand)" stroke-width="1.5" /><path d="M98 19l-3 3 3 3" fill="none" stroke="var(--brand)" stroke-width="1.5" />
+    <rect x="10" y="36" width="88" height="5" rx="1" fill="var(--fg3)" opacity=".6" /><rect x="10" y="46" width="30" height="5" rx="1" fill="var(--fg3)" opacity=".6" />
+  {:else if name === 'breaks'}
+    <rect x="1" y="1" width="50" height="62" rx="6" fill="var(--bg2)" stroke="var(--stroke1)" />
+    <text x="8" y="26" font-size="10" fill="var(--fg2)">あいう↵</text><text x="8" y="42" font-size="10" fill="var(--fg2)">えお</text>
+    <path d="M54 32h6" stroke="var(--fg3)" stroke-width="1.5" /><path d="M58 29l3 3-3 3" fill="none" stroke="var(--fg3)" stroke-width="1.5" />
+    <rect x="63" y="1" width="48" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <text x="70" y="26" font-size="10" fill="var(--fg1)">あいう</text><text x="70" y="42" font-size="10" fill="var(--fg1)">えお</text>
+  {:else if name === 'autofix'}
+    <rect x="1" y="1" width="50" height="62" rx="6" fill="var(--bg2)" stroke="var(--stroke1)" />
+    <text x="7" y="24" font-size="9" fill="var(--fg2)">graph TD</text><text x="7" y="40" font-size="9" fill="#d13438">A--&gt;&gt;B</text>
+    <path d="M54 32h6" stroke="var(--fg3)" stroke-width="1.5" /><path d="M58 29l3 3-3 3" fill="none" stroke="var(--fg3)" stroke-width="1.5" />
+    <rect x="63" y="1" width="48" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <rect x="72" y="10" width="30" height="13" rx="2" fill="#ececff" stroke="#9370db" /><rect x="72" y="41" width="30" height="13" rx="2" fill="#ececff" stroke="#9370db" />
+    <path d="M87 23v15" stroke="var(--fg3)" /><path d="M84 35l3 4 3-4" fill="none" stroke="var(--fg3)" />
+  {:else if name === 'ctxmenu'}
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <rect x="8" y="10" width="14" height="17" rx="2" fill="var(--bg2)" stroke="var(--fg3)" /><text x="10" y="40" font-size="8" fill="var(--fg3)">.md</text>
+    <rect x="30" y="6" width="76" height="52" rx="4" fill="var(--bg2)" stroke="var(--stroke1)" />
+    {#each ['左側として選択', '比較', 'プレビュー'] as t, i}<text x="38" y={22 + i * 14} font-size="9.5" fill={i === 1 ? 'var(--brand)' : 'var(--fg1)'}>{t}</text>{/each}
+  {/if}
+</svg>
+
+<style>
+  .art {
+    display: block;
+    flex: none;
+    font-family: var(--ui-font);
+  }
+</style>

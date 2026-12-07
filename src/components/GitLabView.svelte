@@ -19,6 +19,7 @@
   import { GITLAB_SPLIT_DEFAULT } from '../lib/settings';
   import { dragSplitX } from '../lib/splitDrag';
   import Icon from './Icon.svelte';
+  import ComboInput from './ComboInput.svelte';
   import LoadProgress from './LoadProgress.svelte';
   import GitLabFreeCompare from './GitLabFreeCompare.svelte';
   import type { LoadProgress as Progress } from '../lib/progress';
@@ -620,17 +621,15 @@
 
   <section class="proj">
     <label for="gl-proj">プロジェクト</label>
-    <input
+    <ComboInput
       id="gl-proj"
-      class="input grow"
-      list="gl-projects"
-      spellcheck="false"
+      class="grow"
+      items={app.settings.gitlabProjects}
       placeholder="group/subgroup/repo"
       bind:value={tab.project}
       onkeydown={(e) => e.key === 'Enter' && openProject()}
       data-tour="gitlab-project"
     />
-    <datalist id="gl-projects">{#each app.settings.gitlabProjects as p}<option value={p}></option>{/each}</datalist>
     <button class="btn primary small" disabled={!ready || !tab.project.trim() || !!busy} onclick={openProject}>開く</button>
     <span class="sp"></span>
     <div class="seg" role="tablist" data-tour="gitlab-mode">
