@@ -255,17 +255,17 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
         ["merge_requests"] => json(serde_json::json!([{"iid": 1, "title": "仕様書の第3版", "state": "opened", "source_branch": "feature/review", "target_branch": "main", "author": {"name": "テスト 太郎", "username": "alice"}, "updated_at": "2026-12-01T00:00:00Z", "web_url": "http://gitlab.invalid/mr/1"}])),
         ["merge_requests", "1"] => json(serde_json::json!({"iid": 1, "title": "仕様書の第3版", "state": "opened", "source_branch": "feature/review", "target_branch": "main", "author": {"name": "テスト 太郎", "username": "alice"}, "diff_refs": {"base_sha": r.base, "head_sha": r.head, "start_sha": r.base}})),
         ["merge_requests", "2"] => json(serde_json::json!({"iid": 2, "title": "準備中", "diff_refs": null})),
+        // 差分の計算でサーバーが失敗する MR（大きすぎる差分など）
+        ["merge_requests", "3"] => json(serde_json::json!({"iid": 3, "title": "大きな変更", "state": "opened", "diff_refs": {"base_sha": r.base, "head_sha": r.head, "start_sha": r.base}})),
+        ["merge_requests", "3", _] => status(500),
+        ["repository", "compare"] => {
+            if q("from").as_deref() != Some(r.base.as_str()) || q("to").as_deref() != Some(r.head.as_str()) || q("straight").as_deref() != Some("true") {
+                return status(400);
+            }
+            json(serde_json::json!({"diffs": mr_items(r)}))
+        }
         ["merge_requests", "1", which] if (*which == "diffs" && !old_gitlab) || (*which == "changes" && old_gitlab) => {
-            let out = git_s(&r.dir, &["diff", "--name-status", "-M", &r.base, &r.head]);
-            let items: Vec<_> = out
-                .lines()
-                .map(|l| {
-                    let f: Vec<&str> = l.split('\t').collect();
-                    let st = f[0];
-                    let (old, new) = if f.len() == 3 { (f[1], f[2]) } else { (f[1], f[1]) };
-                    serde_json::json!({"old_path": old, "new_path": new, "new_file": st == "A", "deleted_file": st == "D", "renamed_file": st.starts_with('R'), "diff": "@@ -1 +1 @@"})
-                })
-                .collect();
+            let items = mr_items(r);
             if old_gitlab {
                 json(serde_json::json!({"iid": 1, "changes": items}))
             } else {
@@ -274,6 +274,19 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
         }
         _ => status(404),
     }
+}
+
+/// base → head で変わったファイル（GitLab の差分の形）
+fn mr_items(r: &Repo) -> Vec<serde_json::Value> {
+    git_s(&r.dir, &["diff", "--name-status", "-M", &r.base, &r.head])
+        .lines()
+        .map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            let st = f[0];
+            let (old, new) = if f.len() == 3 { (f[1], f[2]) } else { (f[1], f[1]) };
+            serde_json::json!({"old_path": old, "new_path": new, "new_file": st == "A", "deleted_file": st == "D", "renamed_file": st.starts_with('R'), "diff": "@@ -1 +1 @@"})
+        })
+        .collect()
 }
 
 fn read_request(s: &mut TcpStream) -> Option<Seen> {
@@ -530,6 +543,11 @@ fn merge_request_changes() {
         assert_eq!(c.read_file(PROJECT, &d.head_sha, "docs/new.md").unwrap().text, "# 旧名\n\n内容\n");
         // 差分の準備ができていない MR
         assert!(c.merge_request(PROJECT, 2).unwrap_err().message.contains("準備"));
+        // /diffs・/changes がサーバーエラーでも、ブランチ比較 API（compare）で変更ファイルを取れる
+        let d3 = c.merge_request(PROJECT, 3).unwrap();
+        let mut ch3: Vec<_> = d3.changes.iter().map(|c| (c.old_path.as_str(), c.new_path.as_str(), c.new_file, c.deleted_file, c.renamed_file)).collect();
+        ch3.sort();
+        assert_eq!(ch3, ch, "MR の差分 API が 500 のときの代わり");
     }
 }
 

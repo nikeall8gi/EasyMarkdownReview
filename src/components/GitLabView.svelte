@@ -35,7 +35,6 @@
   /** 一覧の取得上限に達したときだけ、入力した名前で GitLab に問い合わせた結果 */
   let refSearch = $state<string[] | null>(null);
   let refTimer: ReturnType<typeof setTimeout> | undefined;
-  let refBefore = $state('');
   /** GitLab から一度に取る件数の上限（Rust 側 MAX_PAGES × 100） */
   const BRANCH_LIMIT = 5000;
   let selectedChange = $state(-1);
@@ -211,15 +210,27 @@
     return q ? src.filter((b) => b.toLowerCase().includes(q)) : src;
   });
 
-  function openRefList(all: boolean) {
-    if (!refOpen) refBefore = tab.ref;
-    refQuery = all ? '' : tab.ref;
-    refFocus = -1;
+  /** 一覧を開いたら絞り込み欄にすぐ入力できるようにする */
+  const focusNow = (el: HTMLInputElement) => void requestAnimationFrame(() => el.focus());
+
+  /** ブランチは一覧から選ぶだけ（手入力しない）。一覧の中の欄で絞り込む */
+  async function openRefList() {
+    refQuery = '';
+    refSearch = null;
+    refFocus = Math.max(0, branches.indexOf(tab.ref));
     refOpen = true;
+    // サンプル画面は通信せず、サンプルのブランチを並べる
+    if (!branches.length && tab.demo) branches = [...new Set([tab.ref, ...Object.values(tab.heads ?? {}).flat()])];
+    else if (!branches.length) await loadBranches();
+  }
+
+  function closeRefList() {
+    refOpen = false;
+    clearTimeout(refTimer);
   }
 
   function onRefInput() {
-    openRefList(false);
+    refFocus = 0;
     // 全件を取り切れていない大きなリポジトリだけ、入力した名前で GitLab に問い合わせる
     clearTimeout(refTimer);
     if (branches.length < BRANCH_LIMIT || !refQuery.trim()) return (refSearch = null);
@@ -230,43 +241,56 @@
     }, 400);
   }
 
-  function closeRefList(apply: boolean) {
-    refOpen = false;
-    clearTimeout(refTimer);
-    if (apply && tab.ref.trim() && tab.ref !== refBefore) changeRef();
-    refBefore = tab.ref;
-  }
-
   function pickRef(name: string) {
+    closeRefList();
+    if (name === tab.ref) return;
     tab.ref = name;
-    closeRefList(true);
+    changeRef();
   }
 
   function onRefKey(e: KeyboardEvent) {
+    const n = Math.min(refList.length, 300);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      if (!refOpen) openRefList(true);
-      const n = Math.min(refList.length, 300);
       if (n) refFocus = e.key === 'ArrowDown' ? (refFocus + 1) % n : (refFocus - 1 + n) % n;
+      document.getElementById(`gl-ropt-${refFocus}`)?.scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (refOpen && refFocus >= 0 && refList[refFocus]) pickRef(refList[refFocus]);
-      else closeRefList(true);
-    } else if (e.key === 'Escape' && refOpen) {
+      const b = refList[Math.min(Math.max(refFocus, 0), n - 1)];
+      if (b) pickRef(b);
+    } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      tab.ref = refBefore;
-      closeRefList(false);
+      closeRefList();
+      document.getElementById('gl-ref')?.focus();
     }
   }
 
+  /** ブランチを変えたら、ツリーと履歴をそのブランチのものに取り直す */
   async function changeRef() {
     tab.tree = {};
     tab.expanded = [];
-    if (tab.project) await loadTree('');
+    clearHistory();
+    if (!tab.project) return;
+    await loadTree('');
+    if (tab.filePath.trim()) await loadHistory();
+  }
+
+  /** 履歴と、そこで選んだ左右の版を空にする */
+  function clearHistory() {
+    tab.commits = [];
+    tab.commitsMore = false;
+    tab.commitsPage = 1;
+    tab.leftRef = '';
+    tab.rightRef = '';
   }
 
   async function toggle(item: GitLabTreeItem) {
+    // フォルダーには履歴が無いので、前に選んだファイルの履歴は消す
+    if (tab.filePath) {
+      tab.filePath = '';
+      clearHistory();
+    }
     const i = tab.expanded.indexOf(item.path);
     if (i >= 0) tab.expanded.splice(i, 1);
     else {
@@ -515,33 +539,45 @@
         <div class="thead">
           <label for="gl-ref">ブランチ</label>
           <div class="refpick">
-            <input
+            <button
               id="gl-ref"
-              class="input"
-              spellcheck="false"
-              autocomplete="off"
-              role="combobox"
+              class="input refbtn"
+              title={tab.ref}
+              aria-haspopup="listbox"
               aria-expanded={refOpen}
-              aria-controls="gl-reflist"
-              bind:value={tab.ref}
-              onfocus={() => openRefList(true)}
-              oninput={onRefInput}
-              onkeydown={onRefKey}
-              onblur={() => setTimeout(() => refOpen && closeRefList(true), 150)}
-            />
-            <button class="btn subtle icon small" title="ブランチの一覧" aria-label="ブランチの一覧" onclick={() => (refOpen ? closeRefList(false) : openRefList(true))}><Icon name="chevronDown" size={14} /></button>
+              onclick={() => (refOpen ? closeRefList() : openRefList())}
+            >
+              <Icon name="branch" size={14} /><span class="rname">{tab.ref}</span><Icon name="chevronDown" size={14} />
+            </button>
             {#if refOpen}
-              <div id="gl-reflist" class="reflist card" role="listbox" aria-label="ブランチ">
+              <!-- 一覧の外を押したら閉じる -->
+              <div class="rshade" role="presentation" onmousedown={closeRefList}></div>
+              <div class="reflist card">
+                <input
+                  class="input rfind"
+                  type="search"
+                  spellcheck="false"
+                  autocomplete="off"
+                  placeholder="ブランチ名で絞り込み"
+                  aria-label="ブランチ名で絞り込み"
+                  aria-controls="gl-reflist"
+                  use:focusNow
+                  bind:value={refQuery}
+                  oninput={onRefInput}
+                  onkeydown={onRefKey}
+                />
                 <div class="rhead muted">
                   <span>{refList.length} 件{branches.length ? ` / 全 ${branches.length}${branches.length >= BRANCH_LIMIT ? '+' : ''} 件` : ''}</span>
-                  <button class="btn subtle small" title="GitLab から一覧を取り直す" onmousedown={(e) => e.preventDefault()} onclick={() => loadBranches()}><Icon name="refresh" size={12} />更新</button>
+                  <button class="btn subtle small" title="GitLab から一覧を取り直す" onclick={() => loadBranches()}><Icon name="refresh" size={12} />更新</button>
                 </div>
-                {#each refList.slice(0, 300) as b, i (b)}
-                  <button class="ropt" class:focus={i === refFocus} class:cur={b === refBefore} role="option" aria-selected={b === refBefore} onmousedown={(e) => e.preventDefault()} onclick={() => pickRef(b)}>{b}</button>
-                {:else}
-                  <div class="muted rempty">{branches.length ? '一致するブランチはありません（ハッシュ・タグはそのまま Enter）' : 'ブランチを読み込めていません（更新を押してください）'}</div>
-                {/each}
-                {#if refList.length > 300}<div class="muted rempty">ほか {refList.length - 300} 件。名前を入力して絞り込んでください</div>{/if}
+                <div id="gl-reflist" class="ropts" role="listbox" aria-label="ブランチ">
+                  {#each refList.slice(0, 300) as b, i (b)}
+                    <button id="gl-ropt-{i}" class="ropt" class:focus={i === refFocus} class:cur={b === tab.ref} role="option" aria-selected={b === tab.ref} onclick={() => pickRef(b)}>{b}</button>
+                  {:else}
+                    <div class="muted rempty">{branches.length ? '一致するブランチはありません' : busy ? '読み込み中…' : 'ブランチを読み込めていません（更新を押してください）'}</div>
+                  {/each}
+                  {#if refList.length > 300}<div class="muted rempty">ほか {refList.length - 300} 件。名前を入力して絞り込んでください</div>{/if}
+                </div>
               </div>
             {/if}
           </div>
@@ -742,20 +778,45 @@
     flex: 1;
     min-width: 60px;
   }
-  .refpick .input {
+  .refbtn {
     flex: 1;
     min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .rname {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rshade {
+    position: fixed;
+    inset: 0;
+    z-index: 49;
   }
   .reflist {
     position: absolute;
     top: calc(100% + 2px);
     left: 0;
     right: 0;
+    min-width: 220px;
     z-index: 50;
-    max-height: 320px;
-    overflow: auto;
+    display: flex;
+    flex-direction: column;
     padding: 4px;
     box-shadow: var(--shadow16);
+  }
+  .rfind {
+    margin: 2px 2px 4px;
+  }
+  .ropts {
+    max-height: 300px;
+    overflow: auto;
   }
   .rhead {
     display: flex;
