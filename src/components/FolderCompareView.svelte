@@ -11,6 +11,7 @@
   import { describeExtFilter, folderExtOptions, parseExts, pathMatcher, type ExtFilter, type ExtMode } from '../lib/fileFilter';
   import { gitlabJoin, rootSha } from '../lib/gitlabFolder';
   import Icon from './Icon.svelte';
+  import GitLabRefPicker from './GitLabRefPicker.svelte';
 
   let { tab }: { tab: FolderTab } = $props();
 
@@ -126,6 +127,14 @@
     app.runFolderCompare(tab.id);
   }
   const onGlKey = (e: KeyboardEvent) => e.key === 'Enter' && recompare();
+  /** 版は一覧から選ぶだけ（手入力しない）。選んだらすぐ比べ直す */
+  const glFixed = g0 ? [g0.leftRef, g0.rightRef] : [];
+  const isSha = (s: string) => /^[0-9a-f]{40}$/i.test(s);
+  function pickSide(side: 'l' | 'r', ref: string) {
+    if (side === 'l') glLeft = ref;
+    else glRight = ref;
+    recompare();
+  }
   /** 片側にしか無いフォルダー：その中を同じ版どうしで比べる（GitLab にはエクスプローラーが無いため） */
   function openGitLabFolder(e: FolderEntry) {
     const g = tab.gitlab!;
@@ -285,13 +294,13 @@
       </span>
       <span class="gfield">
         <label for="fc-glleft-{tab.id}" title="左（旧）の版"><span class="lr">左</span></label>
-        <input id="fc-glleft-{tab.id}" class="input gref" spellcheck="false" placeholder="ハッシュ・ブランチ・タグ" title="左（旧）の版（Enter で比較し直します）" bind:value={glLeft} onkeydown={onGlKey} />
-        {#if glSha?.l}<code class="gsha" title={glSha.l}>{glSha.l.slice(0, 8)}</code>{/if}
+        <GitLabRefPicker id="fc-glleft-{tab.id}" project={tab.gitlab.project} value={glLeft} fixed={glFixed} label="左（旧）の版" onpick={(r) => pickSide('l', r)} />
+        {#if glSha?.l && !isSha(glLeft)}<code class="gsha" title={glSha.l}>{glSha.l.slice(0, 8)}</code>{/if}
       </span>
       <span class="gfield">
         <label for="fc-glright-{tab.id}" title="右（新）の版"><span class="lr">右</span></label>
-        <input id="fc-glright-{tab.id}" class="input gref" spellcheck="false" placeholder="ハッシュ・ブランチ・タグ" title="右（新）の版（Enter で比較し直します）" bind:value={glRight} onkeydown={onGlKey} />
-        {#if glSha?.r}<code class="gsha" title={glSha.r}>{glSha.r.slice(0, 8)}</code>{/if}
+        <GitLabRefPicker id="fc-glright-{tab.id}" project={tab.gitlab.project} value={glRight} fixed={glFixed} label="右（新）の版" onpick={(r) => pickSide('r', r)} />
+        {#if glSha?.r && !isSha(glRight)}<code class="gsha" title={glSha.r}>{glSha.r.slice(0, 8)}</code>{/if}
       </span>
     </div>
   {/if}
@@ -490,9 +499,6 @@
   }
   .gpath {
     width: 220px;
-  }
-  .gref {
-    width: 170px;
   }
   .gsha {
     color: var(--fg3);
