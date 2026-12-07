@@ -280,7 +280,7 @@ fn capabilities_grant_no_network_or_shell() {
     assert_eq!(files.len(), 1, "capabilities/ には default.json のみ置くこと");
 }
 
-/// メイン・ポップアップ両方の WebView2 にバックグラウンド通信を止める起動オプションが同じく指定されていること
+/// メイン・ポップアップ両方の WebView2 に、バックグラウンド通信とプロキシ設定の取得を止める起動オプションが同じく指定されていること
 #[test]
 fn webview_background_networking_disabled_for_all_windows() {
     let c = config();
@@ -299,6 +299,8 @@ fn webview_background_networking_disabled_for_all_windows() {
         "--disable-component-update",
         "--disable-domain-reliability",
         "--no-pings",
+        // Windows のプロキシ自動構成スクリプト（PAC）を社内サーバーへ取りに行かない
+        "--no-proxy-server",
         "msSmartScreenProtection",
     ] {
         assert!(popup_args.contains(flag), "WebView 起動オプションに {flag} がありません");
