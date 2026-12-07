@@ -3,13 +3,14 @@
 //! 使う API:
 //! - ファイル（特定コミット）: `GET /projects/:id/repository/files/:path/raw?ref=:sha`
 //! - ファイルの履歴: `GET /projects/:id/repository/commits?ref_name=&path=`
-//! - フォルダーの中身: `GET /projects/:id/repository/tree?ref=&path=`（開いたフォルダーの 1 階層だけ）
+//! - フォルダーの中身: `GET /projects/:id/repository/tree?ref=&path=`（開いたフォルダーの 1 階層だけ。フォルダー比較のときだけ `recursive=true` でサブフォルダーまで）
 //! - マージリクエスト: `GET /projects/:id/merge_requests`・`/merge_requests/:iid`・`/merge_requests/:iid/diffs`（失敗時は `/changes`・`/repository/compare`）
 //! - ログイン（ID・パスワード）: `POST /oauth/token`（grant_type=password）
 
 use super::http::{self, Response};
 use super::{Approved, Auth};
 use crate::docio::{decode, detect_eol, looks_binary, TextDoc};
+use crate::folder::{FolderCompareOptions, FolderCompareResult};
 use crate::sources::{encode_component, gitlab_raw_file_api_path};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -335,6 +336,11 @@ impl Client {
 
     /// 1 ページの件数を指定して、すべてのページを取得する
     fn get_all_n<T: DeserializeOwned>(&self, path_and_query: &str, per_page: u32) -> Result<Vec<T>, ApiError> {
+        self.get_pages(path_and_query, per_page).map(|(items, _)| items)
+    }
+
+    /// すべてのページを取得する。上限 MAX_PAGES に達してもまだ続きがあれば、2 つ目の値が true
+    fn get_pages<T: DeserializeOwned>(&self, path_and_query: &str, per_page: u32) -> Result<(Vec<T>, bool), ApiError> {
         let mut out = Vec::new();
         let sep = if path_and_query.contains('?') { '&' } else { '?' };
         let mut page = 1u32;
@@ -346,10 +352,11 @@ impl Client {
             let next = r.header("x-next-page").unwrap_or("").trim().parse::<u32>().ok();
             match next {
                 Some(p) if p > page && page < MAX_PAGES && n > 0 => page = p,
+                Some(p) if p > page && n > 0 => return Ok((out, true)),
                 _ => break,
             }
         }
-        Ok(out)
+        Ok((out, false))
     }
 
     fn proj(project: &str) -> Result<String, String> {
@@ -393,6 +400,40 @@ impl Client {
     /// ブランチ名・タグ・短いハッシュを完全なコミットに解決する
     pub fn resolve(&self, project: &str, git_ref: &str) -> Result<Commit, ApiError> {
         self.get_json(&format!("/api/v4/projects/{}/repository/commits/{}", Self::proj(project)?, encode_component(check_ref(git_ref)?)))
+    }
+
+    /// フォルダー以下をサブフォルダーまですべて取得する（フォルダー比較用）。
+    /// 取り切れないほど多いときは、途中までの一覧で比べない（消えたと誤って出さない）ようエラーにする。その版に無いフォルダーは空
+    pub fn tree_all(&self, project: &str, git_ref: &str, path: &str) -> Result<Vec<TreeItem>, ApiError> {
+        let path = check_path(path)?;
+        let mut q = format!("/api/v4/projects/{}/repository/tree?ref={}&recursive=true", Self::proj(project)?, encode_component(check_ref(git_ref)?));
+        if !path.is_empty() {
+            q.push_str(&format!("&path={}", encode_component(&path)));
+        }
+        match self.get_pages::<TreeItem>(&q, 100) {
+            Ok((_, true)) => Err(ApiError::from(format!("ファイルとフォルダーが多すぎて比べられません（{} 件まで）。比べるフォルダーを絞ってください", MAX_PAGES * 100))),
+            Ok((items, false)) => Ok(items),
+            Err(e) if e.status == Some(404) => Ok(Vec::new()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// 2 つの版（ブランチ・タグ・ハッシュ）の同じフォルダーを比べる。ファイルの中身は blob の ID で比べる（中身は取得しない）
+    pub fn compare_folders(&self, project: &str, left_ref: &str, right_ref: &str, path: &str, opts: &FolderCompareOptions) -> Result<FolderCompareResult, ApiError> {
+        let start = std::time::Instant::now();
+        let path = check_path(path)?;
+        let sha = |r: &str| -> Result<String, ApiError> {
+            let r = check_ref(r)?;
+            Ok(if is_full_sha(r) { r.to_lowercase() } else { self.resolve(project, r)?.id })
+        };
+        let (l, r) = (sha(left_ref)?, sha(right_ref)?);
+        let (lt, rt) = (self.tree_all(project, &l, &path)?, self.tree_all(project, &r, &path)?);
+        if lt.is_empty() && rt.is_empty() {
+            return Err(ApiError::from(if path.is_empty() { "どちらの版にもファイルがありません".to_string() } else { format!("どちらの版にもフォルダー「{}」がありません", path) }));
+        }
+        let project = check_project(project)?;
+        let roots = (doc_path(project, &l, &path), doc_path(project, &r, &path));
+        Ok(super::compare::compare_trees(&lt, &rt, &path, opts, roots, start.elapsed().as_millis() as u64))
     }
 
     /// ファイルを変更したコミットの一覧（新しい順・1 ページ 50 件）

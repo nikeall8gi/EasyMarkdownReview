@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { displayPath, gitlabDocPath, isGitlabPath, NULL_SHA, parseGitlabDocPath, shortName } from '../src/lib/api';
 import { changeKind, changeLabel, csvCell, mrChangesCsv, mrCsvFileName } from '../src/lib/gitlabCsv';
+import { gitlabJoin, mrCompareFolder, rootSha } from '../src/lib/gitlabFolder';
 import { defaultSettings, GITLAB_SPLIT_DEFAULT, mergeSettings } from '../src/lib/settings';
 import type { GitLabMrChange } from '../src/lib/types';
 
@@ -97,6 +98,31 @@ describe('GitLab の通信は Rust 側の承認を通す', () => {
     const st = src('../src/lib/state/app.svelte.ts');
     expect(st).toContain("GitLab のファイルは保存できません（読み取り専用）");
     expect(st).toMatch(/tab\.readonly = \{ left: isGitlabPath/);
+  });
+});
+
+describe('GitLab のフォルダー比較', () => {
+  it('比較の基準（Rust の doc_path と同じ形式）に相対パスをつなぐと、ファイルを開くパスになる', () => {
+    const docs = `gitlab:${SHA}:grp/docs:docs`;
+    expect(gitlabJoin(docs, 'z/b.md')).toBe(gitlabDocPath('grp/docs', SHA, 'docs/z/b.md'));
+    // リポジトリ全体を比べたとき（フォルダーが空）
+    expect(gitlabJoin(`gitlab:${SHA}:grp/docs:`, 'README.md')).toBe(gitlabDocPath('grp/docs', SHA, 'README.md'));
+    expect(parseGitlabDocPath(gitlabJoin(docs, 'a.md'))).toEqual({ sha: SHA, project: 'grp/docs', filePath: 'docs/a.md' });
+    expect(rootSha(docs)).toBe(SHA);
+    expect(rootSha('C:\\Docs')).toBe('');
+  });
+
+  it('マージリクエストでは、変更したファイルに共通するフォルダーの 1 つ上から比べる（そのフォルダーごと消えても 1 行で分かる）', () => {
+    const c = (oldPath: string, newPath = oldPath) => ({ oldPath, newPath });
+    // docs/z/b.md だけを消した → docs を比べれば「z が左側のみ」と分かる
+    expect(mrCompareFolder([c('docs/z/b.md')])).toBe('docs');
+    expect(mrCompareFolder([c('docs/a/x.md'), c('docs/a/b/y.md')])).toBe('docs');
+    expect(mrCompareFolder([c('docs/設計/設計.md', 'docs/設計/基本設計書.md'), c('docs/要件.md')])).toBe('');
+    expect(mrCompareFolder([c('docs/a.md', 'spec/a.md')])).toBe('');
+    expect(mrCompareFolder([c('README.md')])).toBe('');
+    expect(mrCompareFolder([])).toBe('');
+    // 名前が途中まで同じでも、別のフォルダーとして扱う
+    expect(mrCompareFolder([c('docs/ab/x.md'), c('docs/abc/y.md')])).toBe('');
   });
 });
 

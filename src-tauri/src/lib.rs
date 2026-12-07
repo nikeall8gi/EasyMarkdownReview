@@ -108,6 +108,7 @@ pub fn run() {
             gitlab::cmd::gitlab_read_file,
             gitlab::cmd::gitlab_merge_requests,
             gitlab::cmd::gitlab_merge_request,
+            gitlab::cmd::gitlab_compare_folders,
         ])
         .run(tauri::generate_context!())
         .expect("EasyMarkdownReview の起動に失敗しました");

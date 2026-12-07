@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="400" viewBox="0 0 1000 400" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="424" viewBox="0 0 1000 424" role="img" aria-labelledby="t d">
   <title id="t">GitLab 連携の流れ</title>
-  <desc id="d">接続設定で URL と認証を設定し、最初の通信で承認すると、ファイルの版の比較またはマージリクエストの変更ファイルから、いつもの比較画面が開く。送るのはプロジェクト名・パス・ハッシュと認証情報だけ</desc>
+  <desc id="d">接続設定で URL と認証を設定し、最初の通信で承認すると、ファイルの版の比較またはマージリクエストの変更ファイルから、いつもの比較画面が開く。フォルダー比較では消えたフォルダー・増えたフォルダーが 1 行で分かる。送るのはプロジェクト名・パス・ハッシュと認証情報だけ</desc>
   <defs>
     <style>
       text { font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", sans-serif; fill: #242424; }
@@ -13,7 +13,7 @@
     <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0f6cbd"/></marker>
     <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-opacity="0.14"/></filter>
   </defs>
-  <rect width="1000" height="400" fill="#f5f5f5"/>
+  <rect width="1000" height="424" fill="#f5f5f5"/>
 
   <!-- 1. 接続設定 -->
   <g filter="url(#sh)"><rect x="24" y="40" width="210" height="190" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
@@ -70,8 +70,9 @@
   <text x="876" y="202" class="xs">コメント・書き出し</text>
 
   <!-- 補足 -->
-  <rect x="24" y="290" width="956" height="86" rx="8" fill="#ebf3fc" stroke="#b4d6fa"/>
-  <text x="44" y="318" class="s">・clone はしません。開いたフォルダーの 1 階層・選んだファイルだけを取得します（10GB を超えるリポジトリでも軽快）。</text>
+  <rect x="24" y="290" width="956" height="110" rx="8" fill="#ebf3fc" stroke="#b4d6fa"/>
+  <text x="44" y="318" class="s">・clone はしません。取得するのはフォルダーの一覧と選んだファイルだけです（10GB を超えるリポジトリでも軽快）。</text>
   <text x="44" y="342" class="s">・社内プロキシと社内の証明書は Windows の設定をそのまま使います。GitLab から別サイトへの転送には従いません。</text>
   <text x="44" y="366" class="s">・GitLab のファイルは読み取り専用です。コメントは「プロジェクト・ハッシュ・パス」ごとに PC 内に保存されます。</text>
+  <text x="44" y="390" class="s">・［フォルダー比較］で 2 つの版のフォルダーを比べられます。消えたフォルダー・増えたフォルダーは 1 行で表示します。</text>
 </svg>

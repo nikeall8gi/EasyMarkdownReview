@@ -31,7 +31,8 @@
   import { markModified } from '../lib/markdown/inlineDiff';
   import { blockIndexAtLine, lineFraction } from '../lib/markdown/lineMap';
   import { renderMermaid, type MermaidOptions, type MermaidRender } from '../lib/mermaid/engine';
-  import { diffMermaidTerms, highlightSvg, type MermaidTerms } from '../lib/mermaid/highlight';
+  import { diffMermaidTerms, highlightSvg } from '../lib/mermaid/highlight';
+  import { applyMarks, diffMermaidSvg, parseSvg, type MmChange, type MmKind } from '../lib/mermaid/svgDiff';
   import { api, dirname, displayPath, gitlabDocPath, isTourPath, localFileUrl, parseGitlabDocPath, resolvePath } from '../lib/api';
   import type { CommentAnchor, ReviewComment, Side } from '../lib/types';
   import type { FindQuery, MenuItem, ViewController } from '../lib/state/app.svelte';
@@ -122,7 +123,8 @@
     );
   }
   let stats = $state({ added: 0, removed: 0, modified: 0 });
-  const mmDiff = new WeakMap<Element, { terms: MermaidTerms; cls: string }>();
+  /** 変更のあった Mermaid 図：相手側（旧 ⇔ 新）の図のコード */
+  const mmPair = new WeakMap<Element, { other: string; side: 'old' | 'new' }>();
 
   const el = (tag: string, cls = '') => {
     const e = document.createElement(tag);
@@ -160,11 +162,11 @@
     const l = row.left!;
     const r = row.right!;
     if (l.mermaid !== null && r.mermaid !== null) {
-      const { added, removed } = diffMermaidTerms(l.mermaid, r.mermaid);
+      // 図は描画してから新旧を比べる（drawMermaid → markMermaidDiff）
       const re = mermaidEl(r);
       const le = mermaidEl(l);
-      if (re) mmDiff.set(re, { terms: added, cls: 'emr-mm-add' });
-      if (le) mmDiff.set(le, { terms: removed, cls: 'emr-mm-del' });
+      if (re) mmPair.set(re, { other: l.mermaid, side: 'new' });
+      if (le) mmPair.set(le, { other: r.mermaid, side: 'old' });
     } else {
       markModified(l.el, r.el, m);
     }
@@ -435,13 +437,8 @@
       const holder = el('div', 'mm-svg');
       holder.innerHTML = r.svg;
       block.append(holder);
-      const d = mmDiff.get(block);
-      if (d) {
-        const n = highlightSvg(holder, d.terms, d.cls);
-        if (n === 0 && (d.terms.labels.size || d.terms.ids.size || d.terms.edges.size)) holder.classList.add(d.cls === 'emr-mm-add' ? 'mm-changed' : 'mm-changed-old');
-        const row = block.closest('.pv-row, .pblk') as HTMLElement | null;
-        if (row && opts.blinkMode !== 'off') blink(row);
-      }
+      const pair = mmPair.get(block);
+      if (pair) await markMermaidDiff(block, holder, src, pair);
     } else {
       const err = el('div', 'mm-error');
       err.textContent = `Mermaid を表示できません: ${r.error ?? '不明なエラー'}`;
@@ -451,10 +448,55 @@
     }
   }
 
+  const MM_KIND: Record<MmKind, string> = { chg: '変更', add: '追加', del: '削除' };
+  /** 変更点の一覧に出す最大件数 */
+  const MM_LIST_MAX = 30;
+
+  /** 変更のあった図：相手側の図も描画して比べ、変わった図形だけに印を付ける。新しい側の図の下に変更点の一覧を出す */
+  async function markMermaidDiff(block: HTMLElement, holder: HTMLElement, src: string, pair: { other: string; side: 'old' | 'new' }) {
+    const other = await renderMermaid(pair.other, opts.mermaid);
+    if (!block.isConnected) return;
+    const mine = holder.querySelector('svg');
+    const theirs = other.svg ? parseSvg(other.svg) : null;
+    if (mine && theirs) {
+      const d = pair.side === 'new' ? diffMermaidSvg(theirs, mine) : diffMermaidSvg(mine, theirs);
+      applyMarks(pair.side === 'new' ? d.newMarks : d.oldMarks);
+      if (pair.side === 'new') block.append(changeList(d.changes, d.sameShapes));
+    } else {
+      // 相手側の図を描画できない（構文エラーなど）ときは、コードの変更行から推測して印を付ける
+      const { added, removed } = pair.side === 'new' ? diffMermaidTerms(pair.other, src) : diffMermaidTerms(src, pair.other);
+      highlightSvg(holder, pair.side === 'new' ? added : removed, pair.side === 'new' ? 'emr-mm-add' : 'emr-mm-del');
+      if (pair.side === 'new') block.append(Object.assign(el('div', 'mm-changes none'), { textContent: '変更前の図を表示できないため、コードの変わった行から推測して印を付けています' }));
+    }
+    const row = block.closest('.pv-row, .pblk') as HTMLElement | null;
+    if (row && opts.blinkMode !== 'off') blink(row);
+  }
+
+  function changeList(changes: MmChange[], sameShapes: boolean): HTMLElement {
+    const box = el('div', 'mm-changes');
+    if (!changes.length) {
+      box.classList.add('none');
+      box.textContent = sameShapes ? '図形や文字に違いはありません（配置や書き方だけの変更です）' : '線などの図形が変わっています（どれかは特定できませんでした）';
+      return box;
+    }
+    const count = (k: MmKind) => changes.filter((c) => c.kind === k).length;
+    const head = el('div', 'mm-chead');
+    head.textContent = `図の変更：${(['chg', 'add', 'del'] as MmKind[]).filter((k) => count(k)).map((k) => `${MM_KIND[k]} ${count(k)}`).join('・')}`;
+    const ul = el('ul');
+    for (const c of changes.slice(0, MM_LIST_MAX)) {
+      const li = el('li', `k-${c.kind}`);
+      li.append(Object.assign(el('span', 'mm-badge'), { textContent: MM_KIND[c.kind] }), document.createTextNode(c.edge ? `矢印 ${c.text}` : c.text));
+      ul.append(li);
+    }
+    if (changes.length > MM_LIST_MAX) ul.append(Object.assign(el('li', 'more'), { textContent: `ほか ${changes.length - MM_LIST_MAX} 件` }));
+    box.append(head, ul);
+    return box;
+  }
+
   // ---------------------------------------------------------------- 点滅・ナビゲーション
   function blink(target: HTMLElement) {
     if (opts.blinkMode === 'off') return;
-    const marks = target.querySelectorAll<HTMLElement>('.emr-ins, .emr-del, .emr-mm-add, .emr-mm-del, .mm-changed, .mm-changed-old');
+    const marks = target.querySelectorAll<HTMLElement>('.emr-ins, .emr-del, .emr-mm-add, .emr-mm-del, .emr-mm-chg');
     const list: Element[] = marks.length ? Array.from(marks) : [target.matches('.pblk') ? target : (target.querySelector('.pblk[data-status="added"], .pblk[data-status="removed"]') ?? target)];
     for (const m of list) {
       m.classList.remove('emr-blink');
@@ -640,7 +682,7 @@
         return { index: 0, total: 0 };
       }
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-        acceptNode: (n) => (n.parentElement?.closest('pre.mermaid-src, .pv-cbadge, .pv-head') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+        acceptNode: (n) => (n.parentElement?.closest('pre.mermaid-src, .pv-cbadge, .pv-head, .mm-changes') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
       });
       let n: Node | null;
       while ((n = walker.nextNode()) && findRanges.length < 5000) {

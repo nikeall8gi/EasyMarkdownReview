@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { autoFix, errorLine, headerKeyword, quoteNodeLabels, type ParseFn } from '../src/lib/mermaid/fixer';
 import { diffMermaidTerms, extractTerms, highlightSvg, type MermaidTerms } from '../src/lib/mermaid/highlight';
+import { applyMarks, diffMermaidSvg, parseSvg, type MmDiff } from '../src/lib/mermaid/svgDiff';
 
 /** 同梱 Mermaid の代わりの簡易パーサー（ルールの効果だけを検証する） */
 function fakeParser(check: (code: string) => string | null): ParseFn & { calls: string[] } {
@@ -133,5 +134,74 @@ describe('Mermaid 図の差分強調', () => {
     expect(n).toBe(1);
     expect(root.querySelector('#flowchart-B-1')!.classList.contains('mmd-changed')).toBe(true);
     expect(root.querySelector('#flowchart-A-0')!.classList.contains('mmd-changed')).toBe(false);
+  });
+});
+
+// 同梱 Mermaid で実際に描画した SVG（tests/fixtures/mermaid。見た目の CSS だけ取り除いたもの）
+const FIX = import.meta.glob('./fixtures/mermaid/*.svg', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const svgOf = (name: string) => parseSvg(FIX[`./fixtures/mermaid/${name}.svg`])!;
+const diffOf = (k: string) => diffMermaidSvg(svgOf(`${k}-old`), svgOf(`${k}-new`));
+const list = (d: MmDiff) => d.changes.map((c) => `${c.kind}:${c.edge ? '矢印 ' : ''}${c.text}`);
+
+describe('Mermaid 図の差分（描画した新旧の図を比べる）', () => {
+  it('フローチャート：ラベルの変更・ノードの追加・矢印のつなぎ替えだけを示す', () => {
+    const l = list(diffOf('flow'));
+    expect(l).toEqual(
+      expect.arrayContaining(['chg:経理確認 → 経理確認 (一次)', 'add:部長承認', 'add:矢印 経理確認 (一次) → 部長承認', 'add:矢印 部長承認 → 支払', 'del:矢印 経理確認 → 支払']),
+    );
+    expect(l).toHaveLength(5);
+    expect(l[0].startsWith('chg:')).toBe(true); // 変更・追加・削除の順
+  });
+
+  it('変わっていない図形には印を付けない', () => {
+    const neu = svgOf('flow-new');
+    const d = diffMermaidSvg(svgOf('flow-old'), neu);
+    applyMarks(d.newMarks);
+    const marked = (sel: string) => [...neu.querySelectorAll(sel)].map((e) => e.id.replace(/^emr-mm-\d+-/, ''));
+    expect(marked('g.node.emr-mm-chg')).toEqual([expect.stringMatching(/^flowchart-C-\d+$/)]);
+    expect(marked('g.node.emr-mm-add')).toEqual([expect.stringMatching(/^flowchart-E-\d+$/)]);
+    expect(marked('path.emr-mm-add').sort()).toEqual(['L_C_E_0', 'L_E_D_0']);
+    expect(neu.querySelectorAll('[id*="flowchart-A-"][class*="emr-mm"], [id*="L_A_B_0"][class*="emr-mm"]').length).toBe(0);
+  });
+
+  it('シーケンス図：メッセージの文字の変更と注釈の追加', () => {
+    expect(list(diffOf('seq'))).toEqual(['chg:受付完了 → 受付完了（自動）', 'add:確認中']);
+  });
+
+  it('クラス図：メンバーの追加はクラスの変更、新しいクラスと関係線は追加', () => {
+    const l = list(diffOf('cls'));
+    expect(l).toEqual(expect.arrayContaining(['add:Dog', 'add:矢印 Animal → Dog']));
+    expect(l.filter((x) => x.startsWith('chg:'))).toEqual([expect.stringMatching(/^chg:Animal .*\+String name → Animal .*\+eat\(\)/)]);
+    expect(l).toHaveLength(3);
+  });
+
+  it('状態遷移図：順番の ID の矢印はラベルの文字で比べる', () => {
+    expect(list(diffOf('state'))).toEqual(['chg:開始 → 開始する', 'add:完了']);
+  });
+
+  it('同じ図なら変更なし', () => {
+    const d = diffMermaidSvg(svgOf('flow-old'), svgOf('flow-old'));
+    expect(d.changes).toEqual([]);
+    expect(d.newMarks).toEqual([]);
+    expect(d.sameShapes).toBe(true);
+  });
+
+  it('文字のない線の追加は「特定できない変更」として区別し、見えない文字は比べない', () => {
+    const seq = (lines: number, texts: string[]) =>
+      parseSvg(`<svg>${Array.from({ length: lines }, (_, i) => `<line class="messageLine0" data-id="i${i}"></line>`).join('')}${texts.map((t) => `<text class="messageText">${t}</text>`).join('')}</svg>`)!;
+    const d = diffMermaidSvg(seq(1, ['申請']), seq(2, ['申請', '\u200B']));
+    expect(d.changes).toEqual([]);
+    expect(d.sameShapes).toBe(false);
+  });
+
+  it('目盛りの文字は比べず、ガントのタスクは文字と棒の両方に印を付ける', () => {
+    const svg = (date: string, task: string) =>
+      parseSvg(`<svg><g class="tick"><text>${date}</text></g><rect id="emr-mm-1-a1" class="task"></rect><text id="emr-mm-1-a1-text" class="taskText">${task}</text></svg>`)!;
+    expect(diffMermaidSvg(svg('2026-01-01', '要件定義'), svg('2026-02-01', '要件定義')).changes).toEqual([]);
+    const neu = svg('2026-01-01', '要件定義（改）');
+    const d = diffMermaidSvg(svg('2026-01-01', '要件定義'), neu);
+    expect(list(d)).toEqual(['chg:要件定義 → 要件定義（改）']);
+    applyMarks(d.newMarks);
+    expect([...neu.querySelectorAll('.emr-mm-chg')].map((e) => e.tagName.toLowerCase()).sort()).toEqual(['rect', 'text']);
   });
 });

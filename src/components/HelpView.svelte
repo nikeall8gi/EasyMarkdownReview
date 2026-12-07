@@ -231,7 +231,7 @@
           </div>
           <div class="lg card">
             <h3><Icon name="diagram" />Mermaid 図</h3>
-            <p>図の中で追加・変更された箱や線は<b class="red">赤の太線</b>、削除されたものは<b class="red">赤の破線</b>で強調します（設定 → 比較 →「変化点の点滅」で点滅も可）。図の書き間違いは自動で補正し、補正した内容を図の上に表示します。</p>
+            <p>新旧の図を比べ、<b>変わった箱・線・文字だけ</b>に印を付けます。追加は<b class="red">赤の太線</b>、削除は<b class="red">赤の破線</b>、文字の変更は<b class="orange">橙</b>で、図の下に変更点の一覧も出ます（設定 → 比較 →「変化点の点滅」で点滅も可）。図の書き間違いは自動で補正し、補正した内容を図の上に表示します。</p>
           </div>
         </div>
       {:else if cur === 'comment'}
@@ -352,6 +352,18 @@
               </div>
             </div>
             <p class="cap">番号と「追加・変更・削除・名前変更」の印付きで並び、件数も出ます。ダブルクリックで「マージ先 ⇔ 変更後」を比較、［CSV に書き出す…］で一覧を保存できます。</p>
+          </figure>
+          <figure class="shot card fshot">
+            <figcaption><Icon name="folderCompare" size={16} /><b>フォルダー比較</b><span class="muted">マージリクエスト、または版を 2 つ選んで［フォルダー比較］</span></figcaption>
+            <div class="scr">
+              <div class="schanges">
+                <div class="mrow"><Icon name="folder" size={14} />廃止<span class="kind fst k-削除">左側のみ</span></div>
+                <div class="mrow"><Icon name="fileMd" size={14} />旧資料.md<span class="kind fst k-削除">左側のみ</span></div>
+                <div class="mrow"><Icon name="fileMd" size={14} />追加資料.md<span class="kind fst k-追加">右側のみ</span></div>
+                <div class="mrow"><Icon name="fileMd" size={14} />要件定義書.md<span class="kind fst k-変更">テキストが異なる</span></div>
+              </div>
+            </div>
+            <p class="cap">2 つの版の同じフォルダーを比べます。<b>消えたフォルダー・増えたフォルダーは 1 行</b>で出て、ダブルクリックで中身を確認できます。</p>
           </figure>
         </div>
         <div class="tips">
@@ -554,6 +566,9 @@
   }
   .red {
     color: var(--chg);
+  }
+  .orange {
+    color: var(--mmchg);
   }
   .ins {
     color: var(--ins);
@@ -806,6 +821,12 @@
     display: grid;
     grid-template-columns: 1.25fr 1fr;
     gap: 14px;
+  }
+  .fshot {
+    grid-column: 1 / -1;
+  }
+  .fst {
+    margin-left: auto;
   }
   .shot {
     margin: 0;

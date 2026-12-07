@@ -5,6 +5,7 @@
 //! - アプリ側は本番と同じ WinHTTP の通信部分を使う
 #![cfg(windows)]
 
+use emr_lib::folder::{EntryStatus, FolderCompareOptions, FolderCompareResult};
 use emr_lib::gitlab::api::{self, Client, NULL_SHA};
 use emr_lib::gitlab::{approve_with, http, Approved, Auth};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -198,8 +199,14 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
             let rf = q("ref").unwrap_or_default();
             let dir = q("path").unwrap_or_default();
             let spec = if dir.is_empty() { rf.clone() } else { format!("{}:{}", rf, dir) };
+            // recursive=true はサブフォルダーまで（フォルダーの行も含める）
+            let mut args = vec!["ls-tree"];
+            if q("recursive").as_deref() == Some("true") {
+                args.extend(["-r", "-t"]);
+            }
+            args.push(&spec);
             // 無いフォルダーは本物の GitLab と同じく 404
-            let o = Command::new("git").args(["ls-tree", &spec]).current_dir(&r.dir).output().unwrap();
+            let o = Command::new("git").args(&args).current_dir(&r.dir).output().unwrap();
             if !o.status.success() {
                 return status(404);
             }
@@ -211,7 +218,8 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
                     let kind = meta.split_whitespace().nth(1).unwrap();
                     let id = meta.split_whitespace().nth(2).unwrap();
                     let p = if dir.is_empty() { name.to_string() } else { format!("{}/{}", dir, name) };
-                    serde_json::json!({"id": id, "name": name, "type": kind, "path": p, "mode": "100644"})
+                    let leaf = name.rsplit('/').next().unwrap();
+                    serde_json::json!({"id": id, "name": leaf, "type": kind, "path": p, "mode": "100644"})
                 })
                 .collect();
             paged(items, page)
@@ -510,6 +518,39 @@ fn folder_tree_is_loaded_one_level_with_paging() {
     assert_eq!(names, vec!["docs/z", "docs/a.md", "docs/img.png", "docs/old.md", "docs/sjis.md"]);
     let pages: Vec<_> = srv.seen.lock().unwrap().iter().filter(|s| s.target.contains("path=docs&")).map(|s| s.target.clone()).collect();
     assert_eq!(pages.len(), 3, "{:?}", pages);
+}
+
+#[test]
+fn folder_compare_shows_removed_folder() {
+    let r = repo();
+    let srv = start(false, 0);
+    let c = client(srv.port);
+    let opts = FolderCompareOptions::default();
+    let rows = |res: &FolderCompareResult| res.entries.iter().map(|e| (e.rel_path.clone(), e.is_dir, e.status.clone())).collect::<Vec<_>>();
+    // main → feature/review：docs/z/b.md を消したので docs/z フォルダーごと無くなる
+    let res = c.compare_folders(PROJECT, "main", "feature/review", "docs", &opts).unwrap();
+    assert_eq!(
+        rows(&res),
+        vec![
+            ("a.md".to_string(), false, EntryStatus::Different),
+            ("added.md".to_string(), false, EntryStatus::RightOnly),
+            ("new.md".to_string(), false, EntryStatus::RightOnly),
+            ("old.md".to_string(), false, EntryStatus::LeftOnly),
+            ("sjis.md".to_string(), false, EntryStatus::Identical),
+            ("z".to_string(), true, EntryStatus::LeftOnly),
+        ]
+    );
+    // 開くときのパス（gitlab:ハッシュ:プロジェクト:フォルダー）
+    assert_eq!(res.left_root, format!("gitlab:{}:{}:docs", r.base, PROJECT));
+    assert_eq!(res.right_root, format!("gitlab:{}:{}:docs", r.head, PROJECT));
+    // サブフォルダーまで 1 回の指定で取得している（ページ送りあり）
+    assert!(srv.seen.lock().unwrap().iter().any(|s| s.target.contains("recursive=true") && s.target.contains("page=2")));
+    // 片側にしか無いフォルダーを比べると、中身は片側だけ
+    let z = c.compare_folders(PROJECT, &r.base, &r.head, "docs/z", &opts).unwrap();
+    assert_eq!(rows(&z), vec![("b.md".to_string(), false, EntryStatus::LeftOnly)]);
+    // どちらにも無いフォルダー・不正な指定
+    assert!(c.compare_folders(PROJECT, "main", "feature/review", "nothing", &opts).unwrap_err().message.contains("どちらの版にも"));
+    assert!(c.compare_folders(PROJECT, "main", "feature/review", "../x", &opts).is_err());
 }
 
 #[test]

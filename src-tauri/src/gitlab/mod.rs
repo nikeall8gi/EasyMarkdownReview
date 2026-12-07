@@ -12,6 +12,7 @@
 
 pub mod api;
 pub mod cmd;
+pub mod compare;
 pub mod cred;
 pub mod http;
 
