@@ -284,9 +284,15 @@ class AppState {
 
   // ------------------------------------------------------------------ 通知
   toast(text: string, kind: Toast['kind'] = 'info', ms = 3800) {
+    if (kind === 'error') this.log('通知', text);
     const id = ++idSeq;
     this.toasts.push({ id, text, kind });
     setTimeout(() => (this.toasts = this.toasts.filter((t) => t.id !== id)), ms);
+  }
+
+  /** エラーをログファイルに残す（PC 内だけ。失敗しても無視） */
+  log(source: string, message: string) {
+    api.writeLog(source, message).catch(() => {});
   }
 
   // ------------------------------------------------------------------ タブ

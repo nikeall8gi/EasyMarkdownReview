@@ -261,6 +261,7 @@ pub struct AppInfo {
     pub os: String,
     pub data_dir: String,
     pub exe_path: String,
+    pub log_file: String,
 }
 
 #[tauri::command]
@@ -272,7 +273,37 @@ pub fn app_info(app: AppHandle) -> AppInfo {
         os: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         data_dir: paths::data_dir().display().to_string(),
         exe_path: exe_path().display().to_string(),
+        log_file: crate::applog::log_file().display().to_string(),
     }
+}
+
+/// 画面側で起きたエラーをログに書く（PC 内のファイルだけ）
+#[tauri::command]
+pub fn write_log(source: String, message: String) {
+    let source: String = source.chars().take(80).collect();
+    crate::applog::error(&format!("画面:{}", source), &message);
+}
+
+/// エラーログのフォルダー（target = "folder"）か、ログファイル（"file"、既定のアプリで開く）を開く
+#[tauri::command]
+pub fn open_log(target: String) -> Result<(), String> {
+    let file = crate::applog::log_file();
+    if !file.exists() {
+        std::fs::write(&file, "# EasyMarkdownReview のエラーログ（エラーが起きたときだけ記録します）\r\n").map_err(|e| e.to_string())?;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let arg = match target.as_str() {
+            "folder" => format!("\"{}\"", crate::applog::log_dir().display()),
+            "file" => format!("\"{}\"", file.display()),
+            _ => return Err("開く対象の指定が正しくありません".into()),
+        };
+        std::process::Command::new("explorer.exe").raw_arg(arg).spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(windows))]
+    let _ = target;
+    Ok(())
 }
 
 /// ポップアップのプレビューウィンドウを開く（既にあれば前面へ）

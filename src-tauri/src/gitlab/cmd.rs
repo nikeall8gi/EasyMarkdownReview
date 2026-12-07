@@ -92,8 +92,12 @@ fn with_client<T: Send + 'static>(app: AppHandle, f: impl Fn(&Client) -> Result<
     }
 }
 
-async fn run<T: Send + 'static>(app: AppHandle, f: impl Fn(&Client) -> Result<T, ApiError> + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(move || with_client(app, f)).await.map_err(|e| e.to_string())?
+async fn run<T: Send + 'static>(app: AppHandle, op: &'static str, f: impl Fn(&Client) -> Result<T, ApiError> + Send + 'static) -> Result<T, String> {
+    let r = tauri::async_runtime::spawn_blocking(move || with_client(app, f)).await.map_err(|e| e.to_string())?;
+    if let Err(e) = &r {
+        crate::applog::error(op, e);
+    }
+    r
 }
 
 #[derive(Serialize)]
@@ -185,7 +189,7 @@ pub struct CheckResult {
 /// 接続の確認（GitLab のバージョンとログイン中のユーザー）
 #[tauri::command]
 pub async fn gitlab_check(app: AppHandle) -> Result<CheckResult, String> {
-    run(app, |c| {
+    run(app, "gitlab_check", |c| {
         let u = c.user()?;
         let v = c.version().map(|v| v.version).unwrap_or_default();
         Ok(CheckResult { version: v, username: u.username, name: u.name })
@@ -195,45 +199,45 @@ pub async fn gitlab_check(app: AppHandle) -> Result<CheckResult, String> {
 
 #[tauri::command]
 pub async fn gitlab_project(app: AppHandle, project: String) -> Result<Project, String> {
-    run(app, move |c| c.project(&project)).await
+    run(app, "gitlab_project", move |c| c.project(&project)).await
 }
 
 #[tauri::command]
 pub async fn gitlab_branches(app: AppHandle, project: String, search: String) -> Result<Vec<Branch>, String> {
-    run(app, move |c| c.branches(&project, &search)).await
+    run(app, "gitlab_branches", move |c| c.branches(&project, &search)).await
 }
 
 #[tauri::command]
 pub async fn gitlab_tree(app: AppHandle, project: String, git_ref: String, path: String) -> Result<Vec<TreeItem>, String> {
-    run(app, move |c| c.tree(&project, &git_ref, &path)).await
+    run(app, "gitlab_tree", move |c| c.tree(&project, &git_ref, &path)).await
 }
 
 #[tauri::command]
 pub async fn gitlab_resolve(app: AppHandle, project: String, git_ref: String) -> Result<Commit, String> {
-    run(app, move |c| c.resolve(&project, &git_ref)).await
+    run(app, "gitlab_resolve", move |c| c.resolve(&project, &git_ref)).await
 }
 
 #[tauri::command]
 pub async fn gitlab_file_commits(app: AppHandle, project: String, git_ref: String, path: String, page: u32) -> Result<CommitPage, String> {
-    run(app, move |c| c.file_commits(&project, &git_ref, &path, page)).await
+    run(app, "gitlab_file_commits", move |c| c.file_commits(&project, &git_ref, &path, page)).await
 }
 
 #[tauri::command]
 pub async fn gitlab_all_commits(app: AppHandle, project: String, page: u32) -> Result<CommitPage, String> {
-    run(app, move |c| c.all_commits(&project, page)).await
+    run(app, "gitlab_all_commits", move |c| c.all_commits(&project, page)).await
 }
 
 #[tauri::command]
 pub async fn gitlab_read_file(app: AppHandle, project: String, sha: String, path: String) -> Result<TextDoc, String> {
-    run(app, move |c| c.read_file(&project, &sha, &path)).await
+    run(app, "gitlab_read_file", move |c| c.read_file(&project, &sha, &path)).await
 }
 
 #[tauri::command]
 pub async fn gitlab_merge_requests(app: AppHandle, project: String, state: String, search: String) -> Result<Vec<MergeRequest>, String> {
-    run(app, move |c| c.merge_requests(&project, &state, &search)).await
+    run(app, "gitlab_merge_requests", move |c| c.merge_requests(&project, &state, &search)).await
 }
 
 #[tauri::command]
 pub async fn gitlab_merge_request(app: AppHandle, project: String, iid: u64) -> Result<MergeRequestDetail, String> {
-    run(app, move |c| c.merge_request(&project, iid)).await
+    run(app, "gitlab_merge_request", move |c| c.merge_request(&project, iid)).await
 }

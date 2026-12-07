@@ -89,6 +89,8 @@ export interface AppInfo {
   os: string;
   dataDir: string;
   exePath: string;
+  /** エラーログのファイル */
+  logFile: string;
 }
 
 export type Side = 'left' | 'right' | 'single';
@@ -166,6 +168,7 @@ export interface GitLabTreeItem {
   path: string;
   /** tree = フォルダー / blob = ファイル */
   kind: 'tree' | 'blob';
+  id?: string;
 }
 
 export interface GitLabCommit {
