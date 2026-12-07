@@ -331,14 +331,14 @@
         class:bad={ext.exts.trim() !== '' && parseExts(ext.exts).length === 0}
         spellcheck="false"
         placeholder="例: md, txt, csv"
-        title="比較する拡張子をカンマか空白で区切って指定し、Enter で比較し直します（例: md, txt, csv）。空欄ならすべてのファイルを比較します"
+        title="比較する拡張子を「md, txt, csv」のように指定し、Enter で比較し直します。空欄ならすべてのファイルを比較します"
         aria-label="比較する拡張子"
         value={ext.exts}
         onchange={(e) => setExt({ ...ext, exts: (e.currentTarget as HTMLInputElement).value })}
         onkeydown={(e) => e.key === 'Enter' && setExt({ ...ext, exts: (e.currentTarget as HTMLInputElement).value })}
       />
     {/if}
-    <label class="search" title="ファイル名、またはフォルダーを含む相対パスの一部で絞り込みます（大文字・小文字は区別しません）。* は任意の文字列、? は任意の 1 文字、空白で区切るとすべてを含むもの">
+    <label class="search" title="ファイル名、またはフォルダーを含む相対パスの一部で絞り込みます。大文字と小文字は区別しません。* は任意の文字列、? は任意の 1 文字です。空白で区切ると、すべてを含むものに絞ります">
       <Icon name="search" size={14} />
       <input
         class="input"

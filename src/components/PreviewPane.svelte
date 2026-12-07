@@ -340,15 +340,38 @@
     return null;
   }
 
-  function scrollToSideLine(side: string, line: number) {
+  let fixRaf = 0;
+  /** 直前に合わせた行（図が後から描かれて高さが変わったら、合わせ直す） */
+  let lastFollow: { side: string; line: number; at: number } | null = null;
+  function refollow() {
+    const f = lastFollow;
+    if (f && userScrollAt < f.at && performance.now() - f.at < 4000) scrollToSideLine(f.side, f.line);
+  }
+  function scrollToSideLine(side: string, line: number, tries = 8) {
     if (!root) return;
+    lastFollow = { side, line, at: performance.now() };
+    lastView = '';
     const hit = locate(side, line);
     if (!hit) return;
     const rr = root.getBoundingClientRect();
     const br = hit.e.el.getBoundingClientRect();
     const y = br.top - rr.top + root.scrollTop + br.height * hit.frac;
+    const top = Math.max(0, y - root.clientHeight / 2);
+    cancelAnimationFrame(fixRaf);
+    fixRaf = 0;
+    if (Math.abs(root.scrollTop - top) < 2) return;
     suppress();
-    root.scrollTop = Math.max(0, y - root.clientHeight / 2);
+    root.scrollTop = top;
+    // 画面外のブロックは見積もりの高さ（content-visibility）なので、描かれた後に測り直して合わせる
+    const at = userScrollAt;
+    // （ブロックが描かれるのはそのフレームの描画時なので、次の次のフレームで測る）
+    if (tries > 1)
+      fixRaf = requestAnimationFrame(() => {
+        fixRaf = requestAnimationFrame(() => {
+          fixRaf = 0;
+          if (userScrollAt === at) scrollToSideLine(side, line, tries - 1);
+        });
+      });
   }
 
   function followTo(f: FollowLines) {
@@ -384,15 +407,42 @@
     return null;
   }
 
+  // 利用者の操作（ホイール・キー・スクロールバーのドラッグ）があったときのスクロールだけを「利用者のスクロール」とする。
+  // 画面外のブロックが描かれて高さが変わったときのブラウザの位置調整は、もう片方へ伝えない（引き戻しを防ぐ）
+  let inputAt = 0;
+  let pointerHeld = false;
+  function markInput() {
+    inputAt = performance.now();
+  }
+  function onPointerDown() {
+    pointerHeld = true;
+    markInput();
+    const up = () => ((pointerHeld = false), markInput());
+    window.addEventListener('pointerup', up, { once: true });
+    window.addEventListener('pointercancel', up, { once: true });
+  }
+
   function onScroll() {
-    if (performance.now() < suppressUntil) return;
-    userScrollAt = performance.now();
-    if (!onViewLine || viewRaf) return;
+    const now = performance.now();
+    if (now < suppressUntil || (!pointerHeld && now - inputAt > 1000)) return;
+    userScrollAt = now;
+    if (!onViewLine) return;
+    // 大きく飛ばした直後は画面外だったブロックの高さが見積もりなので、止まったあとにもう一度読み直して伝える
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(reportView, 200);
+    if (viewRaf) return;
     viewRaf = requestAnimationFrame(() => {
       viewRaf = 0;
-      const c = centerLine();
-      if (c) onViewLine?.(c.side, c.line);
+      reportView();
     });
+  }
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastView = '';
+  function reportView() {
+    const c = centerLine();
+    if (!c || `${c.side}:${c.line}` === lastView) return;
+    lastView = `${c.side}:${c.line}`;
+    onViewLine?.(c.side, c.line);
   }
 
   function scheduleRender() {
@@ -467,6 +517,7 @@
       pre.textContent = src;
       block.append(err, pre);
     }
+    refollow();
   }
 
   /** 変更のあった図：相手側の図も描画して比べ、変わった図形の枠と、変わった文字だけに印を付ける */
@@ -763,6 +814,19 @@
         const first = changeEls[Math.max(0, cur)] ?? root.querySelector('.pblk');
         return first ? anchorAt(first.querySelector('.pblk') ?? first) : null;
       },
+      // 編集メニューの「コピー」「すべて選択」（プレビューの文字を選んでコピーする）
+      copy: () => {
+        const text = window.getSelection()?.toString() ?? '';
+        if (text) navigator.clipboard.writeText(text).catch(() => {});
+      },
+      selectAll: () => {
+        const sel = window.getSelection();
+        if (!sel || !root) return;
+        const r = document.createRange();
+        r.selectNodeContents(root);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      },
     });
   });
 
@@ -770,6 +834,8 @@
     rootRo?.disconnect();
     register?.(null);
     cancelAnimationFrame(viewRaf);
+    cancelAnimationFrame(fixRaf);
+    clearTimeout(settleTimer);
     clearTimeout(renderTimer);
     mmObserver?.disconnect();
     blinkObserver?.disconnect();
@@ -841,6 +907,10 @@
     oncontextmenu={onContextMenu}
     onclick={onClick}
     onscroll={onScroll}
+    onwheel={markInput}
+    onkeydown={markInput}
+    ontouchstart={markInput}
+    onpointerdown={onPointerDown}
   ></div>
   {#if onSplit && renderedMode === 'side' && rootBox.width > 0}
     <!-- svelte-ignore a11y_no_static_element_interactions -->

@@ -6,6 +6,7 @@
  * - 既定のフォントは Meiryo UI 14／Cascadia Mono 15／メイリオ 15。以前の既定のままの人は新しい既定に移す
  */
 import { describe, it, expect } from 'vitest';
+// @ts-ignore 型定義（@types/node）を入れずに、テストでだけ Node の fs を使う
 import { readFileSync } from 'node:fs';
 import { DEFAULT_FONTS, DEFAULT_FONT_SIZES, FONT_CHOICES, defaultSettings, mergeSettings } from '../src/lib/settings';
 import { firstFamily } from '../src/lib/fonts';

@@ -36,7 +36,7 @@
         class:bad={invalid}
         spellcheck="false"
         placeholder="例: md, txt, csv"
-        title="表示する拡張子をカンマか空白で区切って指定します（例: md, txt, csv）。空欄ならすべて表示します"
+        title="表示する拡張子を「md, txt, csv」のように指定します。空欄ならすべて表示します"
         aria-label="表示する拡張子"
         value={ext.exts}
         onchange={(e) => onExt({ ...ext, exts: (e.currentTarget as HTMLInputElement).value })}
@@ -51,7 +51,7 @@
       type="search"
       spellcheck="false"
       placeholder="名前で絞り込み（* ? も可）"
-      title="ファイル名の一部で絞り込みます（大文字・小文字は区別しません）。* は任意の文字列、? は任意の 1 文字、空白で区切るとすべてを含むもの。開いたことのあるフォルダーの中が対象です"
+      title="ファイル名の一部で絞り込みます。大文字と小文字は区別しません。* は任意の文字列、? は任意の 1 文字です。空白で区切ると、すべてを含むものに絞ります。開いたことのあるフォルダーの中が対象です"
       aria-label="名前で絞り込み"
       bind:value={name}
       onkeydown={(e) => {

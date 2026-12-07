@@ -212,7 +212,8 @@ button {
   border: 1px solid var(--stroke1);
   background: var(--bg1);
   color: var(--fg1);
-  font-weight: 600;
+  /* 太字は大事な箇所だけ（主ボタン）。Meiryo UI は中太が無く 600 で太字になるため、通常のボタンは標準の太さ */
+  font-weight: 400;
   cursor: default;
   white-space: nowrap;
   transition: background 0.1s var(--ease), border-color 0.1s var(--ease);
@@ -233,6 +234,7 @@ button {
   background: var(--brand);
   border-color: transparent;
   color: var(--on-brand);
+  font-weight: 600;
 }
 .btn.primary:hover {
   background: var(--brand-hover);

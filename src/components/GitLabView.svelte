@@ -583,7 +583,7 @@
       {#if authMode === 'token'}
         <div class="row">
           <label for="gl-token">アクセストークン</label>
-          <input id="gl-token" class="input grow" type="password" autocomplete="off" placeholder={status?.tokenSaved ? '（保存済み。変更する場合だけ入力）' : 'glpat-…'} bind:value={token} />
+          <input id="gl-token" class="input grow" type="password" autocomplete="off" placeholder={status?.tokenSaved ? '保存済み：変更する場合だけ入力' : 'glpat-…'} bind:value={token} />
           <button class="btn primary small" disabled={!token.trim() || !urlInput.trim()} onclick={saveToken}>保存</button>
           {#if status?.tokenSaved}<button class="btn small" onclick={deleteToken}>削除</button>{/if}
         </div>
@@ -615,7 +615,7 @@
         <button class="btn small" disabled={!urlInput.trim()} onclick={check}><Icon name="refresh" size={16} />接続を確認</button>
         {#if checkMsg}<span class="okmsg"><Icon name="check" size={16} />{checkMsg}</span>{/if}
       </div>
-      <p class="note muted sec"><Icon name="shield" size={16} /><span>最初に通信するときに承認ダイアログが出ます（アプリを閉じるまで、この接続先だけ有効）。送るのはプロジェクト名・パス・ハッシュ・ブランチ名と認証情報だけで、開いている文書の内容やコメントは送りません。社内プロキシと証明書は Windows の設定をそのまま使います。</span></p>
+      <p class="note muted sec"><Icon name="shield" size={16} /><span>最初に通信するときに承認ダイアログが出ます。承認はこの接続先だけに、アプリを閉じるまで有効です。送るのはプロジェクト名・パス・ハッシュ・ブランチ名と認証情報だけで、開いている文書の内容やコメントは送りません。社内プロキシと証明書は Windows の設定をそのまま使います。</span></p>
     </section>
   {/if}
 
@@ -848,7 +848,7 @@
                     <td class="title" title={changeLabel(c)}>{changeLabel(c)}</td>
                   </tr>
                 {:else}
-                  <tr><td colspan="3" class="muted pad">{mrTotal === 0 ? '変更されたファイルはありません' : `条件に合う変更ファイルはありません（全 ${mrTotal} 件。絞り込みを解除すると表示されます）`}</td></tr>
+                  <tr><td colspan="3" class="muted pad">{mrTotal === 0 ? '変更されたファイルはありません' : `条件に合う変更ファイルはありません。絞り込みを解除すると全 ${mrTotal} 件を表示します`}</td></tr>
                 {/each}
                 {#if changes.length > mrShown}
                   <tr>

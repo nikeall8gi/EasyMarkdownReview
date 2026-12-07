@@ -79,6 +79,15 @@
     <rect x="63" y="1" width="48" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
     <rect x="72" y="10" width="30" height="13" rx="2" fill="#ececff" stroke="#9370db" /><rect x="72" y="41" width="30" height="13" rx="2" fill="#ececff" stroke="#9370db" />
     <path d="M87 23v15" stroke="var(--fg3)" /><path d="M84 35l3 4 3-4" fill="none" stroke="var(--fg3)" />
+  {:else if name === 'sync'}
+    <!-- 左：ソース、右：プレビュー。同じ箇所（帯）を両方に表示 -->
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <rect x="2" y="27" width="108" height="12" fill="var(--brand)" opacity=".14" />
+    {#each [8, 16, 24, 30, 36, 44, 52] as y, i}<text x="6" y={y + 3.5} font-size="5" fill="var(--fg3)">{i + 1}</text><rect x="13" {y} width={i % 3 === 1 ? 26 : 36} height="3.5" rx="1" fill={i === 0 ? '#9a6700' : 'var(--stroke1)'} />{/each}
+    <line x1="56" y1="4" x2="56" y2="60" stroke="var(--stroke1)" />
+    <rect x="62" y="7" width="34" height="6" rx="1" fill="var(--fg2)" />
+    {#each [18, 24, 30, 36, 46, 52] as y, i}<rect x="62" {y} width={i % 2 ? 30 : 44} height="3.5" rx="1" fill="var(--stroke1)" />{/each}
+    <path d="M50 33h12" stroke="var(--brand)" stroke-width="1.6" /><path d="M53 30l-3 3 3 3M59 30l3 3-3 3" fill="none" stroke="var(--brand)" stroke-width="1.6" />
   {:else if name === 'ctxmenu'}
     <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
     <rect x="8" y="10" width="14" height="17" rx="2" fill="var(--bg2)" stroke="var(--fg3)" /><text x="10" y="40" font-size="8" fill="var(--fg3)">.md</text>

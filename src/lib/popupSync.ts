@@ -35,7 +35,11 @@ export interface PopupState {
   extraCategories: string[];
 }
 
-export type ToPopup = { type: 'state'; state: PopupState } | { type: 'select'; id: string | null };
+export type ToPopup =
+  | { type: 'state'; state: PopupState }
+  | { type: 'select'; id: string | null }
+  /** メインのテキスト比較・ソース表示で画面中央に表示している行（ポップアップが追従する） */
+  | { type: 'follow'; tabId: string; left: number; right: number };
 
 export type FromPopup =
   | { type: 'hello' }

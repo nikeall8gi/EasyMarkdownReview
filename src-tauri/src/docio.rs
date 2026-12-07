@@ -150,7 +150,7 @@ pub fn read_text_file(path: &Path) -> Result<TextDoc, String> {
     let max = crate::limits::max_text_bytes();
     if meta.len() > max {
         return Err(format!(
-            "ファイルが大きすぎます（{} MB）。{} MB 以下のファイルを指定してください",
+            "ファイルが大きすぎます：{} MB。{} MB 以下のファイルを指定してください",
             meta.len() / 1024 / 1024,
             max / 1024 / 1024
         ));

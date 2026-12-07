@@ -1,4 +1,10 @@
 <script lang="ts">
+  /**
+   * スタート画面。ウィンドウの大きさに合わせて、スクロールしなくても全体が見えるように並べる。
+   * - 横に広いとき：左に「はじめる」カード、右に最近使った項目
+   * - 狭いとき：縦に並べ、最近使った項目は残りの高さに入る件数だけを表示（入りきらない分は「ほか N 件」）
+   */
+  import { onMount } from 'svelte';
   import { api, displayPath, shortName } from '../lib/api';
   import { app } from '../lib/state/app.svelte';
   import type { RecentItem } from '../lib/settings';
@@ -18,151 +24,239 @@
     if (h < 24) return `${h} 時間前`;
     return `${Math.round(h / 24)} 日前`;
   };
+
+  async function compareFolders() {
+    const a = await api.pickPaths(true, false, '左側（旧）のフォルダーを選択');
+    if (!a[0]) return;
+    const b = await api.pickPaths(true, false, '右側（新）のフォルダーを選択');
+    if (b[0]) app.openFolderCompare(a[0], b[0]);
+  }
+
+  // ---- 最近使った項目：入る件数だけ表示
+  const ROW = 44;
+  let box = $state<HTMLDivElement | null>(null);
+  let fit = $state(8);
+  let showAll = $state(false);
+  const recent = $derived(app.settings.recent);
+  const shown = $derived(showAll ? recent : recent.slice(0, Math.max(1, recent.length > fit ? fit - 1 : fit)));
+  const hidden = $derived(recent.length - shown.length);
+
+  onMount(() => {
+    if (!box) return;
+    const ro = new ResizeObserver(() => {
+      if (box) fit = Math.max(2, Math.floor(box.clientHeight / ROW));
+    });
+    ro.observe(box);
+    return () => ro.disconnect();
+  });
 </script>
 
 <div class="start">
-  <div class="inner">
-    <div class="hero">
-      <img src="/app-icon.svg" alt="" width="64" height="64" />
-      <div>
-        <h1>EasyMarkdownReview</h1>
-        <p class="muted">Markdown 資料を「見た目のまま」比較して、右クリックでレビューコメントを付けるアプリです。</p>
+  <div class="grid">
+    <section class="begin">
+      <div class="hero">
+        <img src="/app-icon.svg" alt="" width="56" height="56" />
+        <div>
+          <h1>EasyMarkdownReview</h1>
+          <p class="muted">Markdown を見た目のまま比較して、レビューコメントを付ける</p>
+        </div>
       </div>
-    </div>
 
-    <div class="cards">
-      <button class="card act" onclick={onOpenFiles}>
-        <Icon name="book" size={28} />
-        <strong>読む（プレビュー）</strong>
-        <span class="muted">1 つの Markdown を整形表示で読み、コメントします</span>
-      </button>
-      <button class="card act" onclick={onCompareFiles}>
-        <Icon name="compare" size={28} />
-        <strong>2 つのファイルを比較</strong>
-        <span class="muted">旧版と新版の違いを、赤字・取消線で表示します</span>
-      </button>
-      <button
-        class="card act"
-        onclick={async () => {
-          const a = await api.pickPaths(true, false, '左側（旧）のフォルダーを選択');
-          if (!a[0]) return;
-          const b = await api.pickPaths(true, false, '右側（新）のフォルダーを選択');
-          if (b[0]) app.openFolderCompare(a[0], b[0]);
-        }}
-      >
-        <Icon name="folderCompare" size={28} />
-        <strong>2 つのフォルダーを比較</strong>
-        <span class="muted">どのファイルが変わったかを一覧で確認します</span>
-      </button>
-      <button class="card act" onclick={() => app.openGitLab()}>
-        <Icon name="branch" size={28} />
-        <strong>GitLab の資料を比較</strong>
-        <span class="muted">リポジトリ上のファイルの版どうし、マージリクエストの変更を比較します</span>
-      </button>
-      <button class="card act help" onclick={() => (app.overlay = 'help')}>
-        <Icon name="help" size={28} />
-        <strong>はじめての方へ</strong>
-        <span class="muted">使い方と画面ツアー</span>
-      </button>
-    </div>
+      <div class="cards">
+        <button class="act" onclick={onOpenFiles}>
+          <Icon name="book" size={26} />
+          <strong>読む</strong>
+          <span class="muted">1 つの Markdown をプレビュー</span>
+        </button>
+        <button class="act" onclick={onCompareFiles}>
+          <Icon name="compare" size={26} />
+          <strong>2 つのファイルを比較</strong>
+          <span class="muted">違いを赤字・取消線で表示</span>
+        </button>
+        <button class="act" onclick={compareFolders}>
+          <Icon name="folderCompare" size={26} />
+          <strong>2 つのフォルダーを比較</strong>
+          <span class="muted">変わったファイルを一覧に</span>
+        </button>
+        <button class="act" onclick={() => app.openGitLab()}>
+          <Icon name="branch" size={26} />
+          <strong>GitLab の資料を比較</strong>
+          <span class="muted">版どうし・マージリクエスト</span>
+        </button>
+      </div>
 
-    <div class="drop">
-      <Icon name="fileMd" size={20} />
-      ファイルをこのウィンドウへ<strong>ドラッグ＆ドロップ</strong>：1 つならプレビュー、2 つなら比較、フォルダー 2 つならフォルダー比較
-    </div>
+      <div class="drop">
+        <Icon name="fileMd" size={20} />
+        <span>ここへドラッグ＆ドロップ：1 つならプレビュー、2 つなら比較</span>
+      </div>
 
-    {#if app.settings.recent.length}
+      <button class="first" onclick={() => (app.overlay = 'help')}>
+        <Icon name="help" size={18} />はじめての方へ：使い方と画面ツアー<Icon name="chevronRight" size={14} />
+      </button>
+    </section>
+
+    <section class="recentcol">
       <h2>最近使った項目</h2>
-      <ul class="recent">
-        {#each app.settings.recent as r}
-          <li>
-            <button onclick={() => openRecent(r)} title={r.paths.join('\n')}>
-              <Icon name={r.kind === 'compare' ? 'compare' : r.kind === 'folder' ? 'folderCompare' : 'book'} size={16} />
-              <span class="nm">{r.paths.map(shortName).join('  ⇔  ')}</span>
-              <span class="pth muted">{displayPath(r.paths[0])}</span>
-              <span class="ago muted">{ago(r.at)}</span>
-            </button>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-
-    <p class="keys muted">
-      <kbd>Alt</kbd>+<kbd>↓</kbd>/<kbd>↑</kbd> 次/前の差分　<kbd>Ctrl</kbd>+<kbd>M</kbd> コメント　<kbd>Ctrl</kbd>+<kbd>F</kbd> 検索　<kbd>Ctrl</kbd>+ホイール 文字サイズ　<kbd>F1</kbd> 使い方
-    </p>
+      <div class="box" bind:this={box} class:all={showAll}>
+        {#if recent.length}
+          <ul class="recent">
+            {#each shown as r (r.at + r.paths.join('|'))}
+              <li>
+                <button onclick={() => openRecent(r)} title={r.paths.join('\n')}>
+                  <Icon name={r.kind === 'compare' ? 'compare' : r.kind === 'folder' ? 'folderCompare' : 'book'} size={16} />
+                  <span class="txt">
+                    <span class="nm">{r.paths.map(shortName).join(' ⇔ ')}</span>
+                    <span class="pth muted">{displayPath(r.paths[0])}</span>
+                  </span>
+                  <span class="ago muted">{ago(r.at)}</span>
+                </button>
+              </li>
+            {/each}
+            {#if hidden > 0}
+              <li><button class="more" onclick={() => (showAll = true)}>ほか {hidden} 件を表示</button></li>
+            {:else if showAll && recent.length > fit}
+              <li><button class="more" onclick={() => (showAll = false)}>たたむ</button></li>
+            {/if}
+          </ul>
+        {:else}
+          <div class="empty muted">開いたファイルがここに並びます</div>
+        {/if}
+      </div>
+    </section>
   </div>
+
+  <p class="keys muted">
+    <kbd>Alt</kbd>+<kbd>↓</kbd> 次の差分　<kbd>Ctrl</kbd>+<kbd>M</kbd> コメント　<kbd>Ctrl</kbd>+<kbd>F</kbd> 検索　<kbd>Ctrl</kbd>+ホイール 文字サイズ　<kbd>F1</kbd> 使い方
+  </p>
 </div>
 
 <style>
   .start {
     height: 100%;
-    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     background: var(--canvas);
+    container-type: inline-size;
   }
-  .inner {
-    max-width: 920px;
+  .grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 20px 32px;
+    width: 100%;
+    max-width: 1320px;
     margin: 0 auto;
-    padding: 48px 32px;
+    padding: 28px 32px 8px;
+    /* どうしても入りきらない小さなウィンドウだけスクロール */
+    overflow-y: auto;
+  }
+  /* 横に広いときは 2 列（左：はじめる／右：最近使った項目） */
+  @container (min-width: 960px) {
+    .grid {
+      grid-template-columns: minmax(440px, 1fr) minmax(400px, 1.1fr);
+      grid-template-rows: minmax(0, 1fr);
+      padding-top: 40px;
+    }
+  }
+  .begin {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
   }
   .hero {
     display: flex;
     align-items: center;
-    gap: 18px;
-    margin-bottom: 28px;
+    gap: 14px;
+    margin-bottom: 6px;
   }
   h1 {
     margin: 0;
-    font-size: 28px;
+    font-size: 24px;
     font-weight: 600;
   }
   .hero p {
-    margin: 4px 0 0;
+    margin: 2px 0 0;
   }
   .cards {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
   .act {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 18px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-rows: auto auto;
+    column-gap: 12px;
+    align-items: center;
+    padding: 14px 16px;
     text-align: left;
     border: 1px solid var(--stroke2);
+    border-radius: var(--radius-l);
+    background: var(--bg1);
     color: var(--brand-fg);
-    cursor: pointer;
     transition: box-shadow 0.15s var(--ease), border-color 0.15s var(--ease);
+  }
+  .act :global(svg) {
+    grid-row: span 2;
   }
   .act strong {
     color: var(--fg1);
-    font-size: 15px;
+    font-size: 14.5px;
+    font-weight: 600;
   }
   .act span {
     font-size: 12.5px;
-    line-height: 1.6;
   }
   .act:hover {
     border-color: var(--brand-stroke);
     box-shadow: var(--shadow8);
   }
-  .act.help {
-    color: #f2610c;
-  }
   .drop {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: 16px 0 28px;
-    padding: 14px 16px;
+    padding: 12px 14px;
     border: 2px dashed var(--stroke1);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-l);
     color: var(--fg2);
+    font-size: 13px;
+  }
+  .first {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 8px;
+    padding: 6px 4px;
+    border: 0;
+    background: none;
+    color: #c2500a;
+    font-size: 13.5px;
+  }
+  .first:hover {
+    text-decoration: underline;
+  }
+  .recentcol {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
   }
   h2 {
-    font-size: 15px;
+    font-size: 14px;
+    font-weight: 600;
     margin: 0 0 8px;
+  }
+  .box {
+    flex: 1;
+    min-height: 88px;
+    overflow: hidden;
+  }
+  .box.all {
+    overflow-y: auto;
   }
   .recent {
     list-style: none;
@@ -170,7 +264,7 @@
     margin: 0;
     background: var(--bg1);
     border: 1px solid var(--stroke2);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-l);
     overflow: hidden;
   }
   .recent li + li {
@@ -181,7 +275,8 @@
     align-items: center;
     gap: 10px;
     width: 100%;
-    padding: 9px 14px;
+    height: 43px;
+    padding: 0 14px;
     border: 0;
     background: transparent;
     text-align: left;
@@ -190,25 +285,103 @@
   .recent button:hover {
     background: var(--bg-hover);
   }
-  .nm {
-    font-weight: 600;
-    white-space: nowrap;
+  .recent button :global(svg) {
+    flex: none;
+    color: var(--fg2);
   }
-  .pth {
+  .txt {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .nm,
+  .pth {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nm {
+    font-size: 13.5px;
+  }
+  .pth {
+    font-size: 11.5px;
+  }
+  .ago {
+    flex: none;
+    font-size: 12px;
+  }
+  .recent .more {
+    justify-content: center;
+    height: 36px;
+    color: var(--brand-fg);
+    font-size: 13px;
+  }
+  .empty {
+    padding: 18px;
+    border: 1px dashed var(--stroke1);
+    border-radius: var(--radius-l);
+    text-align: center;
+  }
+  .keys {
+    flex: none;
+    margin: 0;
+    padding: 8px 32px 14px;
+    text-align: center;
     font-size: 12px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .ago {
-    font-size: 12px;
-    white-space: nowrap;
+  /* 狭いとき・低いときは、カードを 1 行にして説明を省く */
+  @container (max-width: 760px) {
+    .grid {
+      padding: 18px 18px 6px;
+    }
+    .cards {
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
+    .act span,
+    .hero p {
+      display: none;
+    }
+    .act {
+      padding: 7px 14px;
+    }
+    .hero img {
+      width: 40px;
+      height: 40px;
+    }
+    h1 {
+      font-size: 20px;
+    }
+    .keys {
+      display: none;
+    }
   }
-  .keys {
-    margin-top: 28px;
-    font-size: 12.5px;
-    line-height: 2;
+  @media (max-height: 720px) {
+    .grid {
+      padding-top: 16px;
+      gap: 12px 32px;
+    }
+    .begin {
+      gap: 8px;
+    }
+    .act span,
+    .hero p {
+      display: none;
+    }
+    .act {
+      padding: 10px 14px;
+    }
+    .hero img {
+      width: 40px;
+      height: 40px;
+    }
+    /* 低いときは案内を省く（ドロップは画面のどこでもできる） */
+    .drop {
+      display: none;
+    }
   }
 </style>

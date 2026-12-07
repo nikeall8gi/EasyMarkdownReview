@@ -153,7 +153,7 @@
       </div>
       <div class="hbtns">
         <button class="btn small" onclick={onHelp}><Icon name="help" size={16} />ヘルプ</button>
-        <button class="btn small" onclick={onSettings}><Icon name="settings" size={16} />設定(<u>O</u>)…</button>
+        <button class="btn small" title="Alt+O" onclick={onSettings}><Icon name="settings" size={16} />設定…</button>
       </div>
     </header>
 
@@ -167,13 +167,13 @@
           {:else}
             <ComboInput kind="path" items={history.right} bind:value={tab.right} placeholder="パスを入力、参照、またはここへドラッグ＆ドロップ（省略するとプレビュー）" />
           {/if}
-          <button class="btn small" bind:this={browseBtn[row.side]} title="Alt+{row.bkey.toUpperCase()}" onclick={() => browse(row.side)}>参照(<u>{row.bkey.toUpperCase()}</u>)…</button>
+          <button class="btn small" bind:this={browseBtn[row.side]} title="Alt+{row.bkey.toUpperCase()}" onclick={() => browse(row.side)}>参照…</button>
         </div>
         <div class="line opts">
           {#if row.side === 'left'}
-            <label class="ck"><input type="checkbox" bind:checked={tab.leftReadonly} />読み取り専用(<u>A</u>)</label>
+            <label class="ck" title="Alt+A"><input type="checkbox" bind:checked={tab.leftReadonly} />読み取り専用</label>
           {:else}
-            <label class="ck"><input type="checkbox" bind:checked={tab.rightReadonly} />読み取り専用(<u>D</u>)</label>
+            <label class="ck" title="Alt+D"><input type="checkbox" bind:checked={tab.rightReadonly} />読み取り専用</label>
           {/if}
           {#if row.side === 'left'}
             <button class="btn subtle small" onclick={swap} title="1 番目と 2 番目を入れ替えます"><Icon name="swap" size={16} />1 番目と 2 番目を交換</button>
@@ -191,7 +191,7 @@
             <option value="all">*.*（すべてのファイル）</option>
           </select>
         </div>
-        <label class="ck"><input type="checkbox" bind:checked={tab.recursive} />サブフォルダーを含める(<u>I</u>)</label>
+        <label class="ck" title="Alt+I"><input type="checkbox" bind:checked={tab.recursive} />サブフォルダーを含める</label>
       </fieldset>
       <fieldset class:dim={bothDirs}>
         <legend>ファイル：比較方法</legend>
@@ -209,7 +209,7 @@
     <footer>
       <div class="msg" class:bad={/無効|できません/.test(message)} role="status">{message}</div>
       <div class="split">
-        <button class="btn primary" title="Alt+M / Enter" disabled={!canCompare} onclick={() => compare()}>比較(<u>M</u>)</button>
+        <button class="btn primary" title="Alt+M / Enter" disabled={!canCompare} onclick={() => compare()}>比較</button>
         <button class="btn primary drop" disabled={!canCompare} title="比較方法を選んで開く" aria-label="比較方法を選んで開く" onclick={compareMenu}><Icon name="chevronDown" size={14} /></button>
       </div>
       <button class="btn" onclick={() => app.closeTab(tab.id)}>キャンセル</button>
