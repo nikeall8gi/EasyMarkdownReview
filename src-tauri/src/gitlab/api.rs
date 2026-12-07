@@ -179,7 +179,11 @@ pub struct MergeRequest {
     pub source_branch: String,
     pub target_branch: String,
     pub author: Person,
+    /// 作成日時（一覧に「作成」として出す）
+    pub created_at: String,
     pub updated_at: String,
+    /// マージした日時（マージ済みのときだけ）
+    pub merged_at: Option<String>,
     pub web_url: String,
     pub diff_refs: Option<DiffRefs>,
     /// 変更ファイルの数（GitLab の差分の上限を超えると "1000+" のように + が付く）

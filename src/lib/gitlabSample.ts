@@ -66,6 +66,7 @@ const mr = (iid: number, title: string, src: string, dst: string, d: number, sta
   sourceBranch: src,
   targetBranch: dst,
   author: { name: '佐藤 花子', username: 'sato' },
+  createdAt: day(d - 2, 9),
   updatedAt: day(d, 15),
   webUrl: '',
 });

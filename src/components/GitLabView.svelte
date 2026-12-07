@@ -9,7 +9,7 @@
   import { onMount } from 'svelte';
   import { api, gitlabDocPath, NULL_SHA } from '../lib/api';
   import { app, type GitLabTab } from '../lib/state/app.svelte';
-  import type { GitLabMrChange, GitLabStatus, GitLabTreeItem } from '../lib/types';
+  import type { GitLabMergeRequest, GitLabMrChange, GitLabStatus, GitLabTreeItem } from '../lib/types';
   import { extMatches, filterTree, isMarkdownName, nameMatcher, type ExtFilter } from '../lib/fileFilter';
   import FileFilterBar from './FileFilterBar.svelte';
   import GraphCell from './GraphCell.svelte';
@@ -532,6 +532,15 @@
   };
 </script>
 
+{#snippet mrMeta(m: GitLabMergeRequest)}
+  <span class="mrmeta small">
+    <span class="who" title="作成者"><Icon name="user" size={14} /><b>{m.author.name || m.author.username}</b>{#if m.author.username}<span class="muted">@{m.author.username}</span>{/if}</span>
+    {#if m.createdAt}<span class="when" title="作成日時"><span class="lbl">作成</span>{fmtDate(m.createdAt)}</span>{/if}
+    {#if m.mergedAt}<span class="when" title="マージした日時"><span class="lbl merged">マージ</span>{fmtDate(m.mergedAt)}</span>
+    {:else if m.updatedAt}<span class="when" title="最後に更新された日時"><span class="lbl">更新</span>{fmtDate(m.updatedAt)}</span>{/if}
+  </span>
+{/snippet}
+
 {#snippet splitHandle()}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
@@ -811,7 +820,8 @@
             <button class="mrrow" class:sel={tab.mr?.mr.iid === m.iid} onclick={() => openMr(m.iid)}>
               <span class="iid">!{m.iid}</span>
               <span class="mt">{m.title}</span>
-              <span class="muted small">{m.sourceBranch} → {m.targetBranch}・{m.author.name}{m.updatedAt ? `・${fmtDate(m.updatedAt)}` : ''}</span>
+              <span class="muted small br">{m.sourceBranch} → {m.targetBranch}</span>
+              {@render mrMeta(m)}
             </button>
           {:else}
             <div class="muted pad">{tab.mrs ? 'マージリクエストがありません' : '読み込み中…'}</div>
@@ -823,6 +833,7 @@
         {#if tab.mr}
           <div class="mrhead">
             <strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong>
+            {@render mrMeta(tab.mr.mr)}
             <span class="muted small">{tab.mr.mr.sourceBranch} → {tab.mr.mr.targetBranch}　比較：<code>{tab.mr.baseSha.slice(0, 8)}</code>（マージ先）⇔ <code>{tab.mr.headSha.slice(0, 8)}</code>（変更後）</span>
             {#if mrOverLimit}<span class="muted small" title="GitLab の差分は {tab.mr.mr.changesCount} ファイルで打ち切られるため、両方の版のファイル一覧を突き合わせて全件を求めました">GitLab の差分の上限（{tab.mr.mr.changesCount}）を超えたため、ファイル一覧から全件を求めました（中身が同じまま移動したファイルは名前変更として表示）</span>{/if}
           </div>
@@ -1251,6 +1262,37 @@
     flex: 1;
     min-width: 140px;
     font-family: var(--code-font, monospace);
+  }
+  .mrmeta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+    color: var(--fg2);
+  }
+  .mrmeta .who {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--fg1);
+  }
+  .mrmeta .when {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .mrmeta .lbl {
+    font-size: 11px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: var(--bg2);
+    color: var(--fg2);
+  }
+  .mrmeta .lbl.merged {
+    background: var(--brand-bg2);
+    color: var(--brand-fg);
   }
   .mrhead {
     display: flex;

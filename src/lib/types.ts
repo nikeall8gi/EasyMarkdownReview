@@ -194,7 +194,11 @@ export interface GitLabMergeRequest {
   sourceBranch: string;
   targetBranch: string;
   author: { name: string; username: string };
+  /** 作成日時（古い GitLab や模擬データでは空のことがある） */
+  createdAt?: string;
   updatedAt: string;
+  /** マージした日時（マージ済みのときだけ） */
+  mergedAt?: string | null;
   webUrl: string;
   /** 変更ファイルの数（GitLab の差分の上限を超えると "1000+"） */
   changesCount?: string | null;
