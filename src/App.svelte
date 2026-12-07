@@ -146,6 +146,8 @@
     if (e.altKey && !ctrl && (k === 'ArrowLeft' || k === 'ArrowRight') && app.active?.kind !== 'compare') e.preventDefault();
 
     if (app.tourStep >= 0 || menubar?.isOpen()) return;
+    // 履歴の一覧（ComboInput）を開いている間の ↑↓・Enter・Esc は一覧の操作
+    if (e.target instanceof HTMLElement && e.target.getAttribute('aria-expanded') === 'true' && ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(k)) return;
     if (app.commentDialog || app.contextMenu || app.goToLineOpen) {
       if (k === 'F1') e.preventDefault();
       return;

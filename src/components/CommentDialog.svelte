@@ -18,6 +18,7 @@
   import type { Category } from '../lib/settings';
   import type { CommentAnchor, ReviewComment } from '../lib/types';
   import Icon from './Icon.svelte';
+  import ComboInput from './ComboInput.svelte';
 
   interface Props {
     anchor: CommentAnchor;
@@ -112,14 +113,12 @@
     <div class="meta">
       <label class="fld">
         <span>分類</span>
-        <span class="combo"><span class="dot" style="--c:{colorOf(category)}"></span><input id="cd-cat" class="input" list="cd-cat-list" bind:value={category} placeholder="選択または入力" autocomplete="off" /></span>
+        <span class="combo"><span class="dot" style="--c:{colorOf(category)}"></span><ComboInput id="cd-cat" items={catNames} bind:value={category} placeholder="選択または入力" /></span>
       </label>
       <label class="fld">
         <span>記入者（発言者）</span>
-        <span class="combo"><Icon name="user" size={14} /><input id="cd-author" class="input" list="cd-author-list" bind:value={who} placeholder="選択または入力" autocomplete="off" /></span>
+        <span class="combo"><Icon name="user" size={14} /><ComboInput id="cd-author" items={authorList} bind:value={who} placeholder="選択または入力" /></span>
       </label>
-      <datalist id="cd-cat-list">{#each catNames as n}<option value={n}></option>{/each}</datalist>
-      <datalist id="cd-author-list">{#each authorList as n}<option value={n}></option>{/each}</datalist>
     </div>
     <textarea class="textarea" rows="6" placeholder="コメントを入力（Markdown 可）" bind:value={body} bind:this={area}></textarea>
     {#if editing}
@@ -245,7 +244,7 @@
     align-items: center;
     gap: 6px;
   }
-  .combo .input {
+  .combo :global(.input) {
     flex: 1;
     min-width: 0;
   }

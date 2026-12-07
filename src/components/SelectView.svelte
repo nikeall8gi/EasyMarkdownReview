@@ -8,6 +8,7 @@
   import { api } from '../lib/api';
   import { app, type CompareView, type SelectTab } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
+  import ComboInput from './ComboInput.svelte';
 
   let { tab, onHelp, onSettings }: { tab: SelectTab; onHelp: () => void; onSettings: () => void } = $props();
 
@@ -162,9 +163,9 @@
         <div class="line">
           <span class="kind" class:bad={kinds[row.side] === 'none'}><Icon name={kindIcon(kinds[row.side])} size={16} /></span>
           {#if row.side === 'left'}
-            <input class="input" list="sel-hist-left" spellcheck="false" bind:this={leftInput} bind:value={tab.left} placeholder="パスを入力、参照、またはここへドラッグ＆ドロップ" />
+            <ComboInput kind="path" items={history.left} bind:input={leftInput} bind:value={tab.left} placeholder="パスを入力、参照、またはここへドラッグ＆ドロップ" />
           {:else}
-            <input class="input" list="sel-hist-right" spellcheck="false" bind:value={tab.right} placeholder="パスを入力、参照、またはここへドラッグ＆ドロップ（省略するとプレビュー）" />
+            <ComboInput kind="path" items={history.right} bind:value={tab.right} placeholder="パスを入力、参照、またはここへドラッグ＆ドロップ（省略するとプレビュー）" />
           {/if}
           <button class="btn small" bind:this={browseBtn[row.side]} title="Alt+{row.bkey.toUpperCase()}" onclick={() => browse(row.side)}>参照(<u>{row.bkey.toUpperCase()}</u>)…</button>
         </div>
@@ -180,8 +181,6 @@
         </div>
       </fieldset>
     {/each}
-    <datalist id="sel-hist-left">{#each history.left as p}<option value={p}></option>{/each}</datalist>
-    <datalist id="sel-hist-right">{#each history.right as p}<option value={p}></option>{/each}</datalist>
 
     <div class="groups">
       <fieldset class:dim={!bothDirs}>
@@ -282,7 +281,7 @@
     align-items: center;
     gap: 8px;
   }
-  .line .input {
+  .line :global(.input) {
     flex: 1;
     min-width: 0;
     font-family: var(--code-font);
