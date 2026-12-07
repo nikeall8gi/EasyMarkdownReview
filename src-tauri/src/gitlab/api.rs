@@ -4,7 +4,7 @@
 //! - ファイル（特定コミット）: `GET /projects/:id/repository/files/:path/raw?ref=:sha`
 //! - ファイルの履歴: `GET /projects/:id/repository/commits?ref_name=&path=`
 //! - フォルダーの中身: `GET /projects/:id/repository/tree?ref=&path=`（開いたフォルダーの 1 階層だけ）
-//! - マージリクエスト: `GET /projects/:id/merge_requests`・`/merge_requests/:iid`・`/merge_requests/:iid/diffs`
+//! - マージリクエスト: `GET /projects/:id/merge_requests`・`/merge_requests/:iid`・`/merge_requests/:iid/diffs`（失敗時は `/changes`・`/repository/compare`）
 //! - ログイン（ID・パスワード）: `POST /oauth/token`（grant_type=password）
 
 use super::http::{self, Response};
@@ -330,11 +330,16 @@ impl Client {
 
     /// ページ分割された一覧をすべて（上限 MAX_PAGES）取得する
     fn get_all<T: DeserializeOwned>(&self, path_and_query: &str) -> Result<Vec<T>, ApiError> {
+        self.get_all_n(path_and_query, 100)
+    }
+
+    /// 1 ページの件数を指定して、すべてのページを取得する
+    fn get_all_n<T: DeserializeOwned>(&self, path_and_query: &str, per_page: u32) -> Result<Vec<T>, ApiError> {
         let mut out = Vec::new();
         let sep = if path_and_query.contains('?') { '&' } else { '?' };
         let mut page = 1u32;
         loop {
-            let r = self.get(&format!("{}{}per_page=100&page={}", path_and_query, sep, page))?;
+            let r = self.get(&format!("{}{}per_page={}&page={}", path_and_query, sep, per_page, page))?;
             let mut items: Vec<T> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;
             let n = items.len();
             out.append(&mut items);
@@ -503,16 +508,30 @@ impl Client {
         if !is_full_sha(&base) || !is_full_sha(&head) {
             return Err(ApiError::from("マージリクエストのハッシュが正しくありません".to_string()));
         }
-        // GitLab 15.7 以降は /diffs、それより前は /changes
-        let changes = match self.get_all::<MrChange>(&format!("/api/v4/projects/{}/merge_requests/{}/diffs", p, iid)) {
+        // 変更ファイルの一覧。差分の計算でサーバーが失敗する（大きな MR・タイムアウトなど）ことがあるため、
+        // 1) /diffs（15.7 以降。1 ページを小さく）→ 2) /changes（15.7 より前）→ 3) 分岐点 ⇔ 最新 の compare の順に試す
+        let retry = |e: &ApiError| matches!(e.status, Some(404) | Some(500..=599));
+        let changes = match self.get_all_n::<MrChange>(&format!("/api/v4/projects/{}/merge_requests/{}/diffs", p, iid), 20) {
             Ok(c) => c,
-            Err(e) if e.status == Some(404) => {
-                let c: Changes = self.get_json(&format!("/api/v4/projects/{}/merge_requests/{}/changes", p, iid))?;
-                c.changes
-            }
+            Err(e) if retry(&e) => match self.get_json::<Changes>(&format!("/api/v4/projects/{}/merge_requests/{}/changes", p, iid)) {
+                Ok(c) => c.changes,
+                Err(e) if retry(&e) => self.compare_files(&p, &base, &head)?,
+                Err(e) => return Err(e),
+            },
             Err(e) => return Err(e),
         };
         Ok(MergeRequestDetail { mr, base_sha: base, head_sha: head, changes })
+    }
+
+    /// 2 つのコミットの間で変わったファイル（straight=true: from ⇔ to をそのまま比べる）
+    fn compare_files(&self, p: &str, from: &str, to: &str) -> Result<Vec<MrChange>, ApiError> {
+        #[derive(Deserialize)]
+        struct Compare {
+            #[serde(default)]
+            diffs: Vec<MrChange>,
+        }
+        let c: Compare = self.get_json(&format!("/api/v4/projects/{}/repository/compare?from={}&to={}&straight=true", p, from, to))?;
+        Ok(c.diffs)
     }
 }
 
