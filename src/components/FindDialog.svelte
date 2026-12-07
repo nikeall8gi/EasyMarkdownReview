@@ -194,36 +194,36 @@
   <div class="body">
     <div class="fields">
       <label class="field">
-        <span>検索する文字列(<u>N</u>):</span>
+        <span title="Alt+N">検索する文字列</span>
         <ComboInput items={findHistory} bind:input bind:value={text} oninput={() => ((result = null), (message = ''))} />
       </label>
       {#if replaceMode}
         <label class="field">
-          <span>置換後の文字列(<u>P</u>):</span>
+          <span title="Alt+P">置換後の文字列</span>
           <ComboInput items={replaceHistory} bind:input={replaceInput} bind:value={replacement} disabled={!canReplace} />
         </label>
       {/if}
 
       <div class="checks">
-        <label><input type="checkbox" bind:checked={wholeWord} />単語単位で探す(<u>W</u>)</label>
-        <label><input type="checkbox" bind:checked={caseSensitive} />大文字と小文字を区別する(<u>C</u>)</label>
-        <label><input type="checkbox" bind:checked={regexp} />正規表現(<u>E</u>)</label>
-        <label><input type="checkbox" bind:checked={noWrap} />最後まで検索した後ループしない(<u>O</u>)</label>
+        <label title="Alt+W"><input type="checkbox" bind:checked={wholeWord} />単語単位で探す</label>
+        <label title="Alt+C"><input type="checkbox" bind:checked={caseSensitive} />大文字と小文字を区別する</label>
+        <label title="Alt+E"><input type="checkbox" bind:checked={regexp} />正規表現</label>
+        <label title="Alt+O"><input type="checkbox" bind:checked={noWrap} />最後まで検索したら止める</label>
         {#if !replaceMode}
-          <label><input type="checkbox" bind:checked={keepOpen} />このダイアログ ボックスを閉じない(<u>D</u>)</label>
+          <label title="Alt+D"><input type="checkbox" bind:checked={keepOpen} />検索後もこの画面を閉じない</label>
         {/if}
       </div>
       {#if replaceMode && !canReplace}
-        <p class="note">置換はテキスト比較・ソース表示の編集モードで使えます（設定 → 一般 → 編集モード）。</p>
+        <p class="note">置換は 設定 → 一般 →「編集モード」をオンにすると使えます</p>
       {/if}
     </div>
     <div class="buttons">
-      <button class="btn primary" disabled={!text || !!regexError} onclick={() => findAndMaybeClose(1)}>次を検索(<u>F</u>)</button>
+      <button class="btn primary" disabled={!text || !!regexError} title="Enter / Alt+F" onclick={() => findAndMaybeClose(1)}>次を検索</button>
       {#if replaceMode}
-        <button class="btn" disabled={!text || !canReplace || !!regexError} onclick={() => doReplace(false)}>置換(<u>R</u>)</button>
-        <button class="btn" disabled={!text || !canReplace || !!regexError} onclick={() => doReplace(true)}>すべて置換(<u>A</u>)</button>
+        <button class="btn" disabled={!text || !canReplace || !!regexError} title="Alt+R" onclick={() => doReplace(false)}>置換</button>
+        <button class="btn" disabled={!text || !canReplace || !!regexError} title="Alt+A" onclick={() => doReplace(true)}>すべて置換</button>
       {:else}
-        <button class="btn" disabled={!text || !!regexError} onclick={() => findAndMaybeClose(-1)}>前を検索(<u>P</u>)</button>
+        <button class="btn" disabled={!text || !!regexError} title="Alt+P" onclick={() => findAndMaybeClose(-1)}>前を検索</button>
       {/if}
       <button class="btn" onclick={() => close()}>キャンセル</button>
     </div>

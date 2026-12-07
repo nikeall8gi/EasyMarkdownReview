@@ -5,6 +5,7 @@
   import { app } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
   import GraphCell from './GraphCell.svelte';
+  import SettingsArt from './SettingsArt.svelte';
   import type { IconName } from '../lib/icons';
   import { branchKind, graphColor, layoutGraph } from '../lib/gitGraph';
   import { changeKind, changeLabel } from '../lib/gitlabCsv';
@@ -79,8 +80,8 @@
       icon: 'shield',
       cls: 'g1',
       items: [
-        ['ファイルを書き換えてしまうことは？', '既定は閲覧専用なので書き換えません。編集したいときだけ 設定 → 一般 →「編集モード」をオンにします。'],
-        ['資料の内容がインターネットへ送られることは？', 'ありません。通信するのは、確認で許可した社内 GitLab だけです（文書の内容は送りません）。外部リンクも、許可したときだけブラウザーで開きます。'],
+        ['ファイルを書き換えてしまうことは？', '既定は閲覧専用で書き換えない、編集は 設定 → 一般 →「編集モード」'],
+        ['資料の内容がインターネットへ送られることは？', '送らない、通信は許可した社内 GitLab だけ（内容は送らない）'],
       ],
     },
     {
@@ -88,8 +89,8 @@
       icon: 'windows',
       cls: 'g2',
       items: [
-        ['エクスプローラーの右クリックに出てきません', '設定 →「Windows 連携」で右クリックメニューを追加します。Windows 11 では「その他のオプションを確認」（Shift+F10）の中に出ます。'],
-        ['タスクバーにピン留めできません', 'スタートメニューのアイコン、または起動中のタスクバーのアイコンを右クリック →「タスクバーにピン留めする」を選んでください。'],
+        ['エクスプローラーの右クリックに出てきません', '設定 →「Windows 連携」で追加、Windows 11 は「その他のオプションを確認」の中'],
+        ['タスクバーにピン留めできません', '起動中のタスクバーのアイコンを右クリック →「タスクバーにピン留めする」'],
       ],
     },
     {
@@ -97,8 +98,8 @@
       icon: 'comment',
       cls: 'g1',
       items: [
-        ['前回の指摘が直ったか確かめたい', '旧と新を比較し、コメント一覧の取り込みボタンで前回の書き出し md を読み込みます。新（右）に付けると、直った箇所を見ながら対応済みにできます。'],
-        ['書き出した md をどこに置くか決めたい', '設定 →「過去の指摘」で保存・検索するフォルダーを指定します。開いたときに自動で探すこともできます。'],
+        ['前回の指摘が直ったか確かめたい', '旧と新を比較し、一覧の取り込みボタンで前回の md を読み込む'],
+        ['書き出した md をどこに置くか決めたい', '設定 →「過去の指摘」で保存・検索するフォルダーを指定'],
       ],
     },
     {
@@ -106,11 +107,11 @@
       icon: 'branch',
       cls: 'g2',
       items: [
-        ['履歴のハッシュで「この版に…ありません」と出る', 'そのコミットではファイルが削除・名前変更されているか、別ブランチのコミットです。● の付いたコミットを選んでください。'],
-        ['ブランチの流れが、どのファイルでも同じ', '流れはリポジトリ全体の図です。選んだファイルを変えたコミットだけ ● で示します。'],
-        ['変更ファイルが 1000 件で止まる？', '止まりません。GitLab の差分が「1000+」で打ち切られたときは、ファイル一覧から全件を求めます。'],
-        ['取得に時間がかかる', '件数と残り時間がバーで出ます。［中止］で止められます。'],
-        ['もっと大きな一覧・ファイルを扱いたい', 'メモリ 16GB 以上の PC なら、設定 →「メモリ」を大容量にすると上限が増えます。'],
+        ['履歴のハッシュで「この版に…ありません」と出る', '削除・名前変更されたか別ブランチの版、● の付いたコミットを選ぶ'],
+        ['ブランチの流れが、どのファイルでも同じ', '流れはリポジトリ全体の図、選んだファイルを変えた版だけ ●'],
+        ['変更ファイルが 1000 件で止まる？', '止まらない、打ち切られたときはファイル一覧から全件を求める'],
+        ['取得に時間がかかる', '件数と残り時間がバーで出る、［中止］で止められる'],
+        ['もっと大きな一覧・ファイルを扱いたい', '16GB 以上の PC なら 設定 →「メモリ」を大容量に'],
       ],
     },
     {
@@ -118,9 +119,9 @@
       icon: 'eye',
       cls: 'g3',
       items: [
-        ['図（Mermaid）が表示されません', '自動補正でも直せない書き方のときは、エラーと元の記述を表示します。設定 →「Mermaid 図」で自動補正を切り替えられます。'],
-        ['エラーの詳しい内容を見たい', '設定 →「バージョン情報」の「エラーログ」から開けます。PC 内に残すだけで送信しません。'],
-        ['動作が重いときは', '点滅を「点滅しない」に、「同じ行を折りたたむ」をオンにすると軽くなります。図は画面に出ている分だけ描きます。'],
+        ['図（Mermaid）が表示されません', '直せない書き方はエラーと元の記述を表示、自動補正は 設定 →「Mermaid 図」'],
+        ['エラーの詳しい内容を見たい', '設定 →「バージョン情報」の「エラーログ」（PC 内だけ、送信しない）'],
+        ['動作が重いときは', '点滅を「点滅しない」に、「同じ行を折りたたむ」をオンに'],
       ],
     },
   ];
@@ -151,7 +152,7 @@
 
     <div class="body">
       {#if cur === 'start'}
-        <p class="lead">Markdown の資料を<b>見た目のまま比較</b>し、<b>コメント</b>を付けて<b>書き出す</b>アプリです。3 ステップで使えます。</p>
+        <p class="lead">Markdown を見た目のまま比較して、コメントを書き出すアプリ</p>
         <div class="flow">
           <div class="fstep card">
             <span class="no">1</span>
@@ -162,7 +163,7 @@
               <div class="mrow"><Icon name="fileMd" size={14} />仕様書_v2.md</div>
               <div class="drop">ここへドラッグ＆ドロップ</div>
             </div>
-            <p>ドラッグ＆ドロップ（1 つ＝読む、2 つ＝比較）か、左上の［開く］</p>
+            <p>1 つなら読む、2 つなら比較</p>
           </div>
           <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={24} /></span>
           <div class="fstep card">
@@ -173,7 +174,7 @@
               <div><span class="ln">メモリ 4GB</span><span class="ln del">10MB まで</span></div>
               <div><span class="ln">メモリ <span class="ins">8GB</span></span><span class="ln chg">50MB まで</span></div>
             </div>
-            <p>変わった所が色付きで出ます。<kbd>Alt</kbd>+<kbd>↓</kbd> で次の差分へ</p>
+            <p>変わった所に色、<kbd>Alt</kbd>+<kbd>↓</kbd> で次へ</p>
           </div>
           <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={24} /></span>
           <div class="fstep card">
@@ -185,58 +186,78 @@
               <div class="mrow"><span class="cat" style="background:#0F6CBD">質問</span>上限を上げた理由は？</div>
               <div class="mrow exp"><Icon name="export" size={14} />Markdown で書き出し</div>
             </div>
-            <p>右クリック →「コメントを追加」。一覧から書き出し</p>
+            <p>右クリック →「コメントを追加」</p>
           </div>
         </div>
 
         <h3 class="sub">画面の見方</h3>
         <div class="layout">
-          <div class="col l"><b><span class="dot">①</span>フォルダーツリー</b><span>ダブルクリックで開く。右クリックで「左側として選択」→「比較」</span></div>
+          <div class="col l"><span class="ttl"><span class="dot">①</span>フォルダーツリー</span><span>ダブルクリックで開く</span></div>
           <div class="col c">
-            <b><span class="dot">②</span>比較・プレビュー</b>
-            <div class="cstack"><span class="cbox">上：テキスト比較</span><span class="cbox pv">下：プレビュー差分（Ctrl+J で開閉）</span></div>
+            <span class="ttl"><span class="dot">②</span>比較・プレビュー</span>
+            <div class="cstack"><span class="cbox">上：テキスト比較</span><span class="cbox pv">下：プレビュー差分（Ctrl+J）</span></div>
           </div>
-          <div class="col r"><b><span class="dot">③</span>コメント一覧</b><span>クリックで該当箇所へ。書き出しもここ</span></div>
+          <div class="col r"><span class="ttl"><span class="dot">③</span>コメント一覧</span><span>クリックで該当箇所へ</span></div>
         </div>
 
         <div class="tips">
           <div class="tip card">
             <Icon name="filter" size={20} />
             <div>
-              <b>絞り込み</b>
-              <span>ツリー・フォルダー比較・GitLab の一覧は、<b>拡張子</b>と<b>名前</b>（例: <code>仕様*.md</code>）で絞り込めます。</span>
+              <span class="ttl">絞り込み</span>
+              <span>ツリー・フォルダー比較・GitLab の一覧は、拡張子と名前（<code>仕様*.md</code>）で絞り込める</span>
             </div>
           </div>
           <div class="tip card">
             <Icon name="sparkle" size={20} />
             <div>
-              <b>画面ツアー</b>
-              <span>サンプル資料を開いて、実際の画面で 1 つずつ案内します（終わると閉じます）。</span>
+              <span class="ttl">画面ツアー</span>
+              <span>サンプル資料で、実際の画面を 1 つずつ案内</span>
             </div>
           </div>
           <div class="tip card">
             <Icon name="help" size={20} />
             <div>
-              <b>いつでも <kbd>F1</kbd></b>
-              <span>この使い方は <kbd>F1</kbd> か右上の「使い方」で開けます。</span>
+              <span class="ttl">いつでも <kbd>F1</kbd></span>
+              <span>右上の「使い方」からも開ける</span>
               {#if onSample}<button class="btn small" onclick={onSample}><Icon name="book" size={16} />サンプルで試す</button>{/if}
             </div>
           </div>
         </div>
       {:else if cur === 'read'}
-        <p class="lead">Markdown の記号をそのまま比べても分かりにくいため、<b>プレビュー上で変化点に色を付けて</b>表示します。</p>
+        <p class="lead">記号のままではなく、プレビューの上で変わった所に色を付ける</p>
         <div class="legend">
           <div class="lg card">
             <h3><Icon name="code" />テキスト（WinMerge 形式）</h3>
-            <p><span class="hl-y">黄色の行</span>＝差分のある行、<span class="hl-r">赤色の行</span>＝いま選択中の差分。左端の縦バーは差分の位置（クリックで移動）。</p>
+            <div class="lgrow">
+              <SettingsArt name="view-text" />
+              <ul class="pts">
+                <li><span class="hl-y">黄色</span> 差分のある行</li>
+                <li><span class="hl-r">赤</span> いま選んでいる差分</li>
+                <li>左端のバーをクリックで移動</li>
+              </ul>
+            </div>
           </div>
           <div class="lg card">
             <h3><Icon name="columns" />並列</h3>
-            <p>旧（左）と新（右）のプレビューを段落ごとに横に並べます。変わった段落は<b class="red">左に赤い線</b>、変わった文字は<span class="ins">赤字＋下線</span>、消えた文字は<span class="del">赤の取消線</span>。左右の境目をドラッグすると幅を変えられます（ダブルクリックで半分ずつ）。</p>
+            <div class="lgrow">
+              <SettingsArt name="view-side" />
+              <ul class="pts">
+                <li><span class="ins">赤字＋下線</span> 増えた文字</li>
+                <li><span class="del">取消線</span> 消えた文字</li>
+                <li>左右の境目をドラッグで幅を変更</li>
+              </ul>
+            </div>
           </div>
           <div class="lg card">
             <h3><Icon name="strike" />見え消し</h3>
-            <p>新しい文書 1 枚の中に、削除された文字を<span class="del">取消線</span>で残して表示します。紙の「見え消し修正」と同じ読み方です。</p>
+            <div class="lgrow">
+              <SettingsArt name="view-inline" />
+              <ul class="pts">
+                <li>新しい文書 1 枚に、消えた文字を<span class="del">取消線</span>で残す</li>
+                <li>紙の見え消し修正と同じ読み方</li>
+              </ul>
+            </div>
           </div>
           <div class="lg card">
             <h3><Icon name="diagram" />Mermaid 図</h3>
@@ -245,7 +266,10 @@
               <span class="mmbox m-del">削除した図形</span>
               <span class="mmbox m-chg"><span class="del">課</span><span class="ins">部</span>長が承認</span>
             </div>
-            <p><b>変わった文字だけ</b>に下線・取消線。文字が変わった図形は<b class="orange">橙の枠</b>。見え消しでは<b>図をクリック</b>で変更前の図、右上の［拡大］で大きく表示。</p>
+            <ul class="pts">
+              <li>変わった文字だけに下線・取消線、図形は<span class="orange">橙の枠</span></li>
+              <li>図をクリックで変更前の図、［拡大］で大きく</li>
+            </ul>
           </div>
           <div class="lg card">
             <h3><Icon name="bookmark" />ブックマーク</h3>
@@ -253,11 +277,25 @@
               <div class="bmrow"><span class="bmg"></span><span class="bmno">11</span><span>- 立替経費精算</span></div>
               <div class="bmrow on"><span class="bmg"><Icon name="bookmark" size={12} /></span><span class="bmno">12</span><span>## 3. 承認フロー</span></div>
             </div>
-            <p><b>行番号の左をクリック</b>（<kbd>Ctrl</kbd>+<kbd>F2</kbd>）で印。<kbd>F2</kbd> で次の印へ。ツールバーの［ブックマーク］で一覧から移動。</p>
+            <ul class="pts">
+              <li>行番号の左をクリックで印（<kbd>Ctrl</kbd>+<kbd>F2</kbd>）</li>
+              <li><kbd>F2</kbd> で次の印、［ブックマーク］で一覧</li>
+            </ul>
+          </div>
+          <div class="lg card">
+            <h3><Icon name="columns" />ソースと並べる</h3>
+            <div class="lgrow">
+              <SettingsArt name="sync" />
+              <ul class="pts">
+                <li>1 ファイルの「分割」で、ソースとプレビューを並べる</li>
+                <li>片方を動かすと、もう片方も同じ箇所へ</li>
+                <li>別ウィンドウのプレビューもついてくる</li>
+              </ul>
+            </div>
           </div>
         </div>
       {:else if cur === 'comment'}
-        <p class="lead">気になる箇所に<b>コメント</b>を付け、最後に<b>表にして書き出し</b>ます。</p>
+        <p class="lead">気になる所にコメントを付けて、表にして書き出す</p>
         <div class="flow four">
           <div class="fstep card">
             <span class="no">1</span>
@@ -267,7 +305,7 @@
               <div class="mrow hit"><Icon name="commentAdd" size={14} />コメントを追加</div>
               <div class="mrow">左側として選択</div>
             </div>
-            <p>行・段落を右クリック（<kbd>Ctrl</kbd>+<kbd>M</kbd>）。範囲を選んでおくと「該当箇所」になります</p>
+            <p>または <kbd>Ctrl</kbd>+<kbd>M</kbd></p>
           </div>
           <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={22} /></span>
           <div class="fstep card">
@@ -277,7 +315,7 @@
               <div class="chips">
                 <span class="cat" style="background:#D13438">指摘</span><span class="cat off">質問</span><span class="cat off">提案</span><span class="cat off">誤字脱字</span>
               </div>
-              <div class="txt">推奨と必須の違いを書いてください。</div>
+              <div class="txt">推奨と必須の違いを書いてください</div>
             </div>
             <p><kbd>Alt</kbd>+<kbd>1</kbd>〜<kbd>9</kbd> で分類、<kbd>Ctrl</kbd>+<kbd>Enter</kbd> で保存</p>
           </div>
@@ -289,7 +327,7 @@
               <div class="mrow"><span class="cat" style="background:#D13438">指摘</span>8 行目</div>
               <div class="mrow done"><span class="cat" style="background:#0F6CBD">質問</span>15 行目<Icon name="check" size={14} /></div>
             </div>
-            <p>クリックで該当箇所へ、✓ で対応済み。ダブルクリックで<b>対応内容</b>を記入</p>
+            <p>クリックで該当箇所へ、✓ で対応済み</p>
           </div>
           <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={22} /></span>
           <div class="fstep card">
@@ -300,30 +338,30 @@
               <div class="tr"><span>指摘</span><span>推奨と必須…</span><span>追記済</span></div>
               <div class="tr"><span>質問</span><span>上限を上げ…</span><span></span></div>
             </div>
-            <p>「Markdown で書き出し」で表にして保存（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>）。コピーもできます</p>
+            <p>表にして保存（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>）</p>
           </div>
         </div>
         <div class="tips">
-          <div class="tip card"><Icon name="save" size={20} /><div><b>自動で保存</b><span>同じファイル（同じ組み合わせ）を開くと復元します。保存先はこの PC の中だけです。</span></div></div>
-          <div class="tip card"><Icon name="user" size={20} /><div><b>記入者名</b><span>既定は Windows のログイン名です（設定 → 一般 → ユーザー名）。</span></div></div>
-          <div class="tip card"><Icon name="import" size={20} /><div><b>過去の指摘を取り込む</b><span>書き出した md を一覧の <Icon name="import" size={12} /> から読み戻し。表で直した状態・対応も反映。</span></div></div>
-          <div class="tip card"><Icon name="tag" size={20} /><div><b>分類は自由に</b><span>指摘・質問・提案・誤字脱字・要確認。設定で名前と色を変えられます。</span></div></div>
+          <div class="tip card"><Icon name="save" size={20} /><div><span class="ttl">自動で保存</span><span>同じファイルを開くと復元（この PC の中だけ）</span></div></div>
+          <div class="tip card"><Icon name="user" size={20} /><div><span class="ttl">記入者名</span><span>既定は Windows のログイン名</span></div></div>
+          <div class="tip card"><Icon name="import" size={20} /><div><span class="ttl">過去の指摘を取り込む</span><span>書き出した md を一覧の <Icon name="import" size={12} /> から読み戻す</span></div></div>
+          <div class="tip card"><Icon name="tag" size={20} /><div><span class="ttl">分類は自由に</span><span>名前と色は設定で変えられる</span></div></div>
         </div>
       {:else if cur === 'gitlab'}
-        <p class="lead">社内 GitLab のファイルを<b>clone せずに</b>比較できます。［ファイル］→［GitLab から開く］（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>）。</p>
+        <p class="lead">社内 GitLab のファイルを clone せずに比較（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>）</p>
         <div class="flow">
           <div class="fstep card small-step">
             <span class="no">1</span>
             <span class="big"><Icon name="settings" size={24} /></span>
             <h3>接続設定</h3>
-            <p>GitLab の URL と、<b>アクセストークン</b>（スコープ <code>read_api</code>）か <b>ID とパスワード</b></p>
+            <p>URL と、トークン（<code>read_api</code>）か ID・パスワード</p>
           </div>
           <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={22} /></span>
           <div class="fstep card small-step">
             <span class="no">2</span>
             <span class="big"><Icon name="shield" size={24} /></span>
             <h3>通信を許可</h3>
-            <p>最初だけ確認が出ます。許可中はステータスバーが「外部通信: GitLab のみ許可中」</p>
+            <p>最初だけ確認、許可中は下に「GitLab のみ許可中」</p>
           </div>
           <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={22} /></span>
           <div class="fstep card small-step">
@@ -337,7 +375,7 @@
         <h3 class="sub">読み込むと、こう表示されます（サンプル）</h3>
         <div class="glshots">
           <figure class="shot card">
-            <figcaption><Icon name="compare" size={16} /><b>ファイルを比較</b><span class="muted">ファイルを選ぶ → 版を 2 つ選ぶ →［比較］</span></figcaption>
+            <figcaption><Icon name="compare" size={16} /><span class="ttl">ファイルを比較</span><span class="muted">ファイル → 版を 2 つ →［比較］</span></figcaption>
             <div class="scr">
               <div class="stree">
                 <div class="mrow"><Icon name="folderOpen" size={14} />docs</div>
@@ -356,14 +394,14 @@
                 {/each}
               </div>
             </div>
-            <p class="cap">右の<b>ブランチの流れ</b>で枝分かれとマージが分かります。● は選んだファイルを変えたコミットです。ブランチは一覧から選びます（上の欄で絞り込み）。ハッシュの直接入力、［手元のファイルと比較…］もできます。</p>
+            <p class="cap">● は選んだファイルを変えたコミット、枝分かれとマージも見える</p>
           </figure>
           <figure class="shot card">
-            <figcaption><Icon name="merge" size={16} /><b>マージリクエスト</b><span class="muted">選ぶ → 変更ファイルをダブルクリック</span></figcaption>
+            <figcaption><Icon name="merge" size={16} /><span class="ttl">マージリクエスト</span><span class="muted">選ぶ → 変更ファイルをダブルクリック</span></figcaption>
             <div class="scr">
               <div class="stree">
                 {#each SAMPLE_MRS as m, i}
-                  <div class="mrrow" class:sel={i === 0}><b>!{m.iid}</b> {m.title}<span class="muted">{m.sourceBranch} → {m.targetBranch}</span><span class="muted mrwho"><Icon name="user" size={12} />{m.author.name} @{m.author.username}・作成 {m.createdAt?.slice(5, 10).replace('-', '/')}・更新 {m.updatedAt.slice(5, 10).replace('-', '/')}</span></div>
+                  <div class="mrrow" class:sel={i === 0}>!{m.iid} {m.title}<span class="muted">{m.sourceBranch} → {m.targetBranch}</span><span class="muted mrwho"><Icon name="user" size={12} />{m.author.name} @{m.author.username}・作成 {m.createdAt?.slice(5, 10).replace('-', '/')}・更新 {m.updatedAt.slice(5, 10).replace('-', '/')}</span></div>
                 {/each}
               </div>
               <div class="schanges">
@@ -373,10 +411,10 @@
                 {/each}
               </div>
             </div>
-            <p class="cap">一覧には作成者と作成日・更新日（マージ済みはマージ日）が出ます。変更ファイルは番号と「追加・変更・削除・名前変更」の印付きで並び、件数も出ます。ダブルクリックで「マージ先 ⇔ 変更後」を比較、［CSV に書き出す…］で一覧を保存できます。</p>
+            <p class="cap">ダブルクリックで「マージ先 ⇔ 変更後」を比較、CSV にも書き出せる</p>
           </figure>
           <figure class="shot card fshot">
-            <figcaption><Icon name="folderCompare" size={16} /><b>フォルダー比較</b><span class="muted">マージリクエスト、または版を 2 つ選んで［フォルダー比較］</span></figcaption>
+            <figcaption><Icon name="folderCompare" size={16} /><span class="ttl">フォルダー比較</span><span class="muted">版を 2 つ選んで［フォルダー比較］</span></figcaption>
             <div class="scr">
               <div class="schanges">
                 <div class="mrow"><Icon name="folder" size={14} />廃止<span class="kind fst k-削除">左側のみ</span></div>
@@ -385,34 +423,34 @@
                 <div class="mrow"><Icon name="fileMd" size={14} />要件定義書.md<span class="kind fst k-変更">テキストが異なる</span></div>
               </div>
             </div>
-            <p class="cap">2 つの版の同じフォルダーを比べます。<b>消えたフォルダー・増えたフォルダーは 1 行</b>で出て、ダブルクリックで中身を確認できます。</p>
+            <p class="cap">消えた・増えたフォルダーは 1 行、ダブルクリックで中身</p>
           </figure>
           <figure class="shot card fshot">
-            <figcaption><Icon name="swap" size={16} /><b>左右を個別に指定</b><span class="muted">左右それぞれ ブランチ → ファイル → 版</span></figcaption>
+            <figcaption><Icon name="swap" size={16} /><span class="ttl">左右を個別に指定</span><span class="muted">左右それぞれ ブランチ → ファイル → 版</span></figcaption>
             <div class="scr">
               <div class="schanges">
                 <div class="mrow"><span class="kind fst k-変更">左</span><Icon name="branch" size={14} />release/1.0<code>a1b2c3d4</code><Icon name="fileMd" size={14} />docs/仕様.md</div>
                 <div class="mrow"><span class="kind fst k-追加">右</span><Icon name="branch" size={14} />feature/x<code>d4e5f6a7</code><Icon name="fileMd" size={14} />docs/新仕様.md</div>
               </div>
             </div>
-            <p class="cap">ブランチ・版・ファイルが<b>左右で違っても</b>比べられます。すべて一覧から選びます。</p>
+            <p class="cap">ブランチ・版・ファイルが左右で違っても比べられる</p>
           </figure>
         </div>
         <div class="tips">
-          <div class="tip card"><Icon name="lock" size={20} /><div><b>読み取り専用</b><span>GitLab のファイルは書き換えません。コメント・書き出しは手元のファイルと同じです。</span></div></div>
-          <div class="tip card"><Icon name="shield" size={20} /><div><b>送るのは最小限</b><span>プロジェクト名・パス・ハッシュと認証情報だけ。資料の内容やコメントは送りません。</span></div></div>
-          <div class="tip card"><Icon name="columns" size={20} /><div><b>欄の幅を変える</b><span>左右の境目をドラッグすると、長いブランチ名も見える幅にできます（ダブルクリックで戻す）。</span></div></div>
+          <div class="tip card"><Icon name="lock" size={20} /><div><span class="ttl">読み取り専用</span><span>GitLab のファイルは書き換えない</span></div></div>
+          <div class="tip card"><Icon name="shield" size={20} /><div><span class="ttl">送るのは最小限</span><span>パス・ハッシュ・認証情報だけ、資料の内容は送らない</span></div></div>
+          <div class="tip card"><Icon name="columns" size={20} /><div><span class="ttl">欄の幅を変える</span><span>境目をドラッグ、ダブルクリックで戻す</span></div></div>
           <div class="tip card">
             <Icon name="eye" size={20} />
             <div>
-              <b>サンプル画面で試す</b>
-              <span>接続していなくても、読み込んだときの画面を操作して見られます（通信しません）。</span>
+              <span class="ttl">サンプル画面で試す</span>
+              <span>接続しなくても画面を試せる（通信しない）</span>
               <button class="btn small" onclick={() => { app.overlay = 'none'; app.openGitLabSample('file'); }}><Icon name="branch" size={16} />サンプルを開く</button>
             </div>
           </div>
         </div>
       {:else if cur === 'keys'}
-        <p class="muted">差分移動・コピーのキーは WinMerge と同じです。</p>
+        <p class="muted">差分の移動・コピーは WinMerge と同じキー</p>
         <div class="keys">
           {#each keys as group}
             <table>
@@ -438,7 +476,7 @@
             </section>
           {/each}
         </div>
-        <p class="muted small">質問をクリックすると答えが開きます。</p>
+        <p class="muted small">質問をクリックで答えが開く</p>
       {/if}
     </div>
   </div>
@@ -587,6 +625,26 @@
   }
   .lg p {
     margin: 0;
+  }
+  /* 絵＋短い箇条書き（文章で長く説明しない） */
+  .lgrow {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .pts {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 13px;
+    line-height: 1.7;
+  }
+  .pts li::marker {
+    color: var(--fg3);
+  }
+  /* 見出し代わりの短いラベル（太字は見出しだけ） */
+  .ttl {
+    font-weight: 600;
+    color: var(--fg1);
   }
   .hl-y {
     background: var(--diff-line);
@@ -923,7 +981,7 @@
     flex-wrap: wrap;
     color: var(--brand-fg);
   }
-  .shot figcaption b {
+  .shot figcaption .ttl {
     color: var(--fg1);
   }
   .shot figcaption .muted {
@@ -1079,7 +1137,6 @@
   }
   .qa summary {
     cursor: pointer;
-    font-weight: 600;
     font-size: 13.5px;
   }
   .qa p {

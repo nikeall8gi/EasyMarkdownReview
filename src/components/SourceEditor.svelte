@@ -6,7 +6,7 @@
   import { onMount, onDestroy, untrack } from 'svelte';
   import { EditorView, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, keymap } from '@codemirror/view';
   import { EditorState, Compartment } from '@codemirror/state';
-  import { history, historyKeymap, defaultKeymap } from '@codemirror/commands';
+  import { history, historyKeymap, defaultKeymap, undo, redo } from '@codemirror/commands';
   import { search, SearchQuery, setSearchQuery, findNext, findPrevious, replaceNext, replaceAll, openSearchPanel, closeSearchPanel, searchPanelOpen } from '@codemirror/search';
   import { app, type PreviewTab, type FindQuery, type ViewController } from '../lib/state/app.svelte';
   import { mdLanguage, mdHighlight } from '../lib/editor/mdmode';
@@ -84,6 +84,32 @@
       }),
     });
     view.scrollDOM.scrollTop = top;
+    view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
+  }
+
+  // ---------------------------------------------------------------- プレビュー・ポップアップとのスクロール連動
+  let suppressUntil = 0;
+  let raf = 0;
+  /** 画面中央に表示している行を状態へ書き出す（分割表示のプレビューとポップアップが追従する） */
+  function onScroll() {
+    if (performance.now() < suppressUntil || raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      if (!view) return;
+      const sc = view.scrollDOM;
+      const y = sc.getBoundingClientRect().top + sc.clientHeight / 2;
+      const h = Math.max(0, Math.min(view.contentHeight - 1, y - view.documentTop));
+      const n = view.state.doc.lineAt(view.lineBlockAtHeight(h).from).number;
+      if (tab.sync?.left !== n) tab.sync = { left: n, right: n };
+    });
+  }
+  /** 指定した行が画面中央に来るようにスクロールする（プレビュー・ポップアップから。書き出しは止める） */
+  function scrollToLine(_side: string, line: number) {
+    if (!view) return;
+    const n = Math.min(Math.max(1, line), view.state.doc.lines);
+    // 折り返しのある画面外の行は高さが見積もりなので、CodeMirror に測り直しながら中央へ寄せてもらう
+    suppressUntil = performance.now() + 300;
+    view.dispatch({ effects: EditorView.scrollIntoView(view.state.doc.line(n).from, { y: 'center' }) });
   }
 
   function makeQuery(q: FindQuery, replace = '') {
@@ -157,6 +183,37 @@
       },
       revealComment: reveal,
       commentAtCursor: () => (view ? anchorOf(view) : null),
+      scrollToLine,
+      // 編集メニュー（ソース表示でも使えるように）
+      selectAll() {
+        if (!view) return;
+        view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+        view.focus();
+      },
+      copy() {
+        const s = view?.state.selection.main;
+        if (view && s && !s.empty) navigator.clipboard.writeText(view.state.sliceDoc(s.from, s.to)).catch(() => {});
+      },
+      undo() {
+        if (view && app.settings.editMode) undo(view);
+      },
+      redo() {
+        if (view && app.settings.editMode) redo(view);
+      },
+      cut() {
+        const s = view?.state.selection.main;
+        if (!view || !s || s.empty || !app.settings.editMode) return;
+        navigator.clipboard.writeText(view.state.sliceDoc(s.from, s.to)).catch(() => {});
+        view.dispatch({ changes: { from: s.from, to: s.to }, userEvent: 'delete.cut' });
+      },
+      paste() {
+        const v = view;
+        if (!v || !app.settings.editMode) return;
+        navigator.clipboard
+          .readText()
+          .then((t) => v.dispatch(v.state.replaceSelection(t), { userEvent: 'input.paste' }))
+          .catch(() => app.toast('クリップボードを読み取れませんでした。本文をクリックして Ctrl+V を押してください', 'warning'));
+      },
     };
   });
 
@@ -166,6 +223,7 @@
 
   onDestroy(() => {
     clearTimeout(timer);
+    cancelAnimationFrame(raf);
     if (view && app.settings.editMode) app.setDocText(tab.id, 'single', view.state.doc.toString());
     if (app.controllers.get(tab.id) === ctl) app.controllers.delete(tab.id);
     view?.destroy();

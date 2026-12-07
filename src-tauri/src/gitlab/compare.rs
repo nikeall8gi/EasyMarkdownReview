@@ -139,7 +139,7 @@ mod tests {
                 ("same.md".into(), false, EntryStatus::Identical),
                 ("z".into(), true, EntryStatus::LeftOnly),
             ],
-            "消えたフォルダー z は 1 行だけ（中身は出さない）。Markdown 以外は既定で比べない"
+            "消えたフォルダー z は 1 行だけで中身は出さない。Markdown 以外は既定で比べない"
         );
         assert_eq!((r.summary.different, r.summary.identical, r.summary.left_only, r.summary.right_only), (1, 1, 1, 1));
         assert_eq!((r.left_root.as_str(), r.right_root.as_str()), ("L", "R"));

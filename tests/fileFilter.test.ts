@@ -177,7 +177,7 @@ describe('絞り込みの説明', () => {
       expect(src(p), p).toContain('名前で絞り込み');
     }
     // 使い方は 1 文で（ツリー・フォルダー比較・GitLab の一覧すべて）
-    expect(src('../src/components/HelpView.svelte')).toContain('ツリー・フォルダー比較・GitLab の一覧は、<b>拡張子</b>と<b>名前</b>');
+    expect(src('../src/components/HelpView.svelte')).toContain('ツリー・フォルダー比較・GitLab の一覧は、拡張子と名前');
     expect(src('../src/components/GitLabView.svelte')).toContain('<FileFilterBar idPrefix="gl-tree"');
     expect(src('../src/components/GitLabView.svelte')).toContain('<FileFilterBar idPrefix="gl-mr"');
   });
@@ -225,7 +225,7 @@ describe('フォルダー比較の拡張子の絞り込み', () => {
     expect(src('../src/lib/types.ts')).toContain('extensions?: string[]');
     expect(src('../src-tauri/src/folder.rs')).toContain('pub extensions: Vec<String>');
     expect(src('../release/README.md')).toMatch(/## 9\. フォルダーを比較する[\s\S]*［拡張子］[\s\S]*## 10\./);
-    expect(src('../src/components/HelpView.svelte')).toContain('フォルダー比較・GitLab の一覧は、<b>拡張子</b>');
+    expect(src('../src/components/HelpView.svelte')).toContain('フォルダー比較・GitLab の一覧は、拡張子');
     expect(src('../README.md')).toMatch(/フォルダー比較.*拡張子/);
   });
 });

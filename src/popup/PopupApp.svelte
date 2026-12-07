@@ -5,7 +5,7 @@
    * コメントはアプリ本体のウィンドウへ送り、本体側で保存する。
    */
   import { onMount } from 'svelte';
-  import PreviewPane from '../components/PreviewPane.svelte';
+  import PreviewPane, { type FollowLines } from '../components/PreviewPane.svelte';
   import CommentDialog from '../components/CommentDialog.svelte';
   import ContextMenu from '../components/ContextMenu.svelte';
   import FindDialog from '../components/FindDialog.svelte';
@@ -18,6 +18,8 @@
   import { clampRatio } from '../lib/settings';
 
   let st = $state<PopupState | null>(null);
+  /** メインのウィンドウで画面中央に表示している行（スクロール連動がオンのとき追従する） */
+  let follow = $state<FollowLines | null>(null);
   let localMode = $state<'side' | 'inline' | null>(null);
   let zoom = $state(100);
   let selected = $state<string | null>(null);
@@ -110,6 +112,7 @@
         if (st?.tabId !== m.state.tabId) localMode = null;
         st = m.state;
       } else if (m.type === 'select') selected = m.id;
+      else if (m.type === 'follow' && m.tabId === st?.tabId) follow = { left: m.left, right: m.right };
     };
     send({ type: 'hello' });
     const bye = () => send({ type: 'bye' });
@@ -150,8 +153,8 @@
       </div>
     {/if}
     <span class="sp"></span>
-    <label class="chk" title="このウィンドウでスクロールすると、アプリ本体のウィンドウのテキスト比較も同じ箇所までスクロールします">
-      <input type="checkbox" bind:checked={syncScroll} />テキスト比較とスクロール連動
+    <label class="chk" title="このウィンドウとアプリ本体の{st?.compare === false ? 'ソース表示' : 'テキスト比較'}を、同じ箇所までスクロールします">
+      <input type="checkbox" bind:checked={syncScroll} />{st?.compare === false ? 'ソースとスクロール連動' : 'テキスト比較とスクロール連動'}
     </label>
     <button class="btn subtle icon small" title="検索 (Ctrl+F)" onclick={openFind}><Icon name="search" size={16} /></button>
     <button class="btn subtle small" title="文字サイズを元に戻す (Ctrl+0)" onclick={() => (zoom = 100)}>{zoom}%</button>
@@ -164,6 +167,7 @@
           {split}
           onSplit={saveSplit}
           onViewLine={(side, line) => syncScroll && st?.tabId && send({ type: 'scroll', tabId: st.tabId, side, line })}
+          follow={syncScroll ? follow : null}
           {mode}
           left={st.left}
           right={st.right}

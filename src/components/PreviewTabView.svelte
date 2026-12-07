@@ -46,6 +46,12 @@
         onOpenLocal={(p) => app.openPreview(p)}
         onMenu={(x, y, items) => app.openMenu(x, y, items)}
         {register}
+        follow={tab.pview === 'split' ? (tab.sync ?? null) : null}
+        onViewLine={(_side, line) => {
+          // 分割表示ならソースを同じ箇所へ。位置も書き出して、ポップアップが追従できるようにする
+          if (tab.pview === 'split') app.controllers.get(tab.id)?.scrollToLine?.('single', line);
+          if (tab.sync?.left !== line) tab.sync = { left: line, right: line };
+        }}
       />
     </div>
   {/if}

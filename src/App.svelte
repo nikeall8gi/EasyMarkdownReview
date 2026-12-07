@@ -354,6 +354,13 @@
     const id = app.selectedCommentId;
     if (bc && app.popupOpen) bc.postMessage({ type: 'select', id } satisfies ToPopup);
   });
+  $effect(() => {
+    // メインのテキスト比較・ソース表示をスクロールしたら、ポップアップも同じ箇所へ
+    const t = app.active;
+    const s = t && (t.kind === 'compare' || t.kind === 'preview') ? t.sync : undefined;
+    if (!bc || !app.popupOpen || !t || !s) return;
+    bc.postMessage({ type: 'follow', tabId: t.id, left: s.left, right: s.right } satisfies ToPopup);
+  });
 
   // ------------------------------------------------------------ 起動
   onMount(() => {
@@ -434,7 +441,7 @@
         unlisten.push(
           await getCurrentWindow().onCloseRequested((ev) => {
             const dirty = app.tabs.filter(tabDirty);
-            if (dirty.length && !window.confirm(`保存していない変更があります（${dirty.map((t) => t.title).join('、')}）。\n破棄して終了しますか？`)) {
+            if (dirty.length && !window.confirm(`保存していない変更があります：${dirty.map((t) => t.title).join('、')}\n破棄して終了しますか？`)) {
               ev.preventDefault();
               return;
             }

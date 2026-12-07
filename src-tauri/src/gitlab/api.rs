@@ -72,7 +72,7 @@ pub fn error_message(r: &Response) -> String {
 pub fn status_message(r: &Response) -> String {
     match r.status {
         300..=399 => format!(
-            "GitLab から別の場所へ転送されましたが、承認していない接続先には接続しません（URL を確認してください。転送先: {}）",
+            "GitLab から別の場所へ転送されましたが、承認していない接続先には接続しません。URL を確認してください。転送先: {}",
             r.header("location").unwrap_or("不明")
         ),
         400 => "要求が正しくありません（入力内容を確認してください）".into(),
@@ -322,6 +322,8 @@ struct Pages<'a> {
     max_items: usize,
     /// 進み具合を知らせるときの表示（None なら知らせない）
     stage: Option<&'a str>,
+    /// 全体の数の目安。GitLab が件数を返さないとき（1 万件を超える一覧など）に使う
+    hint: Option<u64>,
 }
 
 pub struct Client {
@@ -389,7 +391,7 @@ impl Client {
 
     /// ページ分割された一覧をすべて（上限 MAX_PAGES ページ）取得する（ブランチ・フォルダーの 1 階層など、小さな一覧用）
     fn get_all<T: DeserializeOwned>(&self, path_and_query: &str) -> Result<Vec<T>, ApiError> {
-        let p = Pages { per_page: 100, max_pages: Some(MAX_PAGES), max_items: usize::MAX, stage: None };
+        let p = Pages { per_page: 100, max_pages: Some(MAX_PAGES), max_items: usize::MAX, stage: None, hint: None };
         self.get_pages(path_and_query, &p).map(|(items, _)| items)
     }
 
@@ -409,9 +411,11 @@ impl Client {
             out.append(&mut items);
             if let Some(stage) = p.stage {
                 // 全体の件数（x-total）。無ければページ数から見積もる
-                let total = r.header("x-total").and_then(|v| v.trim().parse::<u64>().ok()).or_else(|| {
-                    r.header("x-total-pages").and_then(|v| v.trim().parse::<u64>().ok()).map(|t| (t * p.per_page as u64).max(out.len() as u64))
-                });
+                let total = r
+                    .header("x-total")
+                    .and_then(|v| v.trim().parse::<u64>().ok())
+                    .or_else(|| r.header("x-total-pages").and_then(|v| v.trim().parse::<u64>().ok()).map(|t| (t * p.per_page as u64).max(out.len() as u64)))
+                    .or(p.hint);
                 self.report(stage, out.len() as u64, total.map(|t| t.max(out.len() as u64)));
             }
             let next = match r.header("x-next-page") {
@@ -473,6 +477,11 @@ impl Client {
     /// フォルダー以下をサブフォルダーまですべて取得する（フォルダー比較用）。
     /// 取り切れないほど多いときは、途中までの一覧で比べない（消えたと誤って出さない）ようエラーにする。その版に無いフォルダーは空
     pub fn tree_all(&self, project: &str, git_ref: &str, path: &str, stage: &str) -> Result<Vec<TreeItem>, ApiError> {
+        self.tree_all_hint(project, git_ref, path, stage, None)
+    }
+
+    /// tree_all と同じ。hint は全体の数の目安（もう片方の版の件数など）で、GitLab が件数を返さないときの進み具合に使う
+    fn tree_all_hint(&self, project: &str, git_ref: &str, path: &str, stage: &str, hint: Option<u64>) -> Result<Vec<TreeItem>, ApiError> {
         let path = check_path(path)?;
         let mut q = format!("/api/v4/projects/{}/repository/tree?ref={}&recursive=true", Self::proj(project)?, encode_component(check_ref(git_ref)?));
         if !path.is_empty() {
@@ -480,10 +489,10 @@ impl Client {
         }
         // 件数の上限はアプリのメモリ保護のため（GitLab 側の上限ではない）。大容量モードでは大きくなる
         let max = crate::limits::max_list_items();
-        let pages = Pages { per_page: 100, max_pages: None, max_items: max, stage: Some(stage) };
+        let pages = Pages { per_page: 100, max_pages: None, max_items: max, stage: Some(stage), hint };
         match self.get_pages::<TreeItem>(&q, &pages) {
             Ok((_, true)) => Err(ApiError::from(format!(
-                "ファイルとフォルダーが多すぎて取得できません（{} 件まで{}）。比べるフォルダーを絞ってください",
+                "ファイルとフォルダーが多すぎて取得できません。取得できるのは {} 件までです{}。比べるフォルダーを絞ってください",
                 max,
                 if crate::limits::large() || !crate::limits::large_available() { "" } else { "。設定の「メモリ」を大容量にすると増やせます" }
             ))),
@@ -502,7 +511,9 @@ impl Client {
             Ok(if is_full_sha(r) { r.to_lowercase() } else { self.resolve(project, r)?.id })
         };
         let (l, r) = (sha(left_ref)?, sha(right_ref)?);
-        let (lt, rt) = (self.tree_all(project, &l, &path, "左の版の一覧を取得中")?, self.tree_all(project, &r, &path, "右の版の一覧を取得中")?);
+        let lt = self.tree_all(project, &l, &path, "左の版の一覧を取得中")?;
+        // 右の版は左と同じくらいの件数と見込んで、件数が分からなくても割合と残り時間を出す
+        let rt = self.tree_all_hint(project, &r, &path, "右の版の一覧を取得中", Some(lt.len() as u64))?;
         if lt.is_empty() && rt.is_empty() {
             return Err(ApiError::from(if path.is_empty() { "どちらの版にもファイルがありません".to_string() } else { format!("どちらの版にもフォルダー「{}」がありません", path) }));
         }
@@ -633,7 +644,7 @@ impl Client {
         let retry = |e: &ApiError| matches!(e.status, Some(404) | Some(500..=599));
         let diffs = format!("/api/v4/projects/{}/merge_requests/{}/diffs", p, iid);
         let max = crate::limits::max_list_items();
-        let page = |per_page| Pages { per_page, max_pages: None, max_items: max, stage: Some("変更ファイルを取得中") };
+        let page = |per_page| Pages { per_page, max_pages: None, max_items: max, stage: Some("変更ファイルを取得中"), hint: None };
         let got = match self.get_pages::<MrChange>(&diffs, &page(100)) {
             Err(e) if e.status.is_some_and(|s| s >= 500) => self.get_pages::<MrChange>(&diffs, &page(20)),
             r => r,
@@ -654,7 +665,7 @@ impl Client {
     /// 2 つの版のファイル一覧（サブフォルダーまで）を突き合わせて、変わったファイルを求める（GitLab の差分の上限を受けない）
     pub fn changes_by_tree(&self, project: &str, from: &str, to: &str) -> Result<Vec<MrChange>, ApiError> {
         let a = self.tree_all(project, from, "", "変更前の版のファイル一覧を取得中（差分の上限を超えたため）")?;
-        let b = self.tree_all(project, to, "", "変更後の版のファイル一覧を取得中（差分の上限を超えたため）")?;
+        let b = self.tree_all_hint(project, to, "", "変更後の版のファイル一覧を取得中（差分の上限を超えたため）", Some(a.len() as u64))?;
         Ok(super::compare::changed_files(&a, &b))
     }
 
@@ -693,7 +704,7 @@ pub fn login_password(approved: &Approved, username: &str, password: &str, clien
     token_request(approved, &form(&pairs)).map_err(|e| match e.status {
         Some(400) | Some(401) => ApiError {
             status: e.status,
-            message: "ログインできません（ID・パスワードを確認してください。2 要素認証を使っている場合や、管理者が ID・パスワードでのログインを無効にしている場合は、アクセストークンを使ってください）".into(),
+            message: "ログインできません。ID・パスワードを確認してください。2 要素認証を使っている場合や、管理者が ID・パスワードでのログインを無効にしている場合は、アクセストークンを使ってください".into(),
         },
         _ => e,
     })

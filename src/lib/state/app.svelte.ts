@@ -57,6 +57,8 @@ export interface CompareTab extends TabBase {
 export interface PreviewTab extends TabBase {
   kind: 'preview';
   doc: DocState;
+  /** ソース表示の画面中央の行（分割表示のプレビュー・ポップアップが追従する。left / right は同じ値） */
+  sync?: { left: number; right: number };
   /** preview: リーディング / source: ソース / split: ソースとプレビューを並べる */
   pview: 'preview' | 'source' | 'split';
 }

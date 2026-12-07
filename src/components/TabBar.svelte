@@ -47,7 +47,7 @@
 <style>
   .tabbar {
     display: flex;
-    gap: 3px;
+    gap: 0;
     padding: 4px 6px 0;
     background: var(--canvas);
     /* 下の線は影で描く（選択中のタブがこの線を隠して本文とつながる。overflow で枠線がはみ出せないため） */
@@ -74,10 +74,15 @@
     flex: none;
     position: relative;
   }
+  /* タブどうしは隙間なしで並べ、隣り合う枠線は 1 本に重ねる */
+  .tab + .tab {
+    margin-left: -1px;
+  }
   .tab:hover {
     background: var(--bg-hover);
   }
   .tab.on {
+    z-index: 1;
     background: var(--bg1);
     color: var(--fg1);
     /* 選択中のタブは下の線を消して本文とつなげる */
