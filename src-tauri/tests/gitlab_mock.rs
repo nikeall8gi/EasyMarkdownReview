@@ -171,11 +171,15 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
     let Some(rest) = rest.strip_prefix("projects/") else { return status(404) };
     let (proj, sub) = rest.split_once('/').unwrap_or((rest, ""));
     let proj = decode(proj);
-    if proj == BIG_PROJECT || proj == BIG_OLD_PROJECT {
-        return route_big(&url, sub, proj == BIG_OLD_PROJECT);
+    if [BIG_PROJECT, BIG_OLD_PROJECT, BIG_DUP_PROJECT, BIG_SAME_TOKEN_PROJECT, BIG_BAD_TOKEN_PROJECT, BIG_NO_PATH_PROJECT].contains(&proj.as_str()) {
+        return route_big(&url, sub, &proj);
     }
     match proj.as_str() {
         "grp/busy" => return status(429),
+        // ページ番号を無視して、いつも同じ 100 件を返す（x-next-page も付けない）GitLab
+        IGNORE_PAGE_PROJECT if sub == "repository/branches" => {
+            return json(serde_json::Value::Array((0..100).map(|i| serde_json::json!({"name": format!("b{:03}", i), "default": i == 0, "commit": {"id": "0"}})).collect()));
+        }
         "grp/moved" => {
             return (302, vec![("Location".into(), format!("http://127.0.0.1:{}/api/v4/projects/1", redirect_port))], vec![]);
         }
@@ -200,7 +204,7 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
         }
         ["repository", "tree"] => {
             let rf = q("ref").unwrap_or_default();
-            let dir = q("path").unwrap_or_default();
+            let dir = if proj == BIG_NO_PATH_PROJECT { String::new() } else { q("path").unwrap_or_default() };
             let spec = if dir.is_empty() { rf.clone() } else { format!("{}:{}", rf, dir) };
             // recursive=true はサブフォルダーまで（フォルダーの行も含める）
             let mut args = vec!["ls-tree"];
@@ -309,6 +313,16 @@ fn mr_items(r: &Repo) -> Vec<serde_json::Value> {
 const BIG_PROJECT: &str = "grp/big";
 /// 同じリポジトリを、位置で次のページを指す方式（keyset）に対応していない古い GitLab として返す
 const BIG_OLD_PROJECT: &str = "grp/big-old";
+/// 同じリポジトリを、keyset の次のページでも同じ一覧を返す GitLab（不具合 gitlab-org/gitlab#351443 の再現）として返す
+const BIG_DUP_PROJECT: &str = "grp/big-dup";
+/// keyset の次のページの位置が、いつも同じ値を指す GitLab
+const BIG_SAME_TOKEN_PROJECT: &str = "grp/big-same-token";
+/// keyset の位置の指定（page_token）を受け付けず 400 を返す GitLab
+const BIG_BAD_TOKEN_PROJECT: &str = "grp/big-bad-token";
+/// フォルダーの一覧でフォルダーの指定（path）を無視して、いつも先頭の一覧を返す GitLab
+const BIG_NO_PATH_PROJECT: &str = "grp/big-no-path";
+/// ページ番号を無視して同じページを返す GitLab（ブランチの一覧）
+const IGNORE_PAGE_PROJECT: &str = "grp/ignore-page";
 /// 一度も変わらないフォルダー archive/ のファイル数（中身の変わらないフォルダーは読まないことを確かめる）
 const BIG_ARCHIVE: usize = 20_000;
 /// 変更前のファイル数
@@ -395,7 +409,8 @@ fn paged_like_gitlab(items: &[serde_json::Value], page: usize, per_page: Option<
     (c, h, b)
 }
 
-fn route_big(url: &Url, sub: &str, old: bool) -> (u16, Vec<(String, String)>, Vec<u8>) {
+fn route_big(url: &Url, sub: &str, proj: &str) -> (u16, Vec<(String, String)>, Vec<u8>) {
+    let (old, dup) = (proj == BIG_OLD_PROJECT, proj == BIG_DUP_PROJECT);
     let b = big();
     let q = |k: &str| url.query_pairs().find(|(a, _)| a == k).map(|(_, v)| v.to_string());
     let page: usize = q("page").and_then(|p| p.parse().ok()).unwrap_or(1);
@@ -403,7 +418,7 @@ fn route_big(url: &Url, sub: &str, old: bool) -> (u16, Vec<(String, String)>, Ve
     let segs: Vec<&str> = sub.split('/').collect();
     match segs.as_slice() {
         // 画面から開くとき（manual_server）に使う：プロジェクト・ブランチ・MR の一覧
-        [""] => json(serde_json::json!({"id": 8, "name": "big", "path_with_namespace": if old { BIG_OLD_PROJECT } else { BIG_PROJECT }, "default_branch": "main", "web_url": "http://gitlab.invalid/grp/big"})),
+        [""] => json(serde_json::json!({"id": 8, "name": "big", "path_with_namespace": proj, "default_branch": "main", "web_url": "http://gitlab.invalid/grp/big"})),
         ["repository", "branches"] => json(serde_json::json!([{"name": "main", "default": true, "commit": {"id": b.head}}])),
         ["repository", "commits", rf] => {
             let rf = decode(rf);
@@ -447,7 +462,7 @@ fn route_big(url: &Url, sub: &str, old: bool) -> (u16, Vec<(String, String)>, Ve
         }
         ["repository", "tree"] => {
             let rf = q("ref").unwrap_or_default();
-            let dir = q("path").unwrap_or_default();
+            let dir = if proj == BIG_NO_PATH_PROJECT { String::new() } else { q("path").unwrap_or_default() };
             let rec = q("recursive").as_deref() == Some("true");
             let key = format!("{}|{}|{}", rf, dir, rec);
             let cached = b.trees.lock().unwrap().get(&key).cloned();
@@ -482,13 +497,18 @@ fn route_big(url: &Url, sub: &str, old: bool) -> (u16, Vec<(String, String)>, Ve
             // 位置で次のページを指す方式（keyset）。次のページは Link ヘッダーの page_token で知らせる（古い GitLab は無視してページ番号で返す）
             if !old && q("pagination").as_deref() == Some("keyset") {
                 let per = per_page.unwrap_or(20).clamp(1, 100);
+                if proj == BIG_BAD_TOKEN_PROJECT && q("page_token").is_some() {
+                    return status(400);
+                }
                 let from: usize = q("page_token").and_then(|t| t.strip_prefix('i').and_then(|n| n.parse().ok())).unwrap_or(0);
-                let chunk: Vec<_> = items.iter().skip(from).take(per).cloned().collect();
+                // 不具合のある GitLab：位置を無視して、いつも最初のページを返す（次のページの位置だけは進む）
+                let chunk: Vec<_> = items.iter().skip(if dup { 0 } else { from }).take(per).cloned().collect();
                 let (c, mut h, body) = json(serde_json::Value::Array(chunk));
                 if from + per < items.len() {
                     let mut next = url.clone();
                     let kept: Vec<(String, String)> = url.query_pairs().filter(|(k, _)| k != "page_token").map(|(k, v)| (k.to_string(), v.to_string())).collect();
-                    next.query_pairs_mut().clear().extend_pairs(kept).append_pair("page_token", &format!("i{}", from + per));
+                    let tok = if proj == BIG_SAME_TOKEN_PROJECT { "i100".to_string() } else { format!("i{}", from + per) };
+                    next.query_pairs_mut().clear().extend_pairs(kept).append_pair("page_token", &tok);
                     h.push(("Link".into(), format!("<{}>; rel=\"next\"", next)));
                 }
                 return (c, h, body);
@@ -989,6 +1009,64 @@ fn cancel_is_per_operation() {
     // 4) 取得が終わったら中止の記録は消える（同じ番号を使い回しても止まらない）
     api::finish_op(9001);
     assert!(!client(srv.port).with_op(Some(9001)).tree(BIG_PROJECT, &short, "docs").unwrap().is_empty());
+}
+
+/// keyset の次のページに同じ一覧が返ってくる GitLab でも、取り続けて終わらなくなることはない。
+/// 同じ項目が返ってきたらページ番号の方式で最初から取り直し、その接続先ではそれ以降ページ番号で取る
+#[test]
+fn keyset_returning_same_page_falls_back() {
+    let b = big();
+    let srv = start(false, 0);
+    let c = client(srv.port);
+    let short = b.head[..12].to_string();
+    // 正しい一覧（別の接続先として、ふつうの GitLab から取る）
+    let good = start(false, 0);
+    let want = client(good.port).tree_all(BIG_PROJECT, &short, "docs", "ファイルの一覧を取得中").unwrap();
+    assert!(want.len() > 100, "2 ページ以上ある一覧で確かめる");
+
+    let got = c.tree_all(BIG_DUP_PROJECT, &short, "docs", "ファイルの一覧を取得中").unwrap();
+    assert_eq!(got.len(), want.len(), "同じ項目を重ねずに全件");
+    let reqs: Vec<_> = srv.seen.lock().unwrap().iter().filter(|s| s.target.contains("repository/tree")).map(|s| s.target.clone()).collect();
+    assert_eq!(reqs.iter().filter(|t| t.contains("pagination=keyset")).count(), 2, "keyset は 2 ページ目で見切る：{:?}", &reqs[..reqs.len().min(4)]);
+    assert!(reqs.iter().any(|t| t.contains("&page=2")), "ページ番号の方式で取り直す");
+
+    // この接続先では、以後 keyset を使わない（1 階層の一覧も最初からページ番号）
+    let n = srv.seen.lock().unwrap().len();
+    assert!(!c.tree(BIG_DUP_PROJECT, &short, "").unwrap().is_empty());
+    assert!(srv.seen.lock().unwrap()[n..].iter().all(|s| !s.target.contains("pagination=keyset")));
+}
+
+/// そのほかの GitLab の不具合でも、同じ要求を繰り返して終わらなくなることはない（一覧が欠けることもない）
+#[test]
+fn buggy_gitlab_never_loops() {
+    let b = big();
+    let short = b.head[..12].to_string();
+    let good = start(false, 0);
+    let want = client(good.port).tree_all(BIG_PROJECT, &short, "docs", "ファイルの一覧を取得中").unwrap();
+    let trees = |s: &Server| s.seen.lock().unwrap().iter().filter(|x| x.target.contains("repository/tree")).map(|x| x.target.clone()).collect::<Vec<_>>();
+
+    // 1) keyset の次の位置がいつも同じ：打ち切らずに、ページ番号の方式で全件を取り直す
+    let srv = start(false, 0);
+    let got = client(srv.port).tree_all(BIG_SAME_TOKEN_PROJECT, &short, "docs", "ファイルの一覧を取得中").unwrap();
+    assert_eq!(got.len(), want.len(), "位置が同じ");
+    assert!(trees(&srv).len() < want.len() / 100 + 10, "要求が多すぎる：{}", trees(&srv).len());
+
+    // 2) keyset の位置を受け付けない（400）：エラーにせず、ページ番号の方式で全件を取り直す
+    let srv = start(false, 0);
+    let got = client(srv.port).tree_all(BIG_BAD_TOKEN_PROJECT, &short, "docs", "ファイルの一覧を取得中").unwrap();
+    assert_eq!(got.len(), want.len(), "400");
+
+    // 3) ページ番号を無視して同じ 100 件を返す：2 回目で気づいて止め、重ねない
+    let srv = start(false, 0);
+    let list = client(srv.port).branches(IGNORE_PAGE_PROJECT, "").unwrap();
+    assert_eq!(list.len(), 100);
+    assert_eq!(srv.seen.lock().unwrap().iter().filter(|x| x.target.contains("branches")).count(), 2, "同じページを取り続けた");
+
+    // 4) フォルダーの指定を無視する：1000 件超の MR で、同じフォルダーを調べ続けない
+    let srv = start(false, 0);
+    let _ = client(srv.port).merge_request(BIG_NO_PATH_PROJECT, 5);
+    let docs = trees(&srv).iter().filter(|t| t.contains("path=docs&") && !t.contains("recursive")).count();
+    assert!(docs <= 2, "同じフォルダーを調べ続けた：{} 回", docs);
 }
 
 /// keyset に対応していない古い GitLab でも、ページ番号の方式に切り替えて同じ結果を取れる

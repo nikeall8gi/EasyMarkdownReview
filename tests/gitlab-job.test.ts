@@ -118,3 +118,25 @@ describe('画面：中止したら古い結果を出さない', () => {
     expect(lc).toContain('side(k).ref !== ref');
   });
 });
+
+describe('さらに読み込む：同じページが返っても重ねない', async () => {
+  const { appendNew } = await import('../src/lib/gitlabPaging');
+  it('前のページと重なったコミットは入れない', () => {
+    const r = appendNew([{ id: 'a' }, { id: 'b' }], [{ id: 'b' }, { id: 'c' }, { id: 'c' }]);
+    expect(r.list.map((c) => c.id)).toEqual(['a', 'b', 'c']);
+    expect(r.added).toBe(1);
+  });
+  it('同じページが返ったら新しいコミットは 0 件（続きは無いとみなす）', () => {
+    const prev = [{ id: 'a' }, { id: 'b' }];
+    const r = appendNew(prev, [{ id: 'a' }, { id: 'b' }]);
+    expect(r.added).toBe(0);
+    expect(r.list).toBe(prev);
+  });
+  it('画面の 3 か所の「さらに読み込む」で使う', () => {
+    const view = src('components/GitLabView.svelte');
+    expect([...view.matchAll(/appendNew\(/g)].length).toBe(2);
+    expect(view).toContain('tab.graphMore = r.hasMore && g.added > 0');
+    expect(view).toContain('tab.commitsMore = r.hasMore && c.added > 0');
+    expect(src('components/GitLabFreeCompare.svelte')).toContain('has: r.hasMore && c.added > 0');
+  });
+});
