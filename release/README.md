@@ -1,5 +1,7 @@
 # EasyMarkdownReview 使い方ガイド
 
+[English](README.en.md) | **日本語**
+
 Markdown の文書を **WinMerge のように比較**し、**プレビュー（見た目）でも差分を確認**しながら**コメントを付けて Markdown で書き出せる** Windows 用の軽量アプリです。
 開いた文書の内容が**外部へ送られることはありません**。アプリが通信するのは、GitLab 連携で**あなたが承認した社内 GitLab だけ**です。
 
