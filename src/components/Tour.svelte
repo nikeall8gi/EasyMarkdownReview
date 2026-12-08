@@ -32,7 +32,8 @@
     { sel: '[data-tour="popup"]', title: 'ポップアップ', text: 'プレビュー差分を別ウィンドウに出します。閉じると下に戻ります。', need: 'compare' },
     { sel: '.cmdbar [data-tour="views"]', title: '表示の切り替え', text: 'プレビュー・ソース・分割を Ctrl+1/2/3 で切り替えます。分割ではスクロールが連動します。', need: 'preview' },
     { sel: '[data-tour="gitlab-file-area"]', title: 'GitLab：ファイルを比較', text: 'Ctrl+Shift+G で開き、ファイルとコミットを選んで［比較］します。新しいコミットは［更新］で取り直します。', need: 'gitlab-file' },
-    { sel: '[data-tour="gitlab-mr-area"]', title: 'GitLab：マージリクエスト', text: '一覧に作成者と日付が出ます。選ぶと変更ファイルが番号付きで並び、ダブルクリックで比較します。', need: 'gitlab-mr' },
+    { sel: '[data-tour="gitlab-history"]', title: 'GitLab：ブランチの流れ', text: '［このファイル］で選んだファイルの流れだけに。見出しの右端で列の幅、2 行目で絞り込み。', need: 'gitlab-file' },
+    { sel: '[data-tour="gitlab-mr-area"]', title: 'GitLab：マージリクエスト', text: '選ぶと変更ファイルが番号付きで並びます。［フォルダー比較］では消えたフォルダーも［中身を出す］で一覧に。', need: 'gitlab-mr' },
     { sel: '[data-tour="settings"]', title: '設定', text: 'ユーザー名・コメントの分類・文字の大きさなどはここで変えます。' },
     { sel: '[data-tour="help"]', title: '使い方', text: '困ったときは F1 またはこのボタンで、図入りの使い方を開けます。' },
   ];

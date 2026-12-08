@@ -4,6 +4,7 @@
  * - ブランチの先頭（heads）から 1 つ目の親をたどって、各コミットをブランチに割り当てる
  *   （main → hotfix → release → develop → feature → その他 の順。先に割り当てたものが優先）
  * - ブランチの名前が分からないコミット（削除済みのブランチなど）は、その流れごとに 1 本にまとめる
+ * - pin（今のブランチ）を指定すると、そのブランチを最初に割り当てて一番左の列に置く（親をたどった流れ全体が左の 1 本になる）
  * - 列は、上下の範囲が重ならないブランチどうしで使い回す（図が横に広がりすぎない）
  * - 枝分かれは分岐元の行で、マージはマージした行で曲線にする
  * 画面に出す件数だけを計算するので軽い（DOM は 1 行に小さな SVG 1 つ）。
@@ -47,7 +48,7 @@ const CLAIM = [0, 1, 4, 3, 2, 5];
 /** 列の並び（左から main・hotfix・release・develop・feature・その他。git-flow の図と同じ） */
 const LANE = [0, 4, 3, 1, 2, 5];
 
-export function layoutGraph(commits: GraphCommit[], heads: Record<string, string[]> = {}): { rows: GraphRow[]; maxWidth: number } {
+export function layoutGraph(commits: GraphCommit[], heads: Record<string, string[]> = {}, pin = ''): { rows: GraphRow[]; maxWidth: number } {
   const n = commits.length;
   const rowOf = new Map<string, number>();
   commits.forEach((c, i) => rowOf.set(c.id, i));
@@ -60,12 +61,14 @@ export function layoutGraph(commits: GraphCommit[], heads: Record<string, string
     top: number;
     bottom: number;
     lane: number;
+    /** 左端に置く今のブランチ */
+    pin: boolean;
   }
   const brs: Br[] = [];
   const brOf = new Array<number>(n).fill(-1);
   const claim = (start: number, name: string, color: number) => {
     if (brOf[start] >= 0) return;
-    const b: Br = { name, color, rows: [], top: start, bottom: start, lane: -1 };
+    const b: Br = { name, color, rows: [], top: start, bottom: start, lane: -1, pin: !!pin && name === pin };
     const k = brs.push(b) - 1;
     let i: number | undefined = start;
     while (i !== undefined && brOf[i] < 0) {
@@ -75,10 +78,11 @@ export function layoutGraph(commits: GraphCommit[], heads: Record<string, string
       i = p === undefined ? undefined : rowOf.get(p);
     }
   };
+  const claimOrder = (h: { name: string; kind: number }) => (pin && h.name === pin ? -1 : CLAIM.indexOf(h.kind));
   const named = Object.entries(heads)
     .flatMap(([id, names]) => names.map((name) => ({ id, name, kind: branchKind(name) })))
     .filter((h) => rowOf.has(h.id))
-    .sort((a, b) => CLAIM.indexOf(a.kind) - CLAIM.indexOf(b.kind) || rowOf.get(a.id)! - rowOf.get(b.id)!);
+    .sort((a, b) => claimOrder(a) - claimOrder(b) || rowOf.get(a.id)! - rowOf.get(b.id)!);
   for (const h of named) claim(rowOf.get(h.id)!, h.name, h.kind);
   for (let i = 0; i < n; i++) if (brOf[i] < 0) claim(i, '', 5 + brs.length);
 
@@ -99,7 +103,7 @@ export function layoutGraph(commits: GraphCommit[], heads: Record<string, string
   });
 
   // main・develop は続いていくブランチなので、一番上から列を確保しておく（他のブランチに使わせない）
-  for (const b of brs) if (b.color <= 1) b.top = 0;
+  for (const b of brs) if (b.color <= 1 || b.pin) b.top = 0;
 
   // ---- 3. 列を決める（main などを左から。範囲が重ならないブランチどうしは同じ列を使う）
   // 端の行では、上端（マージした行）は点より下だけ、下端（分岐元の行）は点より上だけを使うので、
@@ -112,7 +116,7 @@ export function layoutGraph(commits: GraphCommit[], heads: Record<string, string
     if (b.bottom === a.top && half(b).bottom && half(a).top) return false;
     return true;
   };
-  const group = (b: Br) => LANE.indexOf(Math.min(b.color, 5));
+  const group = (b: Br) => (b.pin ? -1 : LANE.indexOf(Math.min(b.color, 5)));
   const order = brs.map((_, k) => k).sort((a, b) => group(brs[a]) - group(brs[b]) || brs[a].top - brs[b].top);
   // 種類ごとに、それより左の種類が使った列の右から置く（feature が develop の左に来ないように）
   let start = 0;
@@ -161,6 +165,33 @@ export function layoutGraph(commits: GraphCommit[], heads: Record<string, string
     });
   });
   return { rows, maxWidth };
+}
+
+/**
+ * 一部のコミットだけを図にするとき（選んだファイルを変えたコミット・絞り込み）の線のつなぎ直し。
+ * 隠すコミットを親をたどって飛ばし、見せるコミットどうしを直接つなぐ（git log の履歴の簡略化と同じ考え方）。
+ * - 読み込んでいない親はそのまま残す（図では一番下へ続く線になる）
+ * - ブランチの先頭が隠れるときは、たどった先の見えるコミットに名前を移す（列の割り当て・色に使う）
+ * 通信はしない（読み込み済みのコミットだけで計算する）
+ */
+export function simplifyGraph<T extends GraphCommit>(commits: T[], keep: Set<string>, heads: Record<string, string[]> = {}): { commits: T[]; heads: Record<string, string[]> } {
+  const loaded = new Set(commits.map((c) => c.id));
+  /** 隠すコミット → その先で最初に見えるコミット（枝分かれが多いときは 3 つまで） */
+  const near = new Map<string, string[]>();
+  const resolve = (p: string): string[] => (keep.has(p) ? [p] : (near.get(p) ?? [p]));
+  const uniq = (a: string[]) => [...new Set(a)];
+  // 親は下（古い側）にあるので、下から順に求める
+  for (let i = commits.length - 1; i >= 0; i--) {
+    const c = commits[i];
+    if (!keep.has(c.id)) near.set(c.id, uniq((c.parentIds ?? []).flatMap(resolve)).slice(0, 3));
+  }
+  const out = commits.filter((c) => keep.has(c.id)).map((c) => ({ ...c, parentIds: uniq((c.parentIds ?? []).flatMap(resolve)) }));
+  const moved: Record<string, string[]> = {};
+  for (const [id, names] of Object.entries(heads)) {
+    const to = keep.has(id) ? id : near.get(id)?.[0];
+    if (to && keep.has(to) && loaded.has(to)) (moved[to] ??= []).push(...names);
+  }
+  return { commits: out, heads: moved };
 }
 
 /** 線の色：main 緑・develop 黄・feature 紫・release 黄緑・hotfix 赤・その他（git-flow の図と同じ配色） */

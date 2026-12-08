@@ -198,7 +198,7 @@ pub fn compare_files(a: &Path, b: &Path, opts: &FolderCompareOptions) -> std::io
     Ok(normalize_text(&ba, opts) == normalize_text(&bb, opts))
 }
 
-fn split_rel(rel: &str) -> (String, String, String) {
+pub(crate) fn split_rel(rel: &str) -> (String, String, String) {
     let (folder, name) = match rel.rfind('/') {
         Some(i) => (rel[..i].to_string(), rel[i + 1..].to_string()),
         None => (String::new(), rel.to_string()),

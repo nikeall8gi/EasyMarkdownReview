@@ -9,6 +9,7 @@ import type {
   DirEntryInfo,
   FolderCompareOptions,
   FolderCompareResult,
+  FolderEntry,
   GitLabBranch,
   GitLabCommit,
   GitLabMergeRequest,
@@ -94,6 +95,9 @@ export const api = {
   gitlabResolve: (project: string, gitRef: string) => invoke<GitLabCommit>('gitlab_resolve', { project, gitRef }),
   gitlabFileCommits: (project: string, gitRef: string, path: string, page: number) =>
     invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_file_commits', { project, gitRef, path, page }),
+  /** すべてのブランチのうち、ファイルを変更したコミット（since〜until の日時の範囲） */
+  gitlabFileCommitsAll: (project: string, path: string, since: string, until: string, page: number) =>
+    invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_file_commits_all', { project, path, since, until, page }),
   gitlabAllCommits: (project: string, page: number) =>
     invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_all_commits', { project, page }),
   gitlabReadFile: (project: string, sha: string, path: string) => invoke<TextDoc>('gitlab_read_file', { project, sha, path }),
@@ -110,6 +114,9 @@ export const api = {
   /** 2 つの版の同じフォルダーを比べる（path が空ならリポジトリ全体） */
   gitlabCompareFolders: (project: string, leftRef: string, rightRef: string, path: string, options: FolderCompareOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
     invoke<FolderCompareResult>('gitlab_compare_folders', { project, leftRef, rightRef, path, options, op, onProgress: progressChannel(onProgress) }),
+  /** 片側にしか無いフォルダー（base からの相対パス rel）の中のファイル。left なら「左側のみ」として返す */
+  gitlabFolderFiles: (project: string, sha: string, base: string, rel: string, left: boolean, options: FolderCompareOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
+    invoke<FolderEntry[]>('gitlab_folder_files', { project, sha, base, rel, left, options, op, onProgress: progressChannel(onProgress) }),
 };
 
 /** GitLab 上のファイルを表す画面用のパス（Rust の gitlab::api::doc_path と同じ形式） */

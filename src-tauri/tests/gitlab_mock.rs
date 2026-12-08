@@ -235,7 +235,18 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
             let rf = q("ref_name").unwrap_or_default();
             let p = q("path").unwrap_or_default();
             let shas = if q("all").as_deref() == Some("true") {
-                git_s(&r.dir, &["log", "--all", "--date-order", "--format=%H"])
+                // すべてのブランチ（path・since・until があれば、そのファイルを変更した、その期間のコミットだけ）
+                let mut a = vec!["log".to_string(), "--all".into(), "--date-order".into(), "--format=%H".into()];
+                for k in ["since", "until"] {
+                    if let Some(v) = q(k).filter(|v| !v.is_empty()) {
+                        a.push(format!("--{}={}", k, v));
+                    }
+                }
+                if !p.is_empty() {
+                    a.push("--".into());
+                    a.push(p.clone());
+                }
+                git_s(&r.dir, &a.iter().map(|x| x.as_str()).collect::<Vec<_>>())
             } else {
                 git_s(&r.dir, &["log", "--format=%H", &rf, "--", &p])
             };
@@ -697,6 +708,17 @@ fn file_at_commit_and_history() {
     let all = c.all_commits(PROJECT, 1).unwrap();
     assert_eq!(all.commits.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec![r.head.as_str(), r.base.as_str(), r.first.as_str()]);
     assert_eq!(all.commits[0].parent_ids, vec![r.base.clone()]);
+    // ブランチの流れ（このファイル）：すべてのブランチのうち、ファイルを変更したコミット
+    let fa = c.file_commits_all(PROJECT, "docs/a.md", "", "", 1).unwrap();
+    let fa_ids: Vec<_> = fa.commits.iter().map(|c| c.id.clone()).collect();
+    assert!(fa_ids.contains(&r.base) && fa_ids.contains(&r.first), "{:?}", fa_ids);
+    assert!(fa_ids.iter().all(|id| all.commits.iter().any(|c| &c.id == id)));
+    // 期間で絞る（先の日時からなら 0 件）
+    assert!(c.file_commits_all(PROJECT, "docs/a.md", "2090-01-01T00:00:00Z", "", 1).unwrap().commits.is_empty());
+    assert_eq!(c.file_commits_all(PROJECT, "docs/a.md", "2000-01-01T00:00:00+09:00", "2090-01-01T00:00:00.000+09:00", 1).unwrap().commits.len(), fa_ids.len());
+    // 日時に余計な文字は送らない・パスは必須
+    assert!(c.file_commits_all(PROJECT, "docs/a.md", "2024-01-01&private_token=x", "", 1).is_err());
+    assert!(c.file_commits_all(PROJECT, "", "", "", 1).is_err());
     // ブランチはすべてのページを取得し、既定のブランチを先頭に名前順
     let b = c.branches(PROJECT, "").unwrap();
     assert_eq!(b.len(), 7);
@@ -780,8 +802,16 @@ fn folder_compare_shows_removed_folder() {
     // 開くときのパス（gitlab:ハッシュ:プロジェクト:フォルダー）
     assert_eq!(res.left_root, format!("gitlab:{}:{}:docs", r.base, PROJECT));
     assert_eq!(res.right_root, format!("gitlab:{}:{}:docs", r.head, PROJECT));
-    // サブフォルダーまで 1 回の指定で取得している（ページ送りあり）
-    assert!(srv.seen.lock().unwrap().iter().any(|s| s.target.contains("recursive=true") && s.target.contains("page=2")));
+    // サブフォルダーまで全部は読まない（フォルダーを 1 階層ずつ、中身の変わったフォルダーだけ読む）
+    assert!(!srv.seen.lock().unwrap().iter().any(|s| s.target.contains("recursive=true")));
+    // 片側にしか無いフォルダーの中身を、押したときだけ 1 件ずつ取る（比べているフォルダーからの相対パス）
+    let n = srv.seen.lock().unwrap().len();
+    let files = c.folder_files(PROJECT, &r.base, "docs", "z", true, &opts).unwrap();
+    assert_eq!(files.iter().map(|e| (e.rel_path.clone(), e.status.clone())).collect::<Vec<_>>(), vec![("z/b.md".to_string(), EntryStatus::LeftOnly)]);
+    let more: Vec<_> = srv.seen.lock().unwrap()[n..].iter().map(|s| s.target.clone()).collect();
+    assert!(more.iter().all(|t| t.contains("recursive=true") && t.contains("path=docs%2Fz")), "{:?}", more);
+    assert!(c.folder_files(PROJECT, &r.base, "docs", "", true, &opts).is_err());
+    assert!(c.folder_files(PROJECT, &r.base, "docs", "../x", true, &opts).is_err());
     // 片側にしか無いフォルダーを比べると、中身は片側だけ
     let z = c.compare_folders(PROJECT, &r.base, &r.head, "docs/z", &opts).unwrap();
     assert_eq!(rows(&z), vec![("b.md".to_string(), false, EntryStatus::LeftOnly)]);
@@ -973,7 +1003,25 @@ fn over_ten_thousand_changes() {
     let res = c.compare_folders(BIG_PROJECT, &b.base, &b.head, "docs", &FolderCompareOptions::default()).unwrap();
     assert_eq!(res.summary.different, BIG_MODIFIED);
     assert!(res.entries.iter().any(|e| e.rel_path == "d22" && e.is_dir && e.status == EntryStatus::LeftOnly));
-    assert_eq!(res.summary.identical, 500, "d23 の 500 件は同じ");
+    // d23 の 500 件は中身がすべて同じなので、中を読まずに 1 行
+    assert!(res.entries.iter().any(|e| e.rel_path == "d23" && e.is_dir && e.status == EntryStatus::Identical));
+    assert!(!res.entries.iter().any(|e| e.rel_path.starts_with("d23/")));
+    assert_eq!(res.summary.identical, 1);
+
+    // リポジトリ全体のフォルダー比較：一度も変わらない archive/（2 万件）は中を読まず 1 行。サブフォルダーまで全部は読まない
+    let srv2 = start(false, 0);
+    let c2 = client(srv2.port);
+    let all = c2.compare_folders(BIG_PROJECT, &b.base, &b.head, "", &FolderCompareOptions::default()).unwrap();
+    assert!(all.entries.iter().any(|e| e.rel_path == "archive" && e.is_dir && e.status == EntryStatus::Identical));
+    assert!(all.entries.iter().any(|e| e.rel_path == "new" && e.is_dir && e.status == EntryStatus::RightOnly));
+    assert!(all.entries.iter().any(|e| e.rel_path == "moved" && e.is_dir && e.status == EntryStatus::RightOnly));
+    assert_eq!(all.summary.different, BIG_MODIFIED);
+    let seen = srv2.seen.lock().unwrap();
+    let trees: Vec<_> = seen.iter().filter(|s| s.target.contains("repository/tree")).collect();
+    assert!(trees.iter().all(|s| !s.target.contains("recursive=true") && !s.target.contains("archive")), "読まなくてよいフォルダーを読んだ");
+    // 変わったフォルダー（先頭・docs・d00〜d21）を左右で 1 回ずつ。1 フォルダー 500 件なら 5 ページ
+    assert!(!trees.is_empty() && trees.len() < 300, "要求の回数：{} 回", trees.len());
+    drop(seen);
 }
 
 /// 中止は取得ごとに分かれている：

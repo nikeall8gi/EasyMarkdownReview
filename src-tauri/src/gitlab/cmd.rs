@@ -247,6 +247,11 @@ pub async fn gitlab_file_commits(app: AppHandle, project: String, git_ref: Strin
 }
 
 #[tauri::command]
+pub async fn gitlab_file_commits_all(app: AppHandle, project: String, path: String, since: String, until: String, page: u32) -> Result<CommitPage, String> {
+    run(app, "gitlab_file_commits_all", move |c| c.file_commits_all(&project, &path, &since, &until, page)).await
+}
+
+#[tauri::command]
 pub async fn gitlab_all_commits(app: AppHandle, project: String, page: u32) -> Result<CommitPage, String> {
     run(app, "gitlab_all_commits", move |c| c.all_commits(&project, page)).await
 }
@@ -273,6 +278,23 @@ pub async fn gitlab_files(app: AppHandle, project: String, git_ref: String, op: 
         Ok(c.tree_all(&project, &git_ref, "", "ファイルの一覧を取得中")?.into_iter().filter(|i| i.kind == "blob").map(|i| i.path).collect())
     })
     .await
+}
+
+/// フォルダー比較で片側にしか無いフォルダーの中のファイル（押したときだけ取る）
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn gitlab_folder_files(
+    app: AppHandle,
+    project: String,
+    sha: String,
+    base: String,
+    rel: String,
+    left: bool,
+    options: FolderCompareOptions,
+    op: u64,
+    on_progress: Channel<Progress>,
+) -> Result<Vec<crate::folder::FolderEntry>, String> {
+    run_progress(app, "gitlab_folder_files", op, on_progress, move |c| c.folder_files(&project, &sha, &base, &rel, left, &options)).await
 }
 
 /// 2 つの版の同じフォルダーを比べる（消えたフォルダー・増えたフォルダーも 1 行で分かる）

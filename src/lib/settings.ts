@@ -1,5 +1,6 @@
 /** 設定項目の定義と既定値 */
 import { defaultExtFilter, sanitizeExtFilter, type ExtFilter } from './fileFilter';
+import { sanitizeColWidths } from './colWidths';
 
 export interface Category {
   id: string;
@@ -90,6 +91,10 @@ export interface Settings {
   gitlabClientId: string;
   /** GitLab 画面の左の欄（ツリー・マージリクエストの一覧）の幅（割合 0.15〜0.85） */
   gitlabSplitRatio: number;
+  /** GitLab の履歴・ブランチの流れの列の幅（表.列 → px）。無い列は既定の幅 */
+  gitlabColWidths: Record<string, number>;
+  /** ブランチの流れで、今のブランチを一番左の列に置く */
+  gitlabGraphPin: boolean;
   /** メモリのモード（standard: 8GB の PC 向けの上限／large: 16GB 以上の PC で上限を大きく） */
   memoryMode: 'standard' | 'large';
   // ---- 過去の指摘（書き出したレビュー md）の取り込み
@@ -230,6 +235,8 @@ export function defaultSettings(userName = ''): Settings {
     gitlabProjects: [],
     gitlabClientId: '',
     gitlabSplitRatio: GITLAB_SPLIT_DEFAULT,
+    gitlabColWidths: {},
+    gitlabGraphPin: true,
     memoryMode: 'standard',
     reviewImportAuto: false,
     reviewFolder: '',
@@ -272,6 +279,8 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.textSplitRatio = clampRatio(s.textSplitRatio, 0.5);
   s.previewSplitRatio = clampRatio(s.previewSplitRatio, 0.5);
   s.gitlabSplitRatio = clampRatio(s.gitlabSplitRatio, GITLAB_SPLIT_DEFAULT);
+  s.gitlabColWidths = sanitizeColWidths(s.gitlabColWidths);
+  s.gitlabGraphPin = s.gitlabGraphPin !== false;
   if (s.memoryMode !== 'large') s.memoryMode = 'standard';
   if (s.theme !== 'system' && s.theme !== 'light' && s.theme !== 'dark') s.theme = 'light';
   // 既定のテーマを「システム設定に合わせる」から「ライト」に変えた。自分で選んでいない人はライトにする

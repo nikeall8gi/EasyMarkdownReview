@@ -3,8 +3,10 @@
  * CodeMirror などの重いオブジェクトはリアクティブにせず controllers に保持する。
  */
 import { createGitLabJob, type GitLabJob } from '../gitlabJob';
+import { rootSha } from '../gitlabFolder';
 import { api, basename, dirname, displayPath, isGitlabPath, isTauri, isTourPath, parseGitlabDocPath, TOUR_PREFIX } from '../api';
 import type { LoadProgress } from '../progress';
+import type { CommitFilter } from '../commitFilter';
 import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME } from '../tourSample';
 import { SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE } from '../gitlabSample';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
@@ -87,6 +89,10 @@ export interface FolderTab {
   gitlab?: GitLabFolderSpec;
   /** GitLab から一覧を取得している間の進み具合 */
   progress?: LoadProgress | null;
+  /** GitLab：中身を出した片側のみのフォルダー（相対パス）。比べ直すと空に戻る */
+  expanded?: string[];
+  /** GitLab：片側のみのフォルダーの中身を取得中 */
+  expanding?: boolean;
 }
 
 /** GitLab のフォルダー比較の条件（path が空ならリポジトリ全体） */
@@ -149,6 +155,12 @@ export interface GitLabTab {
   graphPage?: number;
   /** コミット → そこを先頭とするブランチ名 */
   heads?: Record<string, string[]>;
+  /** ブランチの流れに出すコミット：all＝すべて／file＝選んだファイルを変更したコミットだけ */
+  graphScope?: 'all' | 'file';
+  /** 選んだファイルを変更したコミット（すべてのブランチ。ブランチの流れで読み込んだ範囲の分）。since：取得済みの一番古い日時 */
+  graphFile?: { path: string; ids: string[]; since: string };
+  /** 履歴・ブランチの流れの絞り込み（読み込んだ分の中で） */
+  histFilter?: CommitFilter;
   /** ツアー・使い方用のサンプル（通信しない） */
   demo?: boolean;
   /** 左右を別々に指定して比べるときの指定 */
@@ -523,8 +535,73 @@ class AppState {
     if (!t) return;
     t.loading = false;
     t.progress = null;
-    t.error = '取得を中止しました';
+    // 中身を出している途中の中止は、出せた分の一覧をそのまま残す
+    if (t.expanding) t.expanding = false;
+    else t.error = '取得を中止しました';
     t.version++;
+  }
+
+  private folderOptions(t: FolderTab) {
+    return {
+      ...folderExtOptions(t.extFilter ?? { mode: this.settings.folderMarkdownOnly ? 'md' : 'all', exts: '' }),
+      ignoreEol: this.settings.folderIgnoreEol,
+      ignoreWhitespace: this.settings.ignoreWhitespace !== 'none',
+      ignoreCase: this.settings.ignoreCase,
+      recursive: t.recursive ?? true,
+    };
+  }
+
+  /**
+   * GitLab：片側にしか無いフォルダーの中のファイルを一覧に足す（押したときだけ。1 フォルダーずつ順に取得する）。
+   * 足したファイルは「左側のみ」「右側のみ」として CSV にも出せる
+   */
+  async expandGitLabFolders(id: string, rels: string[]) {
+    const t = this.tabs.find((x) => x.id === id) as FolderTab | undefined;
+    if (!t?.gitlab || !t.result || t.loading) return;
+    const done = new Set(t.expanded ?? []);
+    const dirs = t.result.entries.filter((e) => e.isDir && (e.status === 'leftOnly' || e.status === 'rightOnly') && rels.includes(e.relPath) && !done.has(e.relPath));
+    if (dirs.length === 0) return;
+    const g = t.gitlab;
+    const result = t.result;
+    const sha = { l: rootSha(result.leftRoot), r: rootSha(result.rightRoot) };
+    const options = this.folderOptions(t);
+    const job = this.folderJobs.get(id) ?? createGitLabJob();
+    this.folderJobs.set(id, job);
+    const op = job.start();
+    t.loading = true;
+    t.expanding = true;
+    t.error = '';
+    t.progress = null;
+    let added = 0;
+    try {
+      for (const d of dirs) {
+        const left = d.status === 'leftOnly';
+        const files = await api.gitlabFolderFiles(g.project, left ? sha.l : sha.r, g.path.trim(), d.relPath, left, options, op, (p) => {
+          if (job.isCurrent(op)) t.progress = p;
+        });
+        // 中止・比べ直しのあとに届いた結果は捨てる
+        if (!job.isCurrent(op) || t.result !== result) return;
+        const have = new Set(result.entries.map((e) => e.relPath));
+        const fresh = files.filter((f) => !have.has(f.relPath));
+        result.entries.push(...fresh);
+        if (left) result.summary.leftOnly += fresh.length;
+        else result.summary.rightOnly += fresh.length;
+        added += fresh.length;
+        t.expanded = [...(t.expanded ?? []), d.relPath];
+        t.version++;
+      }
+      this.toast(added ? `${added} 件のファイルを一覧に足しました` : '比べる対象のファイルはありませんでした', 'info', 2500);
+    } catch (e) {
+      if (job.isCurrent(op)) this.toast(String(e).replace(/^Error: /, ''), 'error');
+    } finally {
+      if (job.isCurrent(op)) {
+        job.end(op);
+        t.loading = false;
+        t.progress = null;
+        t.version++;
+      }
+      t.expanding = false;
+    }
   }
 
   async runFolderCompare(id: string) {
@@ -535,13 +612,9 @@ class AppState {
     let job: GitLabJob | undefined;
     let op = 0;
     try {
-      const options = {
-        ...folderExtOptions(t.extFilter ?? { mode: this.settings.folderMarkdownOnly ? 'md' : 'all', exts: '' }),
-        ignoreEol: this.settings.folderIgnoreEol,
-        ignoreWhitespace: this.settings.ignoreWhitespace !== 'none',
-        ignoreCase: this.settings.ignoreCase,
-        recursive: t.recursive ?? true,
-      };
+      const options = this.folderOptions(t);
+      t.expanded = [];
+      t.expanding = false;
       if (t.gitlab) {
         const g = t.gitlab;
         Object.assign(t, gitlabFolderLabels(g));

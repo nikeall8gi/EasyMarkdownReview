@@ -15,7 +15,9 @@
   import { extMatches, filterTree, isMarkdownName, nameMatcher, type ExtFilter } from '../lib/fileFilter';
   import FileFilterBar from './FileFilterBar.svelte';
   import GraphCell from './GraphCell.svelte';
-  import { branchKind, graphColor, layoutGraph } from '../lib/gitGraph';
+  import { branchKind, graphColor, layoutGraph, simplifyGraph } from '../lib/gitGraph';
+  import { emptyCommitFilter, fmtCommitDate, isFiltering, matchCommit, type CommitFilter } from '../lib/commitFilter';
+  import { dragColumn } from '../lib/colWidths';
   import { changeKind, changeLabel, mrChangesCsv, mrCsvFileName } from '../lib/gitlabCsv';
   import { mrCompareFolder, parentFolder } from '../lib/gitlabFolder';
   import { GITLAB_SPLIT_DEFAULT } from '../lib/settings';
@@ -201,10 +203,17 @@
     tab.tree = {};
     tab.expanded = [];
     tab.commits = [];
+    // 前のプロジェクトのコミットは選べないので外す
+    tab.leftRef = '';
+    tab.rightRef = '';
     tab.mrs = null;
     tab.mr = null;
     tab.graph = undefined;
+    tab.graphFile = undefined;
     tab.heads = {};
+    // 左右を個別に指定：前のプロジェクトのブランチ・ファイル・コミットは使えないので、新しいプロジェクトの既定のブランチから選び直す
+    tab.free = { l: { ref: tab.ref, path: '', sha: '' }, r: { ref: tab.ref, path: '', sha: '' } };
+    freeView?.reset();
     app.update('gitlabProjects', [tab.project, ...app.settings.gitlabProjects.filter((x) => x !== tab.project)].slice(0, 10));
     showConn = false;
     await loadBranches();
@@ -217,7 +226,7 @@
   }
 
   /** 左右を個別に指定の画面（［更新］で取り直してもらう） */
-  let freeView = $state<{ reload: () => void } | undefined>();
+  let freeView = $state<{ reload: () => void; reset: () => void } | undefined>();
 
   /**
    * ［更新］：今の画面に出ているものを GitLab から取り直す（ブランチに新しいコミットが入ったとき用）。
@@ -249,7 +258,10 @@
         if (tab.commits.some((c) => c.id === keep[0])) tab.leftRef = keep[0];
         if (tab.commits.some((c) => c.id === keep[1])) tab.rightRef = keep[1];
       }
-      if (tab.histView === 'graph' && tab.graph) await loadGraph();
+      if (tab.histView === 'graph' && tab.graph) {
+        tab.graphFile = undefined;
+        await loadGraph();
+      }
     } else if (tab.mode === 'free') freeView?.reload();
     else {
       await loadMrs();
@@ -278,16 +290,107 @@
     tab.graph = g.list;
     tab.graphMore = r.hasMore && g.added > 0;
     tab.graphPage = page;
+    if (!more) tab.graphFile = undefined;
+    if (tab.graphScope === 'file') await loadGraphFile();
+  }
+
+  /** 読み込んだブランチの流れの中で一番古いコミットの日時 */
+  const oldestDate = (list: { committedDate: string }[]) =>
+    list.reduce((m, c) => (m && Date.parse(m) <= Date.parse(c.committedDate) ? m : c.committedDate), '');
+
+  /**
+   * 「このファイル」の流れ：読み込んだブランチの流れの範囲（日時）で、選んだファイルを変更したコミットを取る。
+   * まだ取っていない古い範囲だけを問い合わせる（ふつうは 1 回。多いときも順番に 5 ページまで）
+   */
+  async function loadGraphFile() {
+    const path = tab.filePath.trim();
+    const all = tab.graph ?? [];
+    if (!path || !all.length || tab.demo) return;
+    const since = oldestDate(all);
+    const prev = tab.graphFile?.path === path ? tab.graphFile : undefined;
+    if (prev && prev.since && Date.parse(prev.since) <= Date.parse(since)) return;
+    const project = tab.project;
+    const ids = new Set(prev?.ids ?? []);
+    for (let page = 1; page <= 5; page++) {
+      const r = await run('このファイルのコミットを取得中', () => api.gitlabFileCommitsAll(project, path, since, prev?.since ?? '', page));
+      // 待っている間にプロジェクト・ファイルを選び直したら、古い結果は捨てる
+      if (!r || tab.project !== project || tab.filePath.trim() !== path) return;
+      for (const c of r.commits) ids.add(c.id);
+      if (!r.hasMore || !r.commits.length) break;
+    }
+    tab.graphFile = { path, ids: [...ids], since };
   }
 
   function setHistView(v: 'file' | 'graph') {
     tab.histView = v;
     if (v === 'graph' && !tab.graph && tab.project && tab.ref) loadGraph();
+    else if (v === 'graph' && tab.graphScope === 'file') loadGraphFile();
   }
 
-  const graph = $derived(layoutGraph(tab.graph ?? [], tab.heads ?? {}));
-  /** 選んだファイルを変更したコミット（ブランチの流れの図で塗りつぶして示す） */
-  const fileCommitIds = $derived(new Set(tab.commits.map((c) => c.id)));
+  function setGraphScope(v: 'all' | 'file') {
+    tab.graphScope = v;
+    if (v === 'file' && tab.graph) loadGraphFile();
+  }
+
+  // ------------------------------------------------------------------ 絞り込み（読み込んだ分の中で。通信しない）
+  const NO_FILTER = emptyCommitFilter();
+  const filter = $derived(tab.histFilter ?? NO_FILTER);
+  const filtering = $derived(isFiltering(tab.histFilter));
+  function setFilter(k: keyof CommitFilter, v: string) {
+    tab.histFilter = { ...filter, [k]: v };
+  }
+  const histRows = $derived(filtering ? tab.commits.filter((c) => matchCommit(c, filter)) : tab.commits);
+
+  /** 選んだファイルを変更したコミット（すべてのブランチ。取れていなければ今のブランチの履歴） */
+  const fileCommitIds = $derived.by(() => {
+    const ids = new Set(tab.commits.map((c) => c.id));
+    if (tab.graphFile && tab.graphFile.path === tab.filePath.trim()) for (const id of tab.graphFile.ids) ids.add(id);
+    return ids;
+  });
+  /** 「このファイル」の流れ（ファイルを選んでいないときは何も出さない） */
+  const fileScope = $derived(tab.graphScope === 'file');
+  const fileReady = $derived(!!tab.filePath.trim() && (tab.demo || tab.graphFile?.path === tab.filePath.trim()));
+
+  /** ブランチの流れ：出すコミット（このファイル・絞り込み）と図の配置。隠したコミットを飛ばして線をつなぎ直す */
+  const graphView = $derived.by(() => {
+    const all = tab.graph ?? [];
+    const heads = tab.heads ?? {};
+    let keep: Set<string> | null = null;
+    if (fileScope) keep = fileReady ? fileCommitIds : new Set();
+    if (filtering) keep = new Set(all.filter((c) => (!keep || keep.has(c.id)) && matchCommit(c, filter, heads[c.id])).map((c) => c.id));
+    const s = keep ? simplifyGraph(all, keep, heads) : { commits: all, heads };
+    return { commits: s.commits, layout: layoutGraph(s.commits, s.heads, app.settings.gitlabGraphPin ? tab.ref : '') };
+  });
+
+  // ------------------------------------------------------------------ 列の幅（見出しの右端をドラッグ）
+  /** ドラッグ中の幅（離すまで設定には書かない） */
+  let liveCol = $state<{ key: string; w: number } | null>(null);
+  /** 列の幅（px）。0 は「残りの幅いっぱい」 */
+  const colW = (key: string, def: number) => (liveCol?.key === key ? liveCol.w : (app.settings.gitlabColWidths[key] ?? def));
+  /** 図の列の既定の幅：図がちょうど入る幅 */
+  const flowW = $derived(Math.min(400, Math.max(112, 32 + (graphView.layout.maxWidth - 1) * 14)));
+  function startCol(e: PointerEvent, key: string) {
+    const th = (e.currentTarget as HTMLElement).closest('th');
+    if (!th) return;
+    dragColumn(
+      e,
+      th.getBoundingClientRect().width,
+      (w) => (liveCol = { key, w }),
+      (w) => {
+        app.update('gitlabColWidths', { ...app.settings.gitlabColWidths, [key]: w });
+        liveCol = null;
+      },
+    );
+  }
+  function resetCol(key: string) {
+    const rest = { ...app.settings.gitlabColWidths };
+    delete rest[key];
+    app.update('gitlabColWidths', rest);
+  }
+  /** 表の幅：列の幅の合計（幅いっぱいの列は 220px と数える）。画面より狭ければ画面の幅 */
+  const tableW = (ws: number[]) => `max(100%, ${ws.reduce((a, w) => a + (w || 220), 0)}px)`;
+  const histCols = $derived([colW('hist.hash', 96), colW('hist.date', 150), colW('hist.author', 120), colW('hist.text', 0)]);
+  const graphCols = $derived([colW('graph.flow', flowW), colW('graph.text', 0), colW('graph.date', 150), colW('graph.author', 120)]);
 
 
   // ------------------------------------------------------------------ フォルダーツリー
@@ -425,14 +528,20 @@
 
   // ------------------------------------------------------------------ 履歴と比較
   async function loadHistory(more = false) {
-    if (!tab.filePath.trim()) return (error = 'ファイルのパスを指定してください');
+    const path = tab.filePath.trim();
+    if (!path) return (error = 'ファイルのパスを指定してください');
+    const { project, ref } = tab;
     const page = more ? tab.commitsPage + 1 : 1;
-    const r = await run('履歴を取得中', () => api.gitlabFileCommits(tab.project, tab.ref, tab.filePath.trim(), page));
-    if (!r) return;
+    // 別のファイルの履歴を出したまま待たない（取得に失敗しても、前のファイルの履歴が残らない）
+    if (!more) clearHistory();
+    const r = await run('履歴を取得中', () => api.gitlabFileCommits(project, ref, path, page));
+    // 待っている間にプロジェクト・ブランチ・ファイルを選び直したら、古い結果は捨てる
+    if (!r || tab.project !== project || tab.ref !== ref || tab.filePath.trim() !== path) return;
     const c = more ? appendNew(tab.commits, r.commits) : { list: r.commits, added: r.commits.length };
     tab.commits = c.list;
     tab.commitsMore = r.hasMore && c.added > 0;
     tab.commitsPage = page;
+    if (!more && tab.histView === 'graph' && tab.graphScope === 'file') await loadGraphFile();
     if (!more) {
       // 既定：1 つ前の版 ⇔ 最新の版
       tab.rightRef = tab.commits[0]?.id ?? '';
@@ -600,10 +709,7 @@
     );
   }
 
-  const fmtDate = (s: string) => {
-    const d = new Date(s);
-    return Number.isNaN(d.getTime()) ? s : `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  };
+  const fmtDate = fmtCommitDate;
 </script>
 
 {#snippet mrMeta(m: GitLabMergeRequest)}
@@ -613,6 +719,25 @@
     {#if m.mergedAt}<span class="when" title="マージした日時"><span class="lbl merged">マージ</span>{fmtDate(m.mergedAt)}</span>
     {:else if m.updatedAt}<span class="when" title="最後に更新された日時"><span class="lbl">更新</span>{fmtDate(m.updatedAt)}</span>{/if}
   </span>
+{/snippet}
+
+{#snippet grip(key: string)}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <span class="colgrip" class:active={liveCol?.key === key} title="ドラッグで列の幅を変更（ダブルクリックで元に戻す）" onpointerdown={(e) => startCol(e, key)} ondblclick={() => resetCol(key)}></span>
+{/snippet}
+
+{#snippet filterRow(graph: boolean)}
+  <tr class="filt">
+    <th></th><th></th><th></th>
+    {#if graph}{@render finput('text', '内容')}{/if}
+    {@render finput('date', '日時')}
+    {@render finput('author', '作成者')}
+    {#if !graph}{@render finput('text', '内容')}{/if}
+  </tr>
+{/snippet}
+
+{#snippet finput(k: keyof CommitFilter, label: string)}
+  <th><input class="finput" type="search" spellcheck="false" placeholder="絞り込み" aria-label="{label}で絞り込み" title="{label}で絞り込み（読み込んだ分から・空白で区切ると両方を含むもの）" value={filter[k]} oninput={(e) => setFilter(k, e.currentTarget.value)} /></th>
 {/snippet}
 
 {#snippet splitHandle()}
@@ -785,7 +910,7 @@
             >
               {#if r.item.kind === 'tree'}
                 <Icon name={tab.expanded.includes(r.item.path) ? 'chevronDown' : 'chevronRight'} size={14} />
-                <Icon name="folder" size={16} />
+                <Icon name="folder" size={16} class="ic-folder" />
               {:else}
                 <span class="tw"></span>
                 <Icon name={isMd(r.item.name) ? 'fileMd' : 'file'} size={16} />
@@ -810,28 +935,53 @@
             <button class="btn small" class:on={(tab.histView ?? 'file') === 'file'} role="tab" aria-selected={(tab.histView ?? 'file') === 'file'} onclick={() => setHistView('file')}>このファイルの履歴</button>
             <button class="btn small" class:on={tab.histView === 'graph'} role="tab" aria-selected={tab.histView === 'graph'} onclick={() => setHistView('graph')} data-tour="gitlab-graph"><Icon name="branch" size={16} />ブランチの流れ</button>
           </div>
-          {#if tab.histView === 'graph'}<span class="muted small">●（塗りつぶし）＝ 選んだファイルを変更したコミット</span>{/if}
+          {#if tab.histView === 'graph'}
+            <div class="seg" role="radiogroup" aria-label="流れに出すコミット" data-tour="gitlab-graph-scope">
+              <button class="btn small" class:on={!fileScope} role="radio" aria-checked={!fileScope} title="すべてのブランチのコミット" onclick={() => setGraphScope('all')}>すべて</button>
+              <button class="btn small" class:on={fileScope} role="radio" aria-checked={fileScope} title="選んだファイルを変更したコミットだけ（すべてのブランチ）" onclick={() => setGraphScope('file')}>このファイル</button>
+            </div>
+            <label class="chk small" title="今のブランチの流れを一番左の 1 本にします"><input type="checkbox" checked={app.settings.gitlabGraphPin} onchange={(e) => app.update('gitlabGraphPin', e.currentTarget.checked)} />{tab.ref || '今のブランチ'} を左端に</label>
+            {#if !fileScope}<span class="muted small">● ＝ 選んだファイルを変更</span>{/if}
+          {/if}
+          {#if filtering}
+            <span class="sp"></span>
+            <span class="muted small">絞り込み中 {tab.histView === 'graph' ? graphView.commits.length : histRows.length} 件</span>
+            <button class="btn subtle small" onclick={() => (tab.histFilter = emptyCommitFilter())}>解除</button>
+          {/if}
         </div>
         {#if tab.histView === 'graph'}
           <div class="tablewrap">
-            <table class="commits graphtbl">
-              <thead><tr><th title="左（旧）にするコミット">左</th><th title="右（新）にするコミット">右</th><th>ブランチの流れ</th><th>内容</th><th>日時</th><th>作成者</th></tr></thead>
+            <table class="commits graphtbl fixed" style:width={tableW(graphCols)}>
+              <colgroup>
+                <col style:width="32px" /><col style:width="32px" />
+                {#each graphCols as w}<col style:width={w ? `${w}px` : null} />{/each}
+              </colgroup>
+              <thead>
+                <tr>
+                  <th title="左（旧）にするコミット">左</th><th title="右（新）にするコミット">右</th>
+                  <th>ブランチの流れ{@render grip('graph.flow')}</th>
+                  <th>内容{@render grip('graph.text')}</th>
+                  <th>日時{@render grip('graph.date')}</th>
+                  <th>作成者{@render grip('graph.author')}</th>
+                </tr>
+                {@render filterRow(true)}
+              </thead>
               <tbody>
-                {#each tab.graph ?? [] as c, i (c.id)}
-                  <tr class:l={tab.leftRef === c.id} class:r={tab.rightRef === c.id} class:touch={fileCommitIds.has(c.id)}>
+                {#each graphView.commits as c, i (c.id)}
+                  <tr class:l={tab.leftRef === c.id} class:r={tab.rightRef === c.id} class:touch={!fileScope && fileCommitIds.has(c.id)}>
                     <td><input type="radio" name="gl-left-g" aria-label="左にする" checked={tab.leftRef === c.id} onchange={() => (tab.leftRef = c.id)} /></td>
                     <td><input type="radio" name="gl-right-g" aria-label="右にする" checked={tab.rightRef === c.id} onchange={() => (tab.rightRef = c.id)} /></td>
-                    <td class="gcell"><GraphCell row={graph.rows[i]} width={graph.maxWidth} mark={fileCommitIds.has(c.id)} /></td>
+                    <td class="gcell"><GraphCell row={graphView.layout.rows[i]} width={graphView.layout.maxWidth} mark={fileScope || fileCommitIds.has(c.id)} /></td>
                     <td class="title" title={c.title}>
-                      {#each tab.heads?.[c.id] ?? [] as b}<span class="brl" style="background:{graphColor(branchKind(b))}">{b}</span>{/each}
+                      {#each tab.heads?.[c.id] ?? [] as b}<span class="brl" class:cur={b === tab.ref} style="background:{graphColor(branchKind(b))}">{b}</span>{/each}
                       <code>{c.shortId || c.id.slice(0, 8)}</code>
                       {c.title}
                     </td>
-                    <td class="nowrap">{fmtDate(c.committedDate)}</td>
-                    <td class="nowrap">{c.authorName}</td>
+                    <td class="cut">{fmtDate(c.committedDate)}</td>
+                    <td class="cut" title={c.authorName}>{c.authorName}</td>
                   </tr>
                 {:else}
-                  <tr><td colspan="6" class="muted pad">{tab.graph ? 'コミットがありません' : '読み込み中…'}</td></tr>
+                  <tr><td colspan="6" class="muted pad">{!tab.graph ? '読み込み中…' : fileScope && !tab.filePath.trim() ? '左のツリーでファイルを選ぶと、そのファイルを変更したコミットだけを出します' : fileScope && !fileReady ? '読み込み中…' : filtering ? '条件に合うコミットがありません（読み込んだ分の中）' : 'コミットがありません'}</td></tr>
                 {/each}
               </tbody>
             </table>
@@ -839,20 +989,33 @@
           </div>
         {:else}
         <div class="tablewrap">
-          <table class="commits">
-            <thead><tr><th title="左（旧）にするコミット">左</th><th title="右（新）にするコミット">右</th><th>ハッシュ</th><th>日時</th><th>作成者</th><th>内容</th></tr></thead>
+          <table class="commits fixed" style:width={tableW(histCols)}>
+            <colgroup>
+              <col style:width="32px" /><col style:width="32px" />
+              {#each histCols as w}<col style:width={w ? `${w}px` : null} />{/each}
+            </colgroup>
+            <thead>
+              <tr>
+                <th title="左（旧）にするコミット">左</th><th title="右（新）にするコミット">右</th>
+                <th>ハッシュ{@render grip('hist.hash')}</th>
+                <th>日時{@render grip('hist.date')}</th>
+                <th>作成者{@render grip('hist.author')}</th>
+                <th>内容{@render grip('hist.text')}</th>
+              </tr>
+              {@render filterRow(false)}
+            </thead>
             <tbody>
-              {#each tab.commits as c (c.id)}
+              {#each histRows as c (c.id)}
                 <tr class:l={tab.leftRef === c.id} class:r={tab.rightRef === c.id}>
                   <td><input type="radio" name="gl-left" aria-label="左にする" checked={tab.leftRef === c.id} onchange={() => (tab.leftRef = c.id)} /></td>
                   <td><input type="radio" name="gl-right" aria-label="右にする" checked={tab.rightRef === c.id} onchange={() => (tab.rightRef = c.id)} /></td>
-                  <td><code>{c.shortId || c.id.slice(0, 8)}</code></td>
-                  <td class="nowrap">{fmtDate(c.committedDate)}</td>
-                  <td class="nowrap">{c.authorName}</td>
+                  <td class="cut"><code>{c.shortId || c.id.slice(0, 8)}</code></td>
+                  <td class="cut">{fmtDate(c.committedDate)}</td>
+                  <td class="cut" title={c.authorName}>{c.authorName}</td>
                   <td class="title" title={c.title}>{c.title}</td>
                 </tr>
               {:else}
-                <tr><td colspan="6" class="muted pad">ファイルを選ぶと、そのファイルを変更したコミットが新しい順に表示されます。</td></tr>
+                <tr><td colspan="6" class="muted pad">{filtering && tab.commits.length ? '条件に合うコミットがありません（読み込んだ分の中）' : 'ファイルを選ぶと、そのファイルを変更したコミットが新しい順に表示されます。'}</td></tr>
               {/each}
             </tbody>
           </table>
@@ -1261,7 +1424,9 @@
   }
   .graphtbl td.gcell {
     padding: 0 4px;
-    width: 1%;
+    /* 列を狭めたら図の右側を隠す（上下は行の境目で線がつながるようはみ出させる） */
+    overflow-x: clip;
+    overflow-y: visible;
   }
   /* 左右に選んだ版の印は、図ではなく「内容」の列に付ける */
   .graphtbl tr.l td:nth-child(3),
@@ -1292,15 +1457,90 @@
     border-collapse: collapse;
     font-size: 13px;
   }
-  .commits th {
-    white-space: nowrap;
+  /* 列の幅を見出しで決める（ドラッグで変えられる） */
+  table.commits.fixed {
+    table-layout: fixed;
+  }
+  .commits thead {
     position: sticky;
     top: 0;
+    z-index: 2;
+  }
+  .commits th {
+    white-space: nowrap;
+    position: relative;
     background: var(--bg2);
     text-align: left;
     font-weight: 600;
     padding: 5px 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .commits thead tr:last-child th {
     border-bottom: 1px solid var(--stroke2);
+  }
+  .commits tr.filt th {
+    padding: 0 4px 4px;
+  }
+  .finput {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    height: 24px;
+    padding: 0 6px;
+    font: inherit;
+    font-weight: normal;
+    font-size: 12px;
+    color: var(--fg1);
+    background: var(--bg1);
+    border: 1px solid var(--stroke2);
+    border-radius: var(--radius-s, 4px);
+  }
+  .finput:focus {
+    outline: 2px solid var(--brand-stroke);
+    outline-offset: -1px;
+  }
+  /* 見出しの右端：ドラッグで列の幅を変える */
+  .colgrip {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 7px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .colgrip::after {
+    content: '';
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    right: 3px;
+    width: 1px;
+    background: var(--stroke2);
+  }
+  .colgrip:hover::after,
+  .colgrip.active::after {
+    top: 0;
+    bottom: 0;
+    right: 2px;
+    width: 3px;
+    background: var(--brand-stroke);
+  }
+  .commits td.cut {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .brl.cur {
+    outline: 2px solid var(--fg1);
+    outline-offset: 0;
   }
   .commits td {
     padding: 4px 8px;
