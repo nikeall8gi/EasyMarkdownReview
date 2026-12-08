@@ -360,6 +360,9 @@ fn next_page_token(r: &Response) -> Option<String> {
 static TREE_CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<Vec<TreeItem>>>>> = std::sync::Mutex::new(None);
 /// 覚えておく項目数の上限（超えたら忘れる）
 const TREE_CACHE_MAX: usize = 400_000;
+/// keyset のページ分けが正しく動かない接続先（次のページに同じ項目が返ってくる GitLab の不具合）。
+/// ここに入った接続先では、アプリを閉じるまでページ番号の方式で取る
+static KEYSET_BROKEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 /// これより時間のかかった要求はログに残す（秒）
 const SLOW_SECS: f64 = 3.0;
 
@@ -452,14 +455,40 @@ impl Client {
     }
 
     /// すべてのページを取得する。上限に達してもまだ続きがあれば、2 つ目の値が true。
-    /// 次のページは `x-next-page` で知る。GitLab が付けない場合（件数が多いと省くことがある）は、1 ページ分そろっている限り続ける
+    /// 次のページは `x-next-page` で知る。GitLab が付けない場合（件数が多いと省くことがある）は、1 ページ分そろっている限り続ける。
+    /// GitLab の不具合で同じページが返り続けても、終わらなくなることはない：
+    /// - keyset で同じ項目・同じ位置が返る、位置の指定を受け付けない（400・422）→ ページ番号の方式で最初から取り直す
+    /// - ページ番号を無視して同じページが返る → そこで止める（重なった項目は入れない）
     fn get_pages<T: DeserializeOwned>(&self, path_and_query: &str, p: &Pages) -> Result<(Vec<T>, bool), ApiError> {
+        use std::hash::{Hash, Hasher};
+        let hash = |v: &serde_json::Value| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            v.to_string().hash(&mut h);
+            h.finish()
+        };
+        let bad = |e: serde_json::Error| ApiError::from(format!("GitLab の応答を解釈できません: {}", e));
         let mut out = Vec::new();
         let sep = if path_and_query.contains('?') { '&' } else { '?' };
         let mut page = 1u32;
         // keyset で取るときの次のページの位置（None なら最初のページ）。サーバーが対応していなければ途中でページ番号に切り替える
-        let mut keyset = p.keyset;
+        let base = self.approved.base().as_str().to_string();
+        let mut keyset = p.keyset && !KEYSET_BROKEN.lock().unwrap_or_else(|e| e.into_inner()).contains(&base);
         let mut token: Option<String> = None;
+        // 受け取った項目（中身のハッシュ）。同じ項目が重ねて返ってきたら、繰り返しに気づける
+        let mut seen: std::collections::HashSet<u64> = std::collections::HashSet::new();
+        // keyset をやめて、ページ番号の方式で最初から取り直す（この接続先では、アプリを閉じるまで keyset を使わない）
+        macro_rules! keyset_broken {
+            ($why:expr) => {{
+                crate::applog::error("GitLab のページ分け", &format!("{}ため、ページ番号の方式に切り替えました: GET {}", $why, path_and_query));
+                KEYSET_BROKEN.lock().unwrap_or_else(|e| e.into_inner()).push(base.clone());
+                keyset = false;
+                token = None;
+                page = 1;
+                out.clear();
+                seen.clear();
+                continue;
+            }};
+        }
         loop {
             if self.cancelled() {
                 return Err(ApiError::from(CANCELLED.to_string()));
@@ -469,10 +498,28 @@ impl Client {
                 (None, true) => format!("{}{}pagination=keyset&per_page={}", path_and_query, sep, p.per_page),
                 _ => format!("{}{}per_page={}&page={}", path_and_query, sep, p.per_page, page),
             };
-            let r = self.get(&q)?;
-            let mut items: Vec<T> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;
-            let n = items.len();
-            out.append(&mut items);
+            let r = match self.get(&q) {
+                Err(e) if keyset && matches!(e.status, Some(400) | Some(422)) => keyset_broken!(format!("keyset の指定を受け付けなかった（HTTP {}）", e.status.unwrap_or_default())),
+                r => r?,
+            };
+            let raw: Vec<serde_json::Value> = serde_json::from_slice(&r.body).map_err(bad)?;
+            let n = raw.len();
+            let hashes: Vec<u64> = raw.iter().map(hash).collect();
+            // keyset は位置の続きから返すので、同じ項目が返ることはない。返ってきたら keyset が正しく動いていない
+            if keyset && token.is_some() && hashes.iter().any(|h| seen.contains(h)) {
+                keyset_broken!("keyset で次のページに同じ項目が返ってきた");
+            }
+            // ページ番号を無視して同じページを返している：これ以上取っても同じなので止める
+            if !keyset && page > 1 && n > 0 && hashes.iter().all(|h| seen.contains(h)) {
+                crate::applog::error("GitLab のページ分け", &format!("{} ページ目に前と同じ項目が返ってきたため、取得を止めました: GET {}", page, path_and_query));
+                break;
+            }
+            // 重なった項目は入れない（取得の途中で一覧が変わり、1 件ずれた場合など）
+            for (v, h) in raw.into_iter().zip(hashes) {
+                if seen.insert(h) {
+                    out.push(serde_json::from_value::<T>(v).map_err(bad)?);
+                }
+            }
             if let Some(stage) = p.stage {
                 // 全体の件数（x-total）。無ければページ数から見積もる
                 let total = r
@@ -483,7 +530,7 @@ impl Client {
                 self.report(stage, out.len() as u64, total.map(|t| t.max(out.len() as u64)));
             }
             if keyset {
-                // 次のページは Link ヘッダーの page_token で知る。同じ位置を指し続ける（GitLab の不具合）ときは終わり
+                // 次のページは Link ヘッダーの page_token で知る。終わりでは Link が無く、空の一覧が返る（GitLab の資料）
                 match next_page_token(&r) {
                     Some(t) if n > 0 && token.as_deref() != Some(t.as_str()) => {
                         if p.max_pages.is_some_and(|m| page >= m) || out.len() >= p.max_items {
@@ -493,6 +540,8 @@ impl Client {
                         page += 1;
                         continue;
                     }
+                    // 同じ位置を指し続ける（GitLab の不具合）：打ち切ると一覧が欠けるので、ページ番号の方式で取り直す
+                    Some(_) if n > 0 => keyset_broken!("keyset で次のページの位置が前と同じだった"),
                     Some(_) => break,
                     // keyset に対応していない GitLab は、指定を無視してふつうのページ番号で返す。2 ページ目からはそちらで取る
                     None if token.is_none() && r.header("x-next-page").is_some() => keyset = false,
@@ -797,13 +846,21 @@ impl Client {
         };
         let (mut before, mut after): (Vec<TreeItem>, Vec<TreeItem>) = (Vec::new(), Vec::new());
         let mut todo = vec![String::new()];
+        // 調べたフォルダー。同じフォルダーを二度調べない（GitLab がフォルダーの指定を無視して同じ一覧を返しても、終わらなくなることはない）
+        let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut done = 0u64;
         self.report(STAGE, 0, None);
         while let Some(dir) = todo.pop() {
             if self.cancelled() {
                 return Err(ApiError::from(CANCELLED.to_string()));
             }
-            let (l, r) = (level(from, &dir)?, level(to, &dir)?);
+            if !visited.insert(dir.clone()) {
+                continue;
+            }
+            // そのフォルダーの直下の項目だけを見る（パスが合わない項目は GitLab の誤り）
+            let inside = |i: &TreeItem| i.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("") == dir;
+            let under = |d: &str, i: &TreeItem| i.path.len() > d.len() + 1 && i.path.starts_with(d) && i.path.as_bytes()[d.len()] == b'/';
+            let (l, r): (Vec<TreeItem>, Vec<TreeItem>) = (level(from, &dir)?.into_iter().filter(inside).collect(), level(to, &dir)?.into_iter().filter(inside).collect());
             let by_name = |list: &[TreeItem]| list.iter().map(|i| (i.name.clone(), i.clone())).collect::<std::collections::HashMap<String, TreeItem>>();
             let (lm, rm) = (by_name(&l), by_name(&r));
             for li in &l {
@@ -814,7 +871,7 @@ impl Client {
                         Some(o) if o.kind == "tree" && !li.id.is_empty() && o.id == li.id => {}
                         Some(o) if o.kind == "tree" => todo.push(li.path.clone()),
                         // 変更後には無いフォルダー：中のファイルはすべて消えた（または移動した）
-                        _ => before.extend(self.tree_all_hint(project, from, &li.path, None, None)?),
+                        _ => before.extend(self.tree_all_hint(project, from, &li.path, None, None)?.into_iter().filter(|i| under(&li.path, i))),
                     },
                     "blob" => {
                         if !other.is_some_and(|o| o.kind == "blob" && o.id == li.id) {
@@ -827,7 +884,7 @@ impl Client {
             for ri in &r {
                 let other = lm.get(&ri.name);
                 match ri.kind.as_str() {
-                    "tree" if !other.is_some_and(|o| o.kind == "tree") => after.extend(self.tree_all_hint(project, to, &ri.path, None, None)?),
+                    "tree" if !other.is_some_and(|o| o.kind == "tree") => after.extend(self.tree_all_hint(project, to, &ri.path, None, None)?.into_iter().filter(|i| under(&ri.path, i))),
                     "blob" => {
                         if !other.is_some_and(|o| o.kind == "blob" && o.id == ri.id) {
                             after.push(ri.clone());

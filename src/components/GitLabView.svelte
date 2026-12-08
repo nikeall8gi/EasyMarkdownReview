@@ -9,6 +9,7 @@
   import { onMount } from 'svelte';
   import { api, gitlabDocPath, NULL_SHA } from '../lib/api';
   import { createGitLabJob } from '../lib/gitlabJob';
+  import { appendNew } from '../lib/gitlabPaging';
   import { app, type GitLabTab } from '../lib/state/app.svelte';
   import type { GitLabMergeRequest, GitLabMrChange, GitLabStatus, GitLabTreeItem } from '../lib/types';
   import { extMatches, filterTree, isMarkdownName, nameMatcher, type ExtFilter } from '../lib/fileFilter';
@@ -211,7 +212,8 @@
       await loadTree('');
       if (tab.histView === 'graph') await loadGraph();
     }
-    else await loadMrs();
+    // 左右を個別に指定の画面では MR の一覧は使わない（マージリクエストの画面を開いたときに取る）
+    else if (tab.mode === 'mr') await loadMrs();
   }
 
   /** 左右を個別に指定の画面（［更新］で取り直してもらう） */
@@ -271,8 +273,10 @@
     const page = more ? (tab.graphPage ?? 1) + 1 : 1;
     const r = await run('ブランチの流れを取得中', () => api.gitlabAllCommits(tab.project, page));
     if (!r) return;
-    tab.graph = more ? [...(tab.graph ?? []), ...r.commits] : r.commits;
-    tab.graphMore = r.hasMore;
+    // 前のページと重なったコミットは入れない。新しいコミットが 1 件も無ければ、続きは無いとみなす
+    const g = more ? appendNew(tab.graph ?? [], r.commits) : { list: r.commits, added: r.commits.length };
+    tab.graph = g.list;
+    tab.graphMore = r.hasMore && g.added > 0;
     tab.graphPage = page;
   }
 
@@ -425,8 +429,9 @@
     const page = more ? tab.commitsPage + 1 : 1;
     const r = await run('履歴を取得中', () => api.gitlabFileCommits(tab.project, tab.ref, tab.filePath.trim(), page));
     if (!r) return;
-    tab.commits = more ? [...tab.commits, ...r.commits] : r.commits;
-    tab.commitsMore = r.hasMore;
+    const c = more ? appendNew(tab.commits, r.commits) : { list: r.commits, added: r.commits.length };
+    tab.commits = c.list;
+    tab.commitsMore = r.hasMore && c.added > 0;
     tab.commitsPage = page;
     if (!more) {
       // 既定：1 つ前の版 ⇔ 最新の版

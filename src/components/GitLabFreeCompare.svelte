@@ -9,6 +9,7 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import { api, gitlabDocPath } from '../lib/api';
   import { createGitLabJob } from '../lib/gitlabJob';
+  import { appendNew } from '../lib/gitlabPaging';
   import { app, type GitLabFreeSide, type GitLabTab } from '../lib/state/app.svelte';
   import { extMatches, nameMatcher, isMarkdownName } from '../lib/fileFilter';
   import type { GitLabCommit, GitLabTreeItem } from '../lib/types';
@@ -167,8 +168,10 @@
     const r = await run('履歴を取得中', () => api.gitlabFileCommits(tab.project, ref, path, page));
     // 待っている間にブランチ・ファイルを選び直したら、古い結果は捨てる
     if (!r || side(k).ref !== ref || side(k).path !== path) return;
-    commits[k] = page === 1 ? r.commits : [...commits[k], ...r.commits];
-    more[k] = { page, has: r.hasMore };
+    // 前のページと重なったコミットは入れない。新しいコミットが 1 件も無ければ、続きは無いとみなす
+    const c = page === 1 ? { list: r.commits, added: r.commits.length } : appendNew(commits[k], r.commits);
+    commits[k] = c.list;
+    more[k] = { page, has: r.hasMore && c.added > 0 };
     if (page === 1) {
       // 既定は最新の版。前に選んだ版が一覧にあればそのまま
       if (!r.commits.some((c) => c.id === s.sha)) s.sha = r.commits[0]?.id ?? '';
