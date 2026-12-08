@@ -1,5 +1,7 @@
 # テスト用サンプル
 
+[English](README.en.md) | **日本語**
+
 EasyMarkdownReview の動作確認に使う Markdown ファイルです。
 
 | ファイル | 内容 | 開き方 |

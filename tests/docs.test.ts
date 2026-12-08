@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import tauriConf from '../src-tauri/tauri.conf.json';
 
-const DOCS = import.meta.glob(['../README.md', '../README.en.md', '../release/README.md', '../samples/README.md'], {
+const DOCS = import.meta.glob(['../README.md', '../README.en.md', '../release/README.md', '../release/README.en.md', '../samples/README.md', '../samples/README.en.md', '../SECURITY.md'], {
   query: '?raw', import: 'default', eager: true,
 }) as Record<string, string>;
 
@@ -73,7 +73,7 @@ function missingAnchors(md: string): string[] {
   return [...body.matchAll(/\]\(#([^)\s]+)\)/g)].map((m) => decodeURIComponent(m[1])).filter((l) => !ids.has(l));
 }
 
-describe.each(['README.md', 'README.en.md', 'release/README.md', 'samples/README.md'])('%s', (file) => {
+describe.each(['README.md', 'README.en.md', 'release/README.md', 'release/README.en.md', 'samples/README.md', 'samples/README.en.md', 'SECURITY.md'])('%s', (file) => {
   const md = DOCS['../' + file];
   const dir = '../' + file.split('/').slice(0, -1).join('/');
 

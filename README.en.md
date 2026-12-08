@@ -14,7 +14,7 @@
 ![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)
 [![Built with Claude Code](https://img.shields.io/badge/Built%20with-Claude%20Code-D97757?logo=anthropic&logoColor=white)](#use-of-ai)
 
-[**Download**](https://github.com/nikeall8gi/EasyMarkdownReview/releases/latest) · [User guide (Japanese)](release/README.md) · [Changelog (Japanese)](release/README.md#18-更新履歴) · [Security](SECURITY.md)
+[**Download**](https://github.com/nikeall8gi/EasyMarkdownReview/releases/latest) · [User guide](release/README.en.md) · [Changelog](release/README.en.md#18-changelog) · [Security](SECURITY.md)
 
 **English** | [日本語](README.md)
 
@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> The app's screens and the user guide are **in Japanese only** for now.
+> The app's screens are **in Japanese only** for now. An [English user guide](release/README.en.md) explains each Japanese label.
 
 ## Features
 
