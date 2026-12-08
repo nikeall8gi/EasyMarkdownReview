@@ -1,12 +1,61 @@
+<div align="center">
+
+<img src="src-tauri/icons/app-icon.svg" width="96" alt="EasyMarkdownReview のアイコン">
+
 # EasyMarkdownReview
 
-<img src="src-tauri/icons/app-icon.svg" width="72" align="right" alt="アイコン">
+**Markdown の資料を「見た目のまま」比較して、レビューコメントを付ける Windows アプリ**
 
-**Markdown 資料を「見た目（プレビュー）のまま」比較し、右クリックでレビューコメントを付けて、コメント一覧を Markdown で書き出す**ための Windows 用デスクトップアプリです。
+[![最新リリース](https://img.shields.io/github/v/release/nikeall8gi/EasyMarkdownReview?label=%E6%9C%80%E6%96%B0%E3%83%AA%E3%83%AA%E3%83%BC%E3%82%B9&color=0078D4)](https://github.com/nikeall8gi/EasyMarkdownReview/releases/latest)
+[![ライセンス](https://img.shields.io/github/license/nikeall8gi/EasyMarkdownReview?label=%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9)](LICENSE)
+![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
+![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
+![Svelte 5](https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)
+[![Claude Code で開発](https://img.shields.io/badge/%E9%96%8B%E7%99%BA-Claude%20Code-D97757?logo=anthropic&logoColor=white)](#ai-の利用について)
 
-8GB RAM の事務用ノート PC でも快適に動くよう、**軽さを最優先**に作っています。構成は Rust + Tauri 2 + Svelte 5、pnpm です。
+[**ダウンロード**](https://github.com/nikeall8gi/EasyMarkdownReview/releases/latest) ・ [使い方ガイド](release/README.md) ・ [更新履歴](release/README.md#18-更新履歴) ・ [セキュリティ](SECURITY.md)
 
-現在のバージョンは **1.3.0** です。変更点は [使い方ガイドの更新履歴](release/README.md#18-更新履歴) にまとめています。
+[English](README.en.md) | **日本語**
+
+<img src="docs/images/screenshot-compare.png" width="880" alt="テキスト比較・プレビュー差分・コメント一覧を並べた比較画面">
+
+</div>
+
+## 特長
+
+| | |
+| --- | --- |
+| 👀 **見た目のまま差分** | 変わった文字は赤字と下線、消えた文字は取消線。Mermaid 図も変わった箱・線・文字だけに印 |
+| 💬 **その場でコメント** | 右クリックで指摘・質問を記録。一覧は Markdown で書き出して、そのまま Git や Wiki に貼れる |
+| ⌨️ **WinMerge と同じ操作** | `Alt`+`↓` / `Alt`+`↑` で次・前の差分へ。キーは WinMerge とほぼ同じ。フォルダー比較も一覧で |
+| 🦊 **GitLab と連携** | clone せずにコミットどうし・マージリクエストを比較。ブランチの流れの図から選べる |
+| 🔒 **外へ送らない** | 開いた資料はアプリの外へ送らない。通信するのは承認した社内 GitLab だけ |
+| 🪶 **軽い** | 8GB RAM の事務用ノート PC でも快適。1 万行の文書も行単位で差分 |
+
+<p align="center">
+  <img src="docs/images/screenshot-gitlab.png" width="720" alt="GitLab のファイルの履歴とブランチの流れの図">
+  <br><sub>GitLab のブランチの流れから、比べたいコミットを左右に選ぶ</sub>
+</p>
+
+## ダウンロード
+
+[リリースのページ](https://github.com/nikeall8gi/EasyMarkdownReview/releases/latest)から、どちらかをダウンロードします。
+
+| ファイル | 用途 |
+| --- | --- |
+| `EasyMarkdownReview_x.y.z_x64-setup.exe` | インストーラー：管理者権限不要で、自分のユーザーにだけインストール |
+| `easy-markdown-review.exe` | インストールせずに使う実行ファイル |
+
+「Windows によって PC が保護されました」と出た場合は「詳細情報」→「実行」を選んでください。署名していないために出る表示です。動作環境は[こちら](#動作環境)。
+
+## はじめかた
+
+1. 古いファイルを右クリック →「**左側として選択**」、新しいファイルを右クリック →「**比較**」
+2. 気になる箇所を右クリック →「**コメントを追加**」（`Ctrl+M`）
+3. 右列の「**Markdown で書き出し**」で保存
+
+初めてのときは、［ヘルプ］→［画面ツアー］で画面を順に案内します。詳しくは[使い方ガイド](release/README.md)をご覧ください。
 
 ---
 
@@ -25,6 +74,9 @@ EasyMarkdownReview は次の 3 つでこれを解決します。
 3. **Markdown で書き出す** … コメント一覧を表形式の Markdown として保存。そのまま Git・Wiki・チケットに貼れます。
 
 ## 主な機能
+
+<details>
+<summary>すべての機能を見る</summary>
 
 | 分類 | 機能 |
 | --- | --- |
@@ -67,6 +119,8 @@ EasyMarkdownReview は次の 3 つでこれを解決します。
 | | エクスプローラーの右クリックメニュー・スタートメニュー・デスクトップへの追加、タスクバーへのピン留め |
 | | バージョン情報（アプリ・内蔵 Mermaid・WebView2 など、データの保存先を開くボタン） |
 | ヘルプ | 「使い方」画面（3 ステップの説明・差分の見方・ショートカット一覧・FAQ）と**画面ツアー**。比較・プレビュー・GitLab 画面を開いていなくても、メモリ上だけのサンプル資料（[src/lib/tourSample.ts](src/lib/tourSample.ts)・GitLab 画面のサンプル [src/lib/gitlabSample.ts](src/lib/gitlabSample.ts)、保存・コメント保存・通信なし）を開いて必ず実際の部品で説明し、終了時に閉じる。説明は 1 つ 60 文字までで、かっこの直後に「。」を置く書き方はしない。使い方の各ページは図・カード・短い箇条書きで説明し、動画やアニメーションは使わず軽量 |
+
+</details>
 
 ## 画面構成
 
@@ -314,6 +368,14 @@ mise exec -- pnpm test:rust       # Rust のテスト（外部通信禁止の検
 | Markdown | markdown-it + DOMPurify | 高速・安全なサニタイズ |
 | 図 | Mermaid（遅延読み込み・直列描画・キャッシュ） | 起動時のメモリと CPU 負荷を抑える |
 | パッケージ管理 | pnpm | 高速・ディスク効率が良い |
+
+## AI の利用について
+
+このアプリは、Anthropic の **Claude Code** などの AI を使って開発しています。コード・テスト・文書の多くは AI が書いたものです。作者が作りたいものを指示し、テストと実際のアプリで動作を確かめてから公開しています。
+
+- コミットに `Co-Authored-By: Claude` とあるものは、Claude Code と一緒に作った変更です
+- アプリ自体は AI を使いません。開いた資料やコメントを AI のサービスへ送ることもありません
+- 開発のときに AI へ渡す作業ルールは `.github/`（GitHub Copilot 用）に置いています
 
 ## ライセンス
 
