@@ -684,15 +684,87 @@ impl Client {
             Ok(if is_full_sha(r) { r.to_lowercase() } else { self.resolve(project, r)?.id })
         };
         let (l, r) = (sha(left_ref)?, sha(right_ref)?);
-        let lt = self.tree_all(project, &l, &path, "左のファイル一覧を取得中")?;
-        // 右の版は左と同じくらいの件数と見込んで、件数が分からなくても割合と残り時間を出す
-        let rt = self.tree_all_hint(project, &r, &path, Some("右のファイル一覧を取得中"), Some(lt.len() as u64))?;
+        let (lt, rt, same) = self.folders_changed(project, &l, &r, &path)?;
         if lt.is_empty() && rt.is_empty() {
             return Err(ApiError::from(if path.is_empty() { "左右どちらにもファイルがありません".to_string() } else { format!("左右どちらにもフォルダー「{}」がありません", path) }));
         }
         let project = check_project(project)?;
         let roots = (doc_path(project, &l, &path), doc_path(project, &r, &path));
-        Ok(super::compare::compare_trees(&lt, &rt, &path, opts, roots, start.elapsed().as_millis() as u64))
+        Ok(super::compare::compare_trees(&lt, &rt, &same, &path, opts, roots, start.elapsed().as_millis() as u64))
+    }
+
+    /// フォルダー比較で片側にしか無いフォルダーの中のファイル（押したときだけ取る）。
+    /// そのフォルダー以下だけをまとめて取る（要求はおおよそ「中のファイル数 ÷ 100」回。読んだ一覧はコミットごとに覚える）。
+    /// base：比べているフォルダー、rel：その中の、片側にしか無いフォルダー。left：左（旧）にだけあるか
+    pub fn folder_files(&self, project: &str, sha: &str, base: &str, rel: &str, left: bool, opts: &FolderCompareOptions) -> Result<Vec<crate::folder::FolderEntry>, ApiError> {
+        let base = check_path(base)?;
+        let rel = check_path(rel)?;
+        if rel.is_empty() {
+            return Err(ApiError::from("フォルダーを指定してください".to_string()));
+        }
+        let full = if base.is_empty() { rel.clone() } else { format!("{}/{}", base, rel) };
+        let items = self.tree_all_hint(project, sha, &full, Some("フォルダー内のファイルを取得中"), None)?;
+        let under = |i: &TreeItem| i.path.len() > full.len() + 1 && i.path.starts_with(&full) && i.path.as_bytes()[full.len()] == b'/';
+        let items: Vec<TreeItem> = items.into_iter().filter(under).collect();
+        Ok(super::compare::one_side_files(&items, &base, opts, left))
+    }
+
+    /// フォルダー比較のための、左右のフォルダーの突き合わせ（サブフォルダーまで全部は読まない）。
+    /// GitLab はフォルダーにも中身から決まる ID を付けるので、左右で ID が同じフォルダーは中身もすべて同じ。
+    /// そのフォルダーは中を読まずに「同じフォルダー」として返し、ID が違うフォルダーだけ中へ進む。
+    /// 要求は「変わったフォルダーの数」くらいで済む（1 つずつ順番に送る。読んだ一覧はコミットごとに覚える）。
+    /// 返すもの：読んだフォルダーの直下の項目（左・右）と、中身が同じフォルダーのパス
+    fn folders_changed(&self, project: &str, left: &str, right: &str, base: &str) -> Result<(Vec<TreeItem>, Vec<TreeItem>, Vec<String>), ApiError> {
+        const STAGE: &str = "変わったフォルダーを調べています";
+        let level = |r: &str, dir: &str| match self.tree_level(project, r, dir) {
+            Err(e) if e.status == Some(404) => Ok(Vec::new()),
+            x => x,
+        };
+        let (mut lt, mut rt, mut same) = (Vec::new(), Vec::new(), Vec::new());
+        let mut todo = vec![base.to_string()];
+        // 調べたフォルダー。同じフォルダーを二度調べない（GitLab がフォルダーの指定を無視して同じ一覧を返しても、終わらなくなることはない）
+        let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut done = 0u64;
+        self.report(STAGE, 0, None);
+        while let Some(dir) = todo.pop() {
+            if self.cancelled() {
+                return Err(ApiError::from(CANCELLED.to_string()));
+            }
+            if !visited.insert(dir.clone()) {
+                continue;
+            }
+            // そのフォルダーの直下の項目だけを見る（パスが合わない項目は GitLab の誤り）
+            let inside = |i: &TreeItem| i.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("") == dir;
+            let l: Vec<TreeItem> = level(left, &dir)?.into_iter().filter(inside).collect();
+            let r: Vec<TreeItem> = level(right, &dir)?.into_iter().filter(inside).collect();
+            let rm: std::collections::HashMap<&str, &TreeItem> = r.iter().map(|i| (i.name.as_str(), i)).collect();
+            for li in l.iter().filter(|i| i.kind == "tree") {
+                // 比べないフォルダー（node_modules など）は中を読まない
+                if crate::docio::SKIP_DIRS.contains(&li.name.as_str()) {
+                    continue;
+                }
+                match rm.get(li.name.as_str()) {
+                    Some(o) if o.kind == "tree" && !li.id.is_empty() && o.id == li.id => same.push(li.path.clone()),
+                    Some(o) if o.kind == "tree" => todo.push(li.path.clone()),
+                    // 片側にしか無いフォルダーは 1 行で出すので、中は読まない
+                    _ => {}
+                }
+            }
+            lt.extend(l);
+            rt.extend(r);
+            // 件数の上限はアプリのメモリ保護のため（GitLab 側の上限ではない）。途中までで比べると「消えた」と誤って出るので比べない
+            let max = crate::limits::max_list_items();
+            if lt.len().max(rt.len()) > max {
+                return Err(ApiError::from(format!(
+                    "変わったファイルとフォルダーが多すぎて比べられません。比べられるのは {} 件までです{}。比べるフォルダーを絞ってください",
+                    max,
+                    if crate::limits::large() || !crate::limits::large_available() { "" } else { "。設定の「メモリ」を大容量にすると増やせます" }
+                )));
+            }
+            done += 1;
+            self.report(STAGE, done, None);
+        }
+        Ok((lt, rt, same))
     }
 
     /// ファイルを変更したコミットの一覧（新しい順・1 ページ 50 件）
@@ -716,6 +788,35 @@ impl Client {
     /// すべてのブランチのコミット（新しい順・1 ページ 100 件）。ブランチの流れの図に使う
     pub fn all_commits(&self, project: &str, page: u32) -> Result<CommitPage, ApiError> {
         let r = self.get(&format!("/api/v4/projects/{}/repository/commits?all=true&per_page=100&page={}", Self::proj(project)?, page.max(1)))?;
+        let commits: Vec<Commit> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;
+        let has_more = r.header("x-next-page").map(|s| !s.trim().is_empty()).unwrap_or(false);
+        Ok(CommitPage { commits, has_more })
+    }
+
+    /// すべてのブランチのうち、ファイルを変更したコミット（新しい順・1 ページ 100 件）。
+    /// ブランチの流れを「このファイル」だけにするときに使う。since・until（コミットの日時）で、読み込んだ範囲だけを取る
+    pub fn file_commits_all(&self, project: &str, path: &str, since: &str, until: &str, page: u32) -> Result<CommitPage, ApiError> {
+        let path = check_path(path)?;
+        if path.is_empty() {
+            return Err(ApiError::from("ファイルのパスを指定してください".to_string()));
+        }
+        let mut q = format!(
+            "/api/v4/projects/{}/repository/commits?all=true&path={}&per_page=100&page={}",
+            Self::proj(project)?,
+            encode_component(&path),
+            page.max(1)
+        );
+        for (k, v) in [("since", since), ("until", until)] {
+            let v = v.trim();
+            if v.is_empty() {
+                continue;
+            }
+            if v.len() > 40 || !v.chars().all(|c| c.is_ascii_digit() || "-:+.TZ".contains(c)) {
+                return Err(ApiError::from("日時の形式が正しくありません".to_string()));
+            }
+            q.push_str(&format!("&{}={}", k, encode_component(v)));
+        }
+        let r = self.get(&q)?;
         let commits: Vec<Commit> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;
         let has_more = r.header("x-next-page").map(|s| !s.trim().is_empty()).unwrap_or(false);
         Ok(CommitPage { commits, has_more })

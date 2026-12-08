@@ -180,7 +180,7 @@ function manyChanges(n: number) {
   });
 }
 async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
-  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_compare_folders', 'gitlab_files', 'gitlab_login'];
+  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_file_commits_all', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
   if (net.includes(cmd)) {
     if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
     if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
@@ -240,6 +240,8 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       return { commits, hasMore: false };
     case 'gitlab_all_commits':
       return { commits, hasMore: false };
+    case 'gitlab_file_commits_all':
+      return { commits: commits.filter((_, i) => i % 2 === 0), hasMore: false };
     case 'gitlab_read_file': {
       const path = String(a.path);
       const sha = String(a.sha);
@@ -282,22 +284,45 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       await glProgress(a, '左のファイル一覧を取得中', 5400, 1200);
       await glProgress(a, '右のファイル一覧を取得中', 5600, 1200);
       return glCompareFolders(a, commits.map((c) => c.id));
+    case 'gitlab_folder_files':
+      await glProgress(a, 'フォルダー内のファイルを取得中', 300, 400);
+      return glFolderFiles(a);
   }
   throw new Error(`mock: 未対応のコマンド ${cmd}`);
 }
 
 /** GitLab のフォルダー比較の模擬（Rust の compare_trees と同じ規則：片側にしか無いフォルダーは 1 行だけ） */
+// 版のツリー（パス → blob の ID。フォルダーは tree）。v3 で docs/廃止 フォルダーが消え、資料が増えた
+const GL_BEFORE: Record<string, string> = { 'README.md': 'r', docs: 'tree', 'docs/要件定義書.md': 'a1', 'docs/旧資料.md': 'o', 'docs/img.png': 'p1', 'docs/設計': 'tree', 'docs/設計/設計.md': 's', 'docs/廃止': 'tree', 'docs/廃止/旧手順.md': 'k', 'docs/廃止/旧様式.md': 'f' };
+const GL_AFTER: Record<string, string> = { 'README.md': 'r', docs: 'tree', 'docs/要件定義書.md': 'a2', 'docs/追加資料.md': 'n', 'docs/img.png': 'p2', 'docs/設計': 'tree', 'docs/設計/基本設計書.md': 's' };
+const glTree = (s: string) => (s === SHA.v3 ? GL_AFTER : GL_BEFORE);
+const glWanted = (a: Record<string, unknown>, p: string) => {
+  const opts = (a.options ?? {}) as { markdownOnly?: boolean; extensions?: string[] };
+  return opts.extensions?.length ? opts.extensions.some((x) => p.toLowerCase().endsWith(`.${x.toLowerCase()}`)) : !opts.markdownOnly || p.endsWith('.md');
+};
+
+function glFolderFiles(a: Record<string, unknown>): FolderEntry[] {
+  const base = String(a.base ?? '');
+  const pre = (base ? `${base}/` : '') + `${a.rel}/`;
+  const left = !!a.left;
+  const meta = { size: 0, modified: 0 };
+  return Object.entries(glTree(String(a.sha)))
+    .filter(([p, id]) => p.startsWith(pre) && id !== 'tree' && glWanted(a, p))
+    .map(([p]) => {
+      const k = base ? p.slice(base.length + 1) : p;
+      const i = k.lastIndexOf('/');
+      const name = k.slice(i + 1);
+      return { relPath: k, name, folder: k.slice(0, i), ext: name.split('.').pop() ?? '', isDir: false, status: left ? 'leftOnly' : 'rightOnly', left: left ? meta : null, right: left ? null : meta, message: null } as FolderEntry;
+    });
+}
+
 function glCompareFolders(a: Record<string, unknown>, ids: string[]): FolderCompareResult {
   const sha = (r: string) => (/^[0-9a-f]{40}$/.test(r) ? r : r === 'main' ? SHA.v2 : (ids.find((id) => id.startsWith(r)) ?? SHA.v3));
   const [ls, rs] = [sha(String(a.leftRef)), sha(String(a.rightRef))];
-  // 版のツリー（パス → blob の ID。フォルダーは tree）。v3 で docs/廃止 フォルダーが消え、資料が増えた
-  const before: Record<string, string> = { 'README.md': 'r', docs: 'tree', 'docs/要件定義書.md': 'a1', 'docs/旧資料.md': 'o', 'docs/img.png': 'p1', 'docs/設計': 'tree', 'docs/設計/設計.md': 's', 'docs/廃止': 'tree', 'docs/廃止/旧手順.md': 'k', 'docs/廃止/旧様式.md': 'f' };
-  const after: Record<string, string> = { 'README.md': 'r', docs: 'tree', 'docs/要件定義書.md': 'a2', 'docs/追加資料.md': 'n', 'docs/img.png': 'p2', 'docs/設計': 'tree', 'docs/設計/基本設計書.md': 's' };
-  const tree = (s: string) => (s === SHA.v3 ? after : before);
+  const tree = glTree;
   const base = String(a.path ?? '');
-  const opts = (a.options ?? {}) as { markdownOnly?: boolean; extensions?: string[] };
   const pre = base ? `${base}/` : '';
-  const wanted = (p: string) => (opts.extensions?.length ? opts.extensions.some((x) => p.toLowerCase().endsWith(`.${x.toLowerCase()}`)) : !opts.markdownOnly || p.endsWith('.md'));
+  const wanted = (p: string) => glWanted(a, p);
   const side = (t: Record<string, string>) => new Map(Object.entries(t).filter(([p, id]) => p.startsWith(pre) && (id === 'tree' || wanted(p))).map(([p, id]) => [p.slice(pre.length), id]));
   const [L, R] = [side(tree(ls)), side(tree(rs))];
   if (L.size === 0 && R.size === 0) throw new Error(base ? `左右どちらにもフォルダー「${base}」がありません` : '左右どちらにもファイルがありません');
@@ -396,7 +421,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'pin_taskbar':
       return 'manual';
     case 'app_info':
-      return { appVersion: '1.2.1', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
+      return { appVersion: '1.3.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
     case 'open_popup_preview':
       popupWin = window.open('/?view=popup', 'popup', 'width=900,height=900');
       return null;

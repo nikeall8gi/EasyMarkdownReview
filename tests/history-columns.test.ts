@@ -1,0 +1,206 @@
+/**
+ * 履歴・ブランチの流れ：列の幅・絞り込み・「このファイル」の流れ・今のブランチを左端に・プロジェクト切り替え。
+ */
+import { describe, it, expect } from 'vitest';
+import { layoutGraph, simplifyGraph } from '../src/lib/gitGraph';
+import { emptyCommitFilter, fmtCommitDate, isFiltering, matchCommit } from '../src/lib/commitFilter';
+import { COL_MAX, COL_MIN, sanitizeColWidths } from '../src/lib/colWidths';
+import { defaultSettings, mergeSettings } from '../src/lib/settings';
+import type { GitLabCommit } from '../src/lib/types';
+
+const SRC = import.meta.glob('../src/**/*.{ts,svelte}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const src = (p: string) => SRC[`../src/${p}`];
+
+const C = (id: string, ...parentIds: string[]) => ({ id, parentIds });
+const commit = (o: Partial<GitLabCommit>): GitLabCommit => ({ id: 'abcdef1234', shortId: 'abcdef12', title: '', authorName: '', committedDate: '2024-05-01T10:30:00', ...o });
+
+describe('絞り込み（日時・作成者・内容）', () => {
+  const c = commit({ title: 'Fix 用語集の誤字', authorName: '佐藤 花子', committedDate: '2024-05-01T10:30:00' });
+  it('空なら絞り込まない', () => {
+    expect(isFiltering(undefined)).toBe(false);
+    expect(isFiltering(emptyCommitFilter())).toBe(false);
+    expect(isFiltering({ date: ' ', author: '', text: '' })).toBe(false);
+    expect(matchCommit(c, emptyCommitFilter())).toBe(true);
+  });
+  it('日時は画面の表示で探す（ハイフンでも書ける）', () => {
+    expect(fmtCommitDate('2024-05-01T10:30:00')).toBe('2024/05/01 10:30');
+    expect(matchCommit(c, { date: '2024/05', author: '', text: '' })).toBe(true);
+    expect(matchCommit(c, { date: '2024-05-01', author: '', text: '' })).toBe(true);
+    expect(matchCommit(c, { date: '10:30', author: '', text: '' })).toBe(true);
+    expect(matchCommit(c, { date: '2024/06', author: '', text: '' })).toBe(false);
+  });
+  it('作成者・内容は大文字小文字を区別せず、空白で区切るとすべてを含むもの', () => {
+    expect(matchCommit(c, { date: '', author: '佐藤', text: '' })).toBe(true);
+    expect(matchCommit(c, { date: '', author: '鈴木', text: '' })).toBe(false);
+    expect(matchCommit(c, { date: '', author: '', text: 'fix 誤字' })).toBe(true);
+    expect(matchCommit(c, { date: '', author: '', text: 'fix 追加' })).toBe(false);
+  });
+  it('内容はハッシュ・ブランチ名でも探せる', () => {
+    expect(matchCommit(c, { date: '', author: '', text: 'abcdef12' })).toBe(true);
+    expect(matchCommit(c, { date: '', author: '', text: 'develop' }, ['develop'])).toBe(true);
+    expect(matchCommit(c, { date: '', author: '', text: 'develop' })).toBe(false);
+  });
+  it('条件は全部満たすものだけ', () => {
+    expect(matchCommit(c, { date: '2024', author: '佐藤', text: '誤字' })).toBe(true);
+    expect(matchCommit(c, { date: '2024', author: '鈴木', text: '誤字' })).toBe(false);
+  });
+});
+
+describe('列の幅', () => {
+  it('設定の値は数だけ・範囲内に収める', () => {
+    expect(sanitizeColWidths(undefined)).toEqual({});
+    expect(sanitizeColWidths([1, 2])).toEqual({});
+    expect(sanitizeColWidths({ 'hist.date': 10, 'graph.flow': 99999, 'graph.text': 240.4, bad: 100, 'x.y': 'a', 'a.b': NaN })).toEqual({
+      'hist.date': COL_MIN,
+      'graph.flow': COL_MAX,
+      'graph.text': 240,
+    });
+  });
+  it('既定：幅は保存しない・今のブランチを左端に置く。壊れた値は直す', () => {
+    const d = defaultSettings();
+    expect(d.gitlabColWidths).toEqual({});
+    expect(d.gitlabGraphPin).toBe(true);
+    const m = mergeSettings({ gitlabColWidths: { 'hist.date': 'x', 'hist.author': 200 }, gitlabGraphPin: false }, '');
+    expect(m.gitlabColWidths).toEqual({ 'hist.author': 200 });
+    expect(m.gitlabGraphPin).toBe(false);
+    expect(mergeSettings({ gitlabColWidths: null }, '').gitlabColWidths).toEqual({});
+  });
+  it('履歴・ブランチの流れの列は見出しの右端をドラッグで変えられ、ダブルクリックで戻る', () => {
+    const v = src('components/GitLabView.svelte');
+    for (const k of ['hist.hash', 'hist.date', 'hist.author', 'hist.text', 'graph.flow', 'graph.text', 'graph.date', 'graph.author']) {
+      expect(v).toContain(`grip('${k}')`);
+    }
+    expect(v).toMatch(/class="colgrip"[^>]*onpointerdown=\{\(e\) => startCol\(e, key\)\}[^>]*ondblclick=\{\(\) => resetCol\(key\)\}/);
+    expect(v).toContain('table-layout: fixed');
+  });
+});
+
+describe('今のブランチを一番左の列に置く', () => {
+  // main: m ← a、develop: d2 ← d1 ← a（develop は main から分かれた）
+  const commits = [C('d2', 'd1'), C('m', 'a'), C('d1', 'a'), C('a')];
+  const heads = { d2: ['develop'], m: ['main'] };
+  it('指定しなければ main が左', () => {
+    const { rows } = layoutGraph(commits, heads);
+    expect(rows[1].lane).toBe(0); // m
+    expect(rows[0].lane).toBeGreaterThan(0); // d2
+  });
+  it('develop を指定すると develop の流れ（親をたどった全体）が左の 1 本になる', () => {
+    const { rows } = layoutGraph(commits, heads, 'develop');
+    expect([rows[0].lane, rows[2].lane, rows[3].lane]).toEqual([0, 0, 0]);
+    expect(rows[0].branch).toBe('develop');
+    expect(rows[1].lane).toBeGreaterThan(0); // main は右へ
+  });
+  it('一覧に無いブランチを指定しても崩れない', () => {
+    expect(layoutGraph(commits, heads, 'feature/none').rows.map((r) => r.lane)).toEqual(layoutGraph(commits, heads).rows.map((r) => r.lane));
+  });
+});
+
+describe('一部のコミットだけを図にする（線のつなぎ直し）', () => {
+  it('隠したコミットを飛ばして、見えるコミットどうしをつなぐ', () => {
+    const all = [C('d', 'c'), C('c', 'b'), C('b', 'a'), C('a')];
+    const s = simplifyGraph(all, new Set(['d', 'b']), { d: ['main'] });
+    expect(s.commits).toEqual([C('d', 'b'), C('b')]);
+    expect(s.heads).toEqual({ d: ['main'] });
+  });
+  it('マージ：隠した側の枝の先にある見えるコミットにつなぐ（同じ親は 1 つに）', () => {
+    // m は a2 と f のマージ。f・a2 は隠す、どちらも a から
+    const all = [C('m', 'a2', 'f'), C('f', 'a'), C('a2', 'a'), C('a')];
+    const s = simplifyGraph(all, new Set(['m', 'a']));
+    expect(s.commits).toEqual([C('m', 'a'), C('a')]);
+  });
+  it('読み込んでいない親はそのまま残す（図では下へ続く線）', () => {
+    const all = [C('b', 'a'), C('a', 'zz')];
+    expect(simplifyGraph(all, new Set(['b'])).commits).toEqual([C('b', 'zz')]);
+  });
+  it('ブランチの先頭が隠れたら、たどった先の見えるコミットに名前を移す（列の割り当て用）', () => {
+    const all = [C('f2', 'f1'), C('f1', 'a'), C('a')];
+    const s = simplifyGraph(all, new Set(['f1', 'a']), { f2: ['feature/x'], a: ['main'] });
+    expect(s.heads).toEqual({ f1: ['feature/x'], a: ['main'] });
+    const { rows } = layoutGraph(s.commits, s.heads);
+    expect(rows[0].branch).toBe('feature/x');
+  });
+  it('元の一覧は書き換えない', () => {
+    const all = [C('b', 'a'), C('a')];
+    simplifyGraph(all, new Set(['b']));
+    expect(all[0].parentIds).toEqual(['a']);
+  });
+});
+
+describe('ブランチの流れ：このファイル', () => {
+  const v = src('components/GitLabView.svelte');
+  it('「すべて」と「このファイル」を切り替えられる（今の全体の表示も残す）', () => {
+    expect(v).toContain("setGraphScope('all')");
+    expect(v).toContain("setGraphScope('file')");
+    expect(v).toContain('simplifyGraph(all, keep, heads)');
+    expect(v).toMatch(/layoutGraph\(s\.commits, s\.heads, app\.settings\.gitlabGraphPin \? tab\.ref : ''\)/);
+  });
+  it('サーバーに優しく：読み込んだ範囲の日時だけを、順番に・5 ページまで問い合わせる', () => {
+    const f = v.slice(v.indexOf('async function loadGraphFile'), v.indexOf('function setHistView'));
+    expect(f).toMatch(/for \(let page = 1; page <= 5; page\+\+\)/);
+    expect(f).toContain('await run(');
+    expect(f).not.toContain('Promise.all');
+    // 取得済みの範囲なら問い合わせない
+    expect(f).toMatch(/Date\.parse\(prev\.since\) <= Date\.parse\(since\)\) return/);
+    // 待っている間に選び直したら古い結果は捨てる
+    expect(f).toMatch(/tab\.project !== project \|\| tab\.filePath\.trim\(\) !== path\) return/);
+    // サンプル画面は通信しない
+    expect(f).toContain('tab.demo');
+  });
+  it('API：すべてのブランチ・パス・期間で問い合わせる', () => {
+    expect(src('lib/api.ts')).toContain("invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_file_commits_all', { project, path, since, until, page })");
+    expect(src('lib/devmock.ts')).toContain("'gitlab_file_commits_all'");
+  });
+});
+
+describe('左右を個別に指定：プロジェクトを開き直したとき', () => {
+  it('左右の選択を新しいプロジェクトの既定のブランチに戻し、前の一覧を消す', () => {
+    const v = src('components/GitLabView.svelte');
+    const op = v.slice(v.indexOf('async function openProject'), v.indexOf('/** 左右を個別に指定の画面'));
+    expect(op).toContain("tab.free = { l: { ref: tab.ref, path: '', sha: '' }, r: { ref: tab.ref, path: '', sha: '' } };");
+    expect(op).toContain('freeView?.reset();');
+    expect(op).toContain('tab.graphFile = undefined;');
+  });
+  it('フォルダー・ファイルの一覧はプロジェクトごとに分けて覚え、古い結果は捨てる', () => {
+    const f = src('components/GitLabFreeCompare.svelte');
+    expect(f).toContain('const fkey = (ref: string) => `${tab.project}\\n${ref}`;');
+    expect(f).toContain('const lkey = (ref: string, d: string) => `${tab.project}\\n${ref}\\n${d}`;');
+    expect(f).not.toMatch(/files\[ref\]/);
+    expect(f).toMatch(/export function reset\(\) \{[\s\S]*?job\.cancel\(\);[\s\S]*?files = \{\};[\s\S]*?levels = \{\};[\s\S]*?tab\.free = \{ l: blank\(\), r: blank\(\) \};/);
+    expect(f).toMatch(/tab\.project !== project \|\| side\(k\)\.ref !== ref/);
+  });
+});
+
+describe('左右を個別に指定：ブランチを変えたとき', () => {
+  const f = src('components/GitLabFreeCompare.svelte');
+  it('その側のファイル・コミットを空にする（前のデータは残さない）', () => {
+    const pick = f.slice(f.indexOf('function pickRef'), f.indexOf('async function openFiles'));
+    expect(pick).toContain("s.path = '';");
+    expect(pick).toContain("s.sha = '';");
+    expect(pick).toContain('commits[k] = [];');
+    expect(pick).toContain('more[k] = { page: 1, has: false };');
+    // 同じブランチを選び直しただけなら何もしない
+    expect(pick).toContain('if (s.ref === ref) return;');
+    // 新しいブランチの履歴を勝手に取りに行かない
+    expect(pick).not.toContain('loadCommits');
+  });
+  it('ファイルの一覧は、まだ選んでいなければ先頭のフォルダーから（反対側のフォルダーへは飛ばない）', () => {
+    const of = f.slice(f.indexOf('async function openFiles'), f.indexOf('function closeFiles'));
+    expect(of).toContain('dir = parentFolder(side(k).path);');
+    expect(of).not.toContain("side(k === 'l' ? 'r' : 'l').path");
+  });
+});
+
+describe('フォルダーのアイコンはいつもの黄色', () => {
+  it('GitLab のツリー・左右を個別に指定の一覧・フォルダー比較で同じ色', () => {
+    expect(src('components/GitLabView.svelte')).toContain('<Icon name="folder" size={16} class="ic-folder" />');
+    expect(src('components/GitLabFreeCompare.svelte')).toContain("class={o.kind === 'dir' ? 'ic-folder' : ''}");
+    expect(src('components/FolderCompareView.svelte')).toContain("class={e.isDir ? 'ic-folder' : ''}");
+  });
+});
+
+describe('GitLab のフォルダー比較：変わったフォルダーだけ読む', () => {
+  it('中身がすべて同じフォルダーは「フォルダー内はすべて同一」の 1 行', () => {
+    expect(src('lib/folderCsv.ts')).toContain("e.isDir && e.status === 'identical' ? 'フォルダー内はすべて同一' : STATUS_LABEL[e.status]");
+    expect(src('components/FolderCompareView.svelte')).toContain('{statusLabel(e)}');
+  });
+});

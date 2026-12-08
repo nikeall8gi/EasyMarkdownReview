@@ -299,7 +299,7 @@ const RULES: Rule[] = [
   },
   {
     id: 'beta',
-    message: 'ダイアグラム種別の -beta 表記を同梱版に合わせました（版による表記差の吸収）',
+    message: 'ダイアグラム種別の -beta 表記をアプリ内の Mermaid に合わせました（バージョンによる表記の違いを吸収）',
     kind: 'trial',
     apply: (c) => {
       const lines = splitLines(c);

@@ -98,7 +98,7 @@ describe('画面：中止したら古い結果を出さない', () => {
     expect(big).toContain('job.isCurrent(op) ? r : undefined');
     const free = src('components/GitLabFreeCompare.svelte');
     const lf = free.slice(free.indexOf('async function loadFiles'), free.indexOf('function cancelFiles'));
-    expect(lf).toContain('if (job.isCurrent(op)) files[ref]');
+    expect(lf).toContain('if (job.isCurrent(op)) files[key]');
     const state = src('lib/state/app.svelte.ts');
     const rf = state.slice(state.indexOf('async runFolderCompare'), state.indexOf('openGitLabFolderCompare'));
     expect(rf).toContain('if (!job.isCurrent(op)) return;');
@@ -107,7 +107,8 @@ describe('画面：中止したら古い結果を出さない', () => {
   it('ブランチを変えた・一覧を閉じたら、要らなくなった取得はやめる', () => {
     const free = src('components/GitLabFreeCompare.svelte');
     const pick = free.slice(free.indexOf('function pickRef'), free.indexOf('async function openFiles'));
-    expect(pick).toContain('cancelFiles(false)');
+    // 一覧を開いている側なら閉じる（閉じると取得もやめる）
+    expect(pick).toContain('if (open === k) closeFiles();');
     const close = free.slice(free.indexOf('function closeFiles'), free.indexOf('function pickFile'));
     expect(close).toContain('cancelFiles(false)');
   });

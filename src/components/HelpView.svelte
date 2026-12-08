@@ -108,9 +108,14 @@
       cls: 'g2',
       items: [
         ['履歴で「このコミットに…ありません」と出る', '削除・名前変更されたか別ブランチのコミット、● の付いたものを選ぶ'],
-        ['ブランチの流れが、どのファイルでも同じ', '流れはリポジトリ全体の図、選んだファイルを変えたコミットだけ ●'],
+        ['選んだファイルのブランチの流れを見たい', '［ブランチの流れ］→［このファイル］、［すべて］で全体の図に戻る'],
+        ['自分のブランチを追いやすくしたい', '「〇〇 を左端に」で、今のブランチが一番左の線になる'],
+        ['コミットを日時・作成者で探したい', '一覧の 2 行目の欄で絞り込む、読み込んだ分から探す'],
         ['変更ファイルが 1000 件で止まる？', '止まらない、打ち切られたときはファイル一覧から全件を求める'],
         ['取得に時間がかかる', '件数と残り時間がバーで出る、［中止］ですぐ止まる'],
+        ['フォルダー比較は遅くない？', '変わったフォルダーだけ読む、同じフォルダーは中を読まず 1 行'],
+        ['消えたフォルダーのファイルを見たい', '行の［ファイルを表示］で一覧に追加、CSV にも出せる'],
+        ['新しいファイルに昔の履歴が出る', '同じパスに前にあったファイルの履歴、Git はパスで履歴をたどる'],
         ['もっと大きな一覧・ファイルを扱いたい', '16GB 以上の PC なら 設定 →「メモリ」を大容量に'],
       ],
     },
@@ -378,7 +383,7 @@
             <figcaption><Icon name="compare" size={16} /><span class="ttl">ファイルを比較</span><span class="muted">ファイル → コミットを 2 つ →［比較］</span></figcaption>
             <div class="scr">
               <div class="stree">
-                <div class="mrow"><Icon name="folderOpen" size={14} />docs</div>
+                <div class="mrow"><Icon name="folderOpen" size={14} class="ic-folder" />docs</div>
                 <div class="mrow in sel"><Icon name="fileMd" size={14} />製品仕様書.md</div>
                 <div class="mrow in"><Icon name="fileMd" size={14} />運用手順.md</div>
                 <div class="mrow"><Icon name="fileMd" size={14} />README.md</div>
@@ -394,7 +399,7 @@
                 {/each}
               </div>
             </div>
-            <p class="cap">● は選んだファイルを変えたコミット、枝分かれとマージも見える</p>
+            <p class="cap">● は選んだファイルを変えたコミット、［このファイル］でそれだけに</p>
           </figure>
           <figure class="shot card">
             <figcaption><Icon name="merge" size={16} /><span class="ttl">マージリクエスト</span><span class="muted">選ぶ → 変更ファイルをダブルクリック</span></figcaption>
@@ -417,13 +422,14 @@
             <figcaption><Icon name="folderCompare" size={16} /><span class="ttl">フォルダー比較</span><span class="muted">コミットを 2 つ選んで［フォルダー比較］</span></figcaption>
             <div class="scr">
               <div class="schanges">
-                <div class="mrow"><Icon name="folder" size={14} />廃止<span class="kind fst k-削除">左側のみ</span></div>
+                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />廃止<span class="kind fst k-削除">左側のみ</span><span class="kind fst">ファイルを表示</span></div>
                 <div class="mrow"><Icon name="fileMd" size={14} />旧資料.md<span class="kind fst k-削除">左側のみ</span></div>
                 <div class="mrow"><Icon name="fileMd" size={14} />追加資料.md<span class="kind fst k-追加">右側のみ</span></div>
                 <div class="mrow"><Icon name="fileMd" size={14} />要件定義書.md<span class="kind fst k-変更">テキストが異なる</span></div>
+                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />画像<span class="kind fst">フォルダー内はすべて同一</span></div>
               </div>
             </div>
-            <p class="cap">消えた・増えたフォルダーは 1 行、ダブルクリックで中身</p>
+            <p class="cap">消えた・増えたフォルダーは 1 行、［ファイルを表示］で中のファイルも一覧に、CSV にも</p>
           </figure>
           <figure class="shot card fshot">
             <figcaption><Icon name="swap" size={16} /><span class="ttl">左右を個別に指定</span><span class="muted">左右それぞれ ブランチ → ファイル → コミット</span></figcaption>
@@ -439,7 +445,9 @@
         <div class="tips">
           <div class="tip card"><Icon name="lock" size={20} /><div><span class="ttl">読み取り専用</span><span>GitLab のファイルは書き換えない</span></div></div>
           <div class="tip card"><Icon name="shield" size={20} /><div><span class="ttl">送るのは最小限</span><span>パス・ハッシュ・認証情報だけ、資料の内容は送らない</span></div></div>
-          <div class="tip card"><Icon name="columns" size={20} /><div><span class="ttl">欄の幅を変える</span><span>境目をドラッグ、ダブルクリックで戻す</span></div></div>
+          <div class="tip card"><Icon name="columns" size={20} /><div><span class="ttl">欄・列の幅を変える</span><span>境目や見出しの右端をドラッグ、ダブルクリックで戻す</span></div></div>
+          <div class="tip card"><Icon name="filter" size={20} /><div><span class="ttl">履歴を絞り込む</span><span>2 行目の欄で日時・作成者・内容、通信しない</span></div></div>
+          <div class="tip card"><Icon name="pin" size={20} /><div><span class="ttl">今のブランチを左端に</span><span>流れの一番左の線を、今のブランチにする</span></div></div>
           <div class="tip card"><Icon name="refresh" size={20} /><div><span class="ttl">［更新］で取り直す</span><span>新しいコミットを読む、自動では取り直さない</span></div></div>
           <div class="tip card"><Icon name="branch" size={20} /><div><span class="ttl">サーバーに負担をかけない</span><span>要求は 1 つずつ、開いたフォルダーだけ読む</span></div></div>
           <div class="tip card">

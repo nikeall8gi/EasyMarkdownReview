@@ -14,6 +14,7 @@
   import { extMatches, nameMatcher, isMarkdownName } from '../lib/fileFilter';
   import type { GitLabCommit, GitLabTreeItem } from '../lib/types';
   import { parentFolder } from '../lib/gitlabFolder';
+  import { SAMPLE_FILE_HISTORY } from '../lib/gitlabSample';
   import type { LoadProgress as Progress } from '../lib/progress';
   import GitLabRefPicker from './GitLabRefPicker.svelte';
   import LoadProgress from './LoadProgress.svelte';
@@ -34,7 +35,9 @@
   let files = $state<Record<string, string[]>>({});
   /** 開いたフォルダーの中身（ブランチ・フォルダーごと）。サーバーに負担をかけないよう、開いたフォルダーだけ読む */
   let levels = $state<Record<string, GitLabTreeItem[]>>({});
-  const lkey = (ref: string, d: string) => `${ref}\n${d}`;
+  /** プロジェクトを開き直しても前のプロジェクトの一覧を出さないよう、プロジェクトごとに分けて覚える */
+  const fkey = (ref: string) => `${tab.project}\n${ref}`;
+  const lkey = (ref: string, d: string) => `${tab.project}\n${ref}\n${d}`;
   /** 一覧で今見ているフォルダー（先頭なら空） */
   let dir = $state('');
   /** ブランチ全体のファイルから探しているか */
@@ -56,7 +59,7 @@
     if (!open) return [];
     const ref = side(open).ref;
     const m = nameMatcher(query);
-    if (deep && files[ref]) return files[ref].filter((p) => extMatches(p, ext) && (!m || m(p))).map((p) => ({ kind: 'file', path: p, name: p }));
+    if (deep && files[fkey(ref)]) return files[fkey(ref)].filter((p) => extMatches(p, ext) && (!m || m(p))).map((p) => ({ kind: 'file', path: p, name: p }));
     const out: Opt[] = dir ? [{ kind: 'up', path: parentFolder(dir), name: '上のフォルダーへ' }] : [];
     for (const it of levels[lkey(ref, dir)] ?? []) {
       if (it.kind === 'tree') {
@@ -87,9 +90,10 @@
 
   /** フォルダーの 1 階層を読む（読んだことがあれば通信しない）。読めなければ false */
   async function loadLevel(ref: string, d: string, force = false): Promise<boolean> {
-    if (levels[lkey(ref, d)] && !force) return true;
+    const key = lkey(ref, d);
+    if (levels[key] && !force) return true;
     const r = await run('フォルダーを取得中', () => api.gitlabTree(tab.project, ref, d));
-    if (r) levels[lkey(ref, d)] = r;
+    if (r) levels[key] = r;
     return !!r;
   }
 
@@ -122,10 +126,27 @@
     for (const k of ['l', 'r'] as const) if (side(k).path) void loadCommits(k);
   }
 
+  /** 別のプロジェクトを開いたとき：取得をやめて、左右の選択と一覧を空にする（左右は新しいプロジェクトの既定のブランチ） */
+  export function reset() {
+    job.cancel();
+    big = null;
+    busy = '';
+    error = '';
+    open = null;
+    dir = '';
+    deep = false;
+    files = {};
+    levels = {};
+    commits = { l: [], r: [] };
+    more = { l: { page: 1, has: false }, r: { page: 1, has: false } };
+    tab.free = { l: blank(), r: blank() };
+  }
+
   /** ブランチ全体のファイル一覧の取得（中止できる）。新しく始めると前の取得は中止し、古い結果は捨てる */
   const job = createGitLabJob();
   async function loadFiles(ref: string, force = false) {
-    if (files[ref] && !force) return;
+    const key = fkey(ref);
+    if (files[key] && !force) return;
     if (tab.demo) {
       app.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
       return;
@@ -139,7 +160,7 @@
       const r = await api.gitlabFiles(tab.project, ref, op, (p) => {
         if (job.isCurrent(op) && big) big.p = p;
       });
-      if (job.isCurrent(op)) files[ref] = r.sort((a, b) => a.localeCompare(b, 'ja'));
+      if (job.isCurrent(op)) files[key] = r.sort((a, b) => a.localeCompare(b, 'ja'));
     } catch (e) {
       if (job.isCurrent(op)) error = String(e).replace(/^Error: /, '');
     } finally {
@@ -165,9 +186,15 @@
     const s = side(k);
     if (!s.path) return;
     const { ref, path } = s;
-    const r = await run('履歴を取得中', () => api.gitlabFileCommits(tab.project, ref, path, page));
-    // 待っている間にブランチ・ファイルを選び直したら、古い結果は捨てる
-    if (!r || side(k).ref !== ref || side(k).path !== path) return;
+    const project = tab.project;
+    // 別のファイルの履歴を出したまま待たない（取得に失敗しても、前のファイルの履歴が残らない）
+    if (page === 1) {
+      commits[k] = [];
+      more[k] = { page: 1, has: false };
+    }
+    const r = await run('履歴を取得中', () => api.gitlabFileCommits(project, ref, path, page));
+    // 待っている間にプロジェクト・ブランチ・ファイルを選び直したら、古い結果は捨てる
+    if (!r || tab.project !== project || side(k).ref !== ref || side(k).path !== path) return;
     // 前のページと重なったコミットは入れない。新しいコミットが 1 件も無ければ、続きは無いとみなす
     const c = page === 1 ? { list: r.commits, added: r.commits.length } : appendNew(commits[k], r.commits);
     commits[k] = c.list;
@@ -179,15 +206,21 @@
     }
   }
 
+  /**
+   * ブランチを変えたら、その側のファイル・コミットは空にして選び直してもらう（前のデータは残さない）。
+   * ファイルの一覧も、次に開くときは先頭のフォルダーから
+   */
   function pickRef(k: Key, ref: string) {
     const s = side(k);
-    // 一覧を開いている側のブランチを変えたら、前のブランチのファイル一覧の取得は要らないので中止する
-    if (open === k && s.ref !== ref) cancelFiles(false);
+    if (s.ref === ref) return;
+    // 一覧を開いている側なら、前のブランチの一覧の取得をやめて閉じる
+    if (open === k) closeFiles();
     s.ref = ref;
+    s.path = '';
     s.sha = '';
     commits[k] = [];
-    // 同じパスのファイルがあれば、そのまま新しいブランチの履歴を出す
-    if (s.path) void loadCommits(k);
+    more[k] = { page: 1, has: false };
+    error = '';
   }
 
   async function openFiles(k: Key) {
@@ -198,9 +231,9 @@
     focus = 0;
     deep = false;
     open = k;
-    // 選んであるファイル（無ければ反対側で選んだファイル）のフォルダーから見せる
+    // 選んであるファイルのフォルダーから見せる（まだ選んでいなければ先頭から）
     const ref = side(k).ref;
-    dir = parentFolder(side(k).path || side(k === 'l' ? 'r' : 'l').path);
+    dir = parentFolder(side(k).path);
     if (!(await loadLevel(ref, dir)) && dir) {
       // このブランチには無いフォルダー：先頭から
       error = '';
@@ -261,6 +294,11 @@
 
   // タブを切り替えて戻ったとき（画面を作り直す）は、選んであったファイルの版の一覧を取り直す
   onMount(() => {
+    // ツアーのサンプルは通信せず、サンプルの履歴を出す
+    if (tab.demo) {
+      for (const k of ['l', 'r'] as const) if (side(k).path) commits[k] = structuredClone(SAMPLE_FILE_HISTORY);
+      return;
+    }
     for (const k of ['l', 'r'] as const) if (side(k).path) void loadCommits(k);
   });
 
@@ -323,7 +361,7 @@
                 />
                 <div class="fhead muted">
                   <span class="crumb" title={deep ? 'ブランチ全体' : dir || '先頭のフォルダー'}>
-                    <Icon name={deep ? 'search' : 'folder'} size={12} />{deep ? 'ブランチ全体' : dir || '先頭'}{fileCount ? `・${fileCount.toLocaleString('ja-JP')} ファイル` : ''}
+                    <Icon name={deep ? 'search' : 'folder'} size={12} class={deep ? '' : 'ic-folder'} />{deep ? 'ブランチ全体' : dir || '先頭'}{fileCount ? `・${fileCount.toLocaleString('ja-JP')} ファイル` : ''}
                   </span>
                   {#if query && !deep}
                     <button class="btn subtle small" title="ブランチ全体のファイル一覧を GitLab から取得して探します。ファイルが多いと時間がかかります" onclick={searchDeep}><Icon name="search" size={12} />サブフォルダーも探す</button>
@@ -333,7 +371,7 @@
                 <div id="gl-free-list" class="fopts" role="listbox" aria-label="ファイル">
                   {#each options.slice(0, SHOW_MAX) as o, i (o.kind + o.path)}
                     <button id="gl-free-opt-{i}" class="fopt" class:focus={i === focus} class:cur={o.path === s.path} class:up={o.kind === 'up'} role="option" aria-selected={o.path === s.path} title={o.path || '先頭のフォルダー'} onclick={() => choose(o)}>
-                      <Icon name={o.kind === 'up' ? 'up' : o.kind === 'dir' ? 'folder' : isMarkdownName(o.path) ? 'fileMd' : 'file'} size={14} /><span>{o.name}</span>
+                      <Icon name={o.kind === 'up' ? 'up' : o.kind === 'dir' ? 'folder' : isMarkdownName(o.path) ? 'fileMd' : 'file'} size={14} class={o.kind === 'dir' ? 'ic-folder' : ''} /><span>{o.name}</span>
                     </button>
                   {:else}
                     <div class="muted fempty">{busy || big ? '読み込み中…' : '条件に合うファイルはありません。拡張子・名前の絞り込みを確認してください'}</div>
