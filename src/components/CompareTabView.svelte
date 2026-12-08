@@ -80,7 +80,7 @@
       <div class="waiting" data-drop-side={missing}>
         <div class="drop card" data-drop-side={missing}>
           <Icon name="compare" size={40} />
-          <h2>{missing === 'right' ? '右側（新しい版）' : '左側（古い版）'}のファイルを指定してください</h2>
+          <h2>{missing === 'right' ? '右側（新しい方）' : '左側（古い方）'}のファイルを指定してください</h2>
           <p class="muted">ここへファイルをドラッグ＆ドロップ、またはボタンで選択します。<br />エクスプローラーで別のファイルを右クリック →「比較」でも指定できます。</p>
           <div class="acts">
             <button class="btn primary" onclick={() => pick(missing)}><Icon name="folderOpen" size={16} />ファイルを選択</button>

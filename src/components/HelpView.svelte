@@ -57,7 +57,7 @@
       ['Ctrl + = / Ctrl + -', '文字サイズの拡大 / 縮小'],
       ['Ctrl + 0', '文字サイズを元に戻す'],
       ['Ctrl + O / Ctrl + N', 'ファイルまたはフォルダーを選択して比較'],
-      ['Ctrl + Shift + G', 'GitLab から開く（版の比較・マージリクエスト）'],
+      ['Ctrl + Shift + G', 'GitLab から開く（コミットの比較・マージリクエスト）'],
       ['Alt + F / E / V / T / H', 'メニュー（ファイル / 編集 / 表示 / ツール / ヘルプ）'],
       ['Ctrl + Shift + P', 'プレビューを別ウィンドウで開く'],
       ['Ctrl + B / Ctrl + Shift + M', 'フォルダーツリー / コメント一覧の表示切替'],
@@ -107,10 +107,10 @@
       icon: 'branch',
       cls: 'g2',
       items: [
-        ['履歴のハッシュで「この版に…ありません」と出る', '削除・名前変更されたか別ブランチの版、● の付いたコミットを選ぶ'],
-        ['ブランチの流れが、どのファイルでも同じ', '流れはリポジトリ全体の図、選んだファイルを変えた版だけ ●'],
+        ['履歴で「このコミットに…ありません」と出る', '削除・名前変更されたか別ブランチのコミット、● の付いたものを選ぶ'],
+        ['ブランチの流れが、どのファイルでも同じ', '流れはリポジトリ全体の図、選んだファイルを変えたコミットだけ ●'],
         ['変更ファイルが 1000 件で止まる？', '止まらない、打ち切られたときはファイル一覧から全件を求める'],
-        ['取得に時間がかかる', '件数と残り時間がバーで出る、［中止］で止められる'],
+        ['取得に時間がかかる', '件数と残り時間がバーで出る、［中止］ですぐ止まる'],
         ['もっと大きな一覧・ファイルを扱いたい', '16GB 以上の PC なら 設定 →「メモリ」を大容量に'],
       ],
     },
@@ -375,7 +375,7 @@
         <h3 class="sub">読み込むと、こう表示されます（サンプル）</h3>
         <div class="glshots">
           <figure class="shot card">
-            <figcaption><Icon name="compare" size={16} /><span class="ttl">ファイルを比較</span><span class="muted">ファイル → 版を 2 つ →［比較］</span></figcaption>
+            <figcaption><Icon name="compare" size={16} /><span class="ttl">ファイルを比較</span><span class="muted">ファイル → コミットを 2 つ →［比較］</span></figcaption>
             <div class="scr">
               <div class="stree">
                 <div class="mrow"><Icon name="folderOpen" size={14} />docs</div>
@@ -414,7 +414,7 @@
             <p class="cap">ダブルクリックで「マージ先 ⇔ 変更後」を比較、CSV にも書き出せる</p>
           </figure>
           <figure class="shot card fshot">
-            <figcaption><Icon name="folderCompare" size={16} /><span class="ttl">フォルダー比較</span><span class="muted">版を 2 つ選んで［フォルダー比較］</span></figcaption>
+            <figcaption><Icon name="folderCompare" size={16} /><span class="ttl">フォルダー比較</span><span class="muted">コミットを 2 つ選んで［フォルダー比較］</span></figcaption>
             <div class="scr">
               <div class="schanges">
                 <div class="mrow"><Icon name="folder" size={14} />廃止<span class="kind fst k-削除">左側のみ</span></div>
@@ -426,20 +426,22 @@
             <p class="cap">消えた・増えたフォルダーは 1 行、ダブルクリックで中身</p>
           </figure>
           <figure class="shot card fshot">
-            <figcaption><Icon name="swap" size={16} /><span class="ttl">左右を個別に指定</span><span class="muted">左右それぞれ ブランチ → ファイル → 版</span></figcaption>
+            <figcaption><Icon name="swap" size={16} /><span class="ttl">左右を個別に指定</span><span class="muted">左右それぞれ ブランチ → ファイル → コミット</span></figcaption>
             <div class="scr">
               <div class="schanges">
                 <div class="mrow"><span class="kind fst k-変更">左</span><Icon name="branch" size={14} />release/1.0<code>a1b2c3d4</code><Icon name="fileMd" size={14} />docs/仕様.md</div>
                 <div class="mrow"><span class="kind fst k-追加">右</span><Icon name="branch" size={14} />feature/x<code>d4e5f6a7</code><Icon name="fileMd" size={14} />docs/新仕様.md</div>
               </div>
             </div>
-            <p class="cap">ブランチ・版・ファイルが左右で違っても比べられる</p>
+            <p class="cap">ブランチ・ファイル・コミットが左右で違っても比べられる</p>
           </figure>
         </div>
         <div class="tips">
           <div class="tip card"><Icon name="lock" size={20} /><div><span class="ttl">読み取り専用</span><span>GitLab のファイルは書き換えない</span></div></div>
           <div class="tip card"><Icon name="shield" size={20} /><div><span class="ttl">送るのは最小限</span><span>パス・ハッシュ・認証情報だけ、資料の内容は送らない</span></div></div>
           <div class="tip card"><Icon name="columns" size={20} /><div><span class="ttl">欄の幅を変える</span><span>境目をドラッグ、ダブルクリックで戻す</span></div></div>
+          <div class="tip card"><Icon name="refresh" size={20} /><div><span class="ttl">［更新］で取り直す</span><span>新しいコミットを読む、自動では取り直さない</span></div></div>
+          <div class="tip card"><Icon name="branch" size={20} /><div><span class="ttl">サーバーに負担をかけない</span><span>要求は 1 つずつ、開いたフォルダーだけ読む</span></div></div>
           <div class="tip card">
             <Icon name="eye" size={20} />
             <div>

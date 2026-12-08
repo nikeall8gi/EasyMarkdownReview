@@ -133,6 +133,32 @@ mod platform {
         unsafe { WinHttpSetOption(h, opt, &v as *const u32 as *const c_void, 4) != 0 }
     }
 
+    /// アプリ全体で 1 つの通信セッション（アプリを閉じるまで使い回す）。
+    /// プロキシの判定と、サーバーとの接続（TLS を含む）を要求ごとにやり直さないので、サーバーにも負担が少ない
+    static SESSION: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+
+    unsafe fn session() -> Result<H, String> {
+        let mut s = SESSION.lock().unwrap_or_else(|e| e.into_inner());
+        if *s != 0 {
+            return Ok(*s as H);
+        }
+        let agent = w("EasyMarkdownReview");
+        // Windows 8.1 以降は自動プロキシ（WPAD / 自動構成スクリプト / 手動設定）を使う
+        let mut h = WinHttpOpen(agent.as_ptr(), ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0);
+        if h.is_null() {
+            h = WinHttpOpen(agent.as_ptr(), ACCESS_TYPE_DEFAULT_PROXY, null(), null(), 0);
+        }
+        if h.is_null() {
+            return Err(last_error("初期化"));
+        }
+        WinHttpSetTimeouts(h, 15_000, 15_000, 30_000, 60_000);
+        if !set_u32(h, OPTION_SECURE_PROTOCOLS, PROTOCOL_TLS1_2 | PROTOCOL_TLS1_3) {
+            set_u32(h, OPTION_SECURE_PROTOCOLS, PROTOCOL_TLS1_2);
+        }
+        *s = h as usize;
+        Ok(h)
+    }
+
     pub fn send(method: &str, url: &Url, headers: &[(&str, String)], body: Option<&[u8]>) -> Result<Response, String> {
         let host = url.host_str().ok_or("ホスト名がありません")?;
         let https = url.scheme() == "https";
@@ -143,21 +169,9 @@ mod platform {
             object.push_str(q);
         }
         unsafe {
-            let agent = w("EasyMarkdownReview");
-            // Windows 8.1 以降は自動プロキシ（WPAD / 自動構成スクリプト / 手動設定）を使う
-            let mut session = Handle(WinHttpOpen(agent.as_ptr(), ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0));
-            if session.0.is_null() {
-                session = Handle(WinHttpOpen(agent.as_ptr(), ACCESS_TYPE_DEFAULT_PROXY, null(), null(), 0));
-            }
-            if session.0.is_null() {
-                return Err(last_error("初期化"));
-            }
-            WinHttpSetTimeouts(session.0, 15_000, 15_000, 30_000, 60_000);
-            if !set_u32(session.0, OPTION_SECURE_PROTOCOLS, PROTOCOL_TLS1_2 | PROTOCOL_TLS1_3) {
-                set_u32(session.0, OPTION_SECURE_PROTOCOLS, PROTOCOL_TLS1_2);
-            }
+            let session = session()?;
             let whost = w(host);
-            let conn = Handle(WinHttpConnect(session.0, whost.as_ptr(), port, 0));
+            let conn = Handle(WinHttpConnect(session, whost.as_ptr(), port, 0));
             if conn.0.is_null() {
                 return Err(last_error("接続"));
             }

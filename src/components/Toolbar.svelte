@@ -17,7 +17,7 @@
       { label: 'プレビューで開く…', icon: 'book', action: openFiles },
       { separator: true },
       { label: 'フォルダーをツリーに開く…', icon: 'folderOpen', action: openFolder },
-      { label: 'GitLab から開く（版の比較・マージリクエスト）…', icon: 'branch', shortcut: 'Ctrl+Shift+G', action: () => app.openGitLab() },
+      { label: 'GitLab から開く（コミットの比較・マージリクエスト）…', icon: 'branch', shortcut: 'Ctrl+Shift+G', action: () => app.openGitLab() },
       { separator: true },
       {
         label: '最近使ったファイル',

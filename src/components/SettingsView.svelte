@@ -284,7 +284,7 @@
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>比較のときに付ける側</strong><span>右（新）に付けると、新しい版で直ったかを確かめられます</span></div>
+          <div class="lbl"><strong>比較のときに付ける側</strong><span>右（新）に付けると、新しい方で直ったかを確かめられます</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.reviewImportSide} onchange={save}>
               <option value="left">左（旧）に付ける</option>

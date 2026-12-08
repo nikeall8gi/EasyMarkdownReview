@@ -2,6 +2,7 @@
  * アプリ全体の状態（タブ・設定・コメント・ダイアログ）。
  * CodeMirror などの重いオブジェクトはリアクティブにせず controllers に保持する。
  */
+import { createGitLabJob, type GitLabJob } from '../gitlabJob';
 import { api, basename, dirname, displayPath, isGitlabPath, isTauri, isTourPath, parseGitlabDocPath, TOUR_PREFIX } from '../api';
 import type { LoadProgress } from '../progress';
 import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME } from '../tourSample';
@@ -511,11 +512,28 @@ class AppState {
     await this.runFolderCompare(tab.id);
   }
 
+  /** GitLab のフォルダー比較の取得（タブごと。中止・取り直しで前の取得をやめる） */
+  private folderJobs = new Map<string, GitLabJob>();
+
+  /** GitLab のフォルダー比較の取得を中止する。画面はすぐ操作できるようにする（通信中の 1 回分の結果は捨てる） */
+  cancelFolderCompare(id: string) {
+    const job = this.folderJobs.get(id);
+    if (!job?.cancel()) return;
+    const t = this.tabs.find((x) => x.id === id) as FolderTab | undefined;
+    if (!t) return;
+    t.loading = false;
+    t.progress = null;
+    t.error = '取得を中止しました';
+    t.version++;
+  }
+
   async runFolderCompare(id: string) {
     const t = this.tabs.find((x) => x.id === id) as FolderTab | undefined;
     if (!t) return;
     t.loading = true;
     t.error = '';
+    let job: GitLabJob | undefined;
+    let op = 0;
     try {
       const options = {
         ...folderExtOptions(t.extFilter ?? { mode: this.settings.folderMarkdownOnly ? 'md' : 'all', exts: '' }),
@@ -528,16 +546,28 @@ class AppState {
         const g = t.gitlab;
         Object.assign(t, gitlabFolderLabels(g));
         t.progress = null;
-        t.result = await api.gitlabCompareFolders(g.project, g.leftRef.trim(), g.rightRef.trim(), g.path.trim(), options, (p) => (t.progress = p));
+        job = this.folderJobs.get(id) ?? createGitLabJob();
+        this.folderJobs.set(id, job);
+        op = job.start();
+        const r = await api.gitlabCompareFolders(g.project, g.leftRef.trim(), g.rightRef.trim(), g.path.trim(), options, op, (p) => {
+          if (job!.isCurrent(op)) t.progress = p;
+        });
+        // 中止・取り直しで置き換えられた取得の結果は捨てる
+        if (!job.isCurrent(op)) return;
+        t.result = r;
       } else {
         t.result = await api.compareFolders(t.left, t.right, options);
       }
     } catch (e) {
+      if (job && !job.isCurrent(op)) return;
       t.error = String(e).replace(/^Error: /, '');
     } finally {
-      t.loading = false;
-      t.progress = null;
-      t.version++;
+      if (!job || job.isCurrent(op)) {
+        job?.end(op);
+        t.loading = false;
+        t.progress = null;
+        t.version++;
+      }
     }
   }
 
@@ -614,6 +644,9 @@ class AppState {
     const idx = this.tabs.findIndex((x) => x.id === id);
     this.tabs.splice(idx, 1);
     this.controllers.delete(id);
+    // 閉じたタブの GitLab 取得は要らないのでやめる
+    this.folderJobs.get(id)?.cancel();
+    this.folderJobs.delete(id);
     if (this.activeId === id) this.activeId = this.tabs[Math.min(idx, this.tabs.length - 1)]?.id ?? null;
   }
 

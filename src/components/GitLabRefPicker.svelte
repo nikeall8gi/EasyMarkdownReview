@@ -1,12 +1,16 @@
 <script module lang="ts">
   /** プロジェクトごとのブランチ一覧（左右の欄で共有し、二重に取得しない） */
   const cache = new Map<string, Promise<string[]>>();
+  /** ［更新］で GitLab から取り直すとき：覚えているブランチ一覧を忘れる（次に一覧を開いたときに取り直す） */
+  export function forgetBranches() {
+    cache.clear();
+  }
 </script>
 
 <script lang="ts">
   /**
-   * GitLab の版を一覧から選ぶ欄（手入力しない）。
-   * 候補は「開いたときの版」（MR のマージ先・変更後などのハッシュ）と、プロジェクトのブランチ。
+   * GitLab のブランチ・コミットを一覧から選ぶ欄（手入力しない）。
+   * 候補は「開いたときのコミット」（MR のマージ先・変更後などのハッシュ）と、プロジェクトのブランチ。
    */
   import { api } from '../lib/api';
   import Icon from './Icon.svelte';
@@ -19,16 +23,19 @@
     label,
     onpick,
     wide = false,
+    demo = false,
   }: {
     id: string;
     project: string;
     value: string;
-    /** 開いたときの版など、ブランチ以外の候補 */
+    /** 開いたときのコミットなど、ブランチ以外の候補 */
     fixed?: string[];
     label: string;
     onpick: (ref: string) => void;
     /** 欄の幅いっぱいに広げる */
     wide?: boolean;
+    /** サンプル画面：GitLab と通信しない */
+    demo?: boolean;
   } = $props();
 
   const BRANCH_LIMIT = 5000;
@@ -46,6 +53,7 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   async function load(force = false) {
+    if (demo) return;
     if (force) cache.delete(project);
     let p = cache.get(project);
     if (!p) {
@@ -70,7 +78,7 @@
     const hit = (s: string) => !q || s.toLowerCase().includes(q);
     const fx = [...new Set(fixed.filter(Boolean))].filter((f) => !branches.includes(f) && hit(f));
     const src = searched && q ? searched : branches;
-    return [...fx.map((f) => ({ ref: f, text: show(f), sub: '開いたときの版' })), ...src.filter(hit).map((b) => ({ ref: b, text: b }))];
+    return [...fx.map((f) => ({ ref: f, text: show(f), sub: '開いたときのコミット' })), ...src.filter(hit).map((b) => ({ ref: b, text: b }))];
   });
 
   const focusNow = (el: HTMLInputElement) => void requestAnimationFrame(() => el.focus());
@@ -79,7 +87,8 @@
     query = '';
     searched = null;
     open = true;
-    if (!branches.length) await load();
+    // 覚えている一覧があれば通信しない（［更新］のあとは取り直す）
+    await load();
     focus = Math.max(0, options.findIndex((o) => o.ref === value));
   }
   function close() {
