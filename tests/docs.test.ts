@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import tauriConf from '../src-tauri/tauri.conf.json';
 
-const DOCS = import.meta.glob(['../README.md', '../release/README.md', '../samples/README.md'], {
+const DOCS = import.meta.glob(['../README.md', '../README.en.md', '../release/README.md', '../samples/README.md'], {
   query: '?raw', import: 'default', eager: true,
 }) as Record<string, string>;
 
@@ -23,7 +23,7 @@ function normalize(p: string): string {
 /** リポジトリ内のファイル一覧（中身は読まない）。tests/ から見た相対パスに正規化する */
 const FILES = new Set(
   Object.keys(import.meta.glob([
-    '../*', '../release/**/*', '../samples/**/*', '../scripts/**/*', '../tests/**/*',
+    '../*', '../docs/**/*', '../release/**/*', '../samples/**/*', '../scripts/**/*', '../tests/**/*',
     '../src/**/*', '../src-tauri/*', '../src-tauri/icons/**/*', '../src-tauri/src/**/*', '../src-tauri/tests/**/*',
   ])).map((k) => normalize('../tests/' + k)),
 );
@@ -45,6 +45,8 @@ function localTargets(md: string): string[] {
     if (/^(https?:|mailto:|#)/.test(t)) continue;
     out.push(decodeURIComponent(t.split('#')[0]));
   }
+  // HTML で書いた画像（GitHub 用 README の中央寄せのスクリーンショットなど）
+  for (const m of md.matchAll(/<img\s[^>]*src="([^"]+)"/g)) if (!/^https?:/.test(m[1])) out.push(decodeURIComponent(m[1]));
   return out;
 }
 
@@ -71,7 +73,7 @@ function missingAnchors(md: string): string[] {
   return [...body.matchAll(/\]\(#([^)\s]+)\)/g)].map((m) => decodeURIComponent(m[1])).filter((l) => !ids.has(l));
 }
 
-describe.each(['README.md', 'release/README.md', 'samples/README.md'])('%s', (file) => {
+describe.each(['README.md', 'README.en.md', 'release/README.md', 'samples/README.md'])('%s', (file) => {
   const md = DOCS['../' + file];
   const dir = '../' + file.split('/').slice(0, -1).join('/');
 
