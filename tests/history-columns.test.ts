@@ -199,8 +199,8 @@ describe('フォルダーのアイコンはいつもの黄色', () => {
 });
 
 describe('GitLab のフォルダー比較：変わったフォルダーだけ読む', () => {
-  it('中身がすべて同じフォルダーは「中身はすべて同じ」の 1 行', () => {
-    expect(src('lib/folderCsv.ts')).toContain("e.isDir && e.status === 'identical' ? '中身はすべて同じ' : STATUS_LABEL[e.status]");
+  it('中身がすべて同じフォルダーは「フォルダー内はすべて同一」の 1 行', () => {
+    expect(src('lib/folderCsv.ts')).toContain("e.isDir && e.status === 'identical' ? 'フォルダー内はすべて同一' : STATUS_LABEL[e.status]");
     expect(src('components/FolderCompareView.svelte')).toContain('{statusLabel(e)}');
   });
 });

@@ -130,13 +130,13 @@
     else glRight = ref;
     recompare();
   }
-  /** 片側にしか無いフォルダー：その中を同じ版どうしで比べる（GitLab にはエクスプローラーが無いため） */
+  /** 左右の片方にしかないフォルダー：その中を同じ版どうしで比べる（GitLab にはエクスプローラーが無いため） */
   function openGitLabFolder(e: FolderEntry) {
     const g = tab.gitlab!;
     app.openGitLabFolderCompare({ ...g, path: g.path ? `${g.path}/${e.relPath}` : e.relPath });
   }
 
-  // ---- GitLab：片側にしか無いフォルダーの中身は、押したときだけ取得して一覧に足す
+  // ---- GitLab：左右の片方にしかないフォルダーの中身は、押したときだけ取得して一覧に足す
   const oneSidedDir = (e: FolderEntry) => !!tab.gitlab && e.isDir && (e.status === 'leftOnly' || e.status === 'rightOnly');
   const isExpanded = (e: FolderEntry) => (tab.expanded ?? []).includes(e.relPath);
   /** まだ中身を出していない片側のみのフォルダー（いちばん外側だけ。中のフォルダーは外側と一緒に出る） */
@@ -148,7 +148,7 @@
     return r.entries.filter((e) => oneSidedDir(e) && !done.some((d) => e.relPath === d || e.relPath.startsWith(`${d}/`))).map((e) => e.relPath);
   });
   function expand(rels: string[]) {
-    if (rels.length > 1 && !window.confirm(`片側のみのフォルダー ${rels.length} 件の中身を、1 件ずつ順に取得します。よろしいですか？`)) return;
+    if (rels.length > 1 && !window.confirm(`左右の片方にしかないフォルダー ${rels.length} 件のファイルを、1 件ずつ順に取得します。よろしいですか？`)) return;
     app.expandGitLabFolders(tab.id, rels);
   }
 
@@ -189,6 +189,7 @@
 
   async function open(e: FolderEntry | undefined, as?: 'left' | 'right') {
     if (!e || !tab.result) return;
+    if (tab.demo) return app.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
     const l = full(tab.result.leftRoot, e.relPath);
     const r = full(tab.result.rightRoot, e.relPath);
     if (e.isDir) {
@@ -223,7 +224,7 @@
       { label: '左側をプレビュー', icon: 'book', disabled: !e.left || e.isDir, action: () => open(e, 'left') },
       { label: '右側をプレビュー', icon: 'book', disabled: !e.right || e.isDir, action: () => open(e, 'right') },
       ...reveal,
-      ...(oneSidedDir(e) ? [{ label: '中身を一覧に出す', icon: 'folder', disabled: isExpanded(e) || tab.loading, action: () => expand([e.relPath]) } as MenuItem] : []),
+      ...(oneSidedDir(e) ? [{ label: 'フォルダー内のファイルを表示', icon: 'folder', disabled: isExpanded(e) || tab.loading, action: () => expand([e.relPath]) } as MenuItem] : []),
       { separator: true },
       { label: '相対パスをコピー', icon: 'copy', action: () => navigator.clipboard.writeText(e.relPath) },
       { label: '表示中の一覧を CSV に書き出す…', icon: 'export', action: exportCsv },
@@ -311,7 +312,7 @@
   ] as const;
 </script>
 
-<div class="fcv" class:gl={!!tab.gitlab}>
+<div class="fcv" class:gl={!!tab.gitlab} data-tour="folder-compare">
   {#if tab.gitlab}
     <div class="glbar">
       <span class="gproj" title="GitLab のプロジェクト"><Icon name="branch" size={14} />{tab.gitlab.project}</span>
@@ -321,12 +322,12 @@
       </span>
       <span class="gfield">
         <label for="fc-glleft-{tab.id}" title="左（旧）のブランチ・コミット"><span class="lr">左</span></label>
-        <GitLabRefPicker id="fc-glleft-{tab.id}" project={tab.gitlab.project} value={glLeft} fixed={glFixed} label="左（旧）のブランチ・コミット" onpick={(r) => pickSide('l', r)} />
+        <GitLabRefPicker id="fc-glleft-{tab.id}" project={tab.gitlab.project} value={glLeft} fixed={glFixed} demo={!!tab.demo} label="左（旧）のブランチ・コミット" onpick={(r) => pickSide('l', r)} />
         {#if glSha?.l && !isSha(glLeft)}<code class="gsha" title={glSha.l}>{glSha.l.slice(0, 8)}</code>{/if}
       </span>
       <span class="gfield">
         <label for="fc-glright-{tab.id}" title="右（新）のブランチ・コミット"><span class="lr">右</span></label>
-        <GitLabRefPicker id="fc-glright-{tab.id}" project={tab.gitlab.project} value={glRight} fixed={glFixed} label="右（新）のブランチ・コミット" onpick={(r) => pickSide('r', r)} />
+        <GitLabRefPicker id="fc-glright-{tab.id}" project={tab.gitlab.project} value={glRight} fixed={glFixed} demo={!!tab.demo} label="右（新）のブランチ・コミット" onpick={(r) => pickSide('r', r)} />
         {#if glSha?.r && !isSha(glRight)}<code class="gsha" title={glSha.r}>{glSha.r.slice(0, 8)}</code>{/if}
       </span>
     </div>
@@ -389,8 +390,8 @@
       </button>
     {/each}
     {#if unexpanded.length > 0}
-      <button class="btn small" disabled={tab.loading} title="片側にしか無いフォルダーの中のファイルを、1 件ずつ順に取得して一覧に足します" onclick={() => expand(unexpanded)}>
-        <Icon name="folder" size={14} class="ic-folder" />中身をすべて出す <span class="n">{unexpanded.length}</span>
+      <button class="btn small" disabled={tab.loading} title="左右の片方にしかないフォルダー内のファイルを、1 件ずつ順に取得して一覧に追加します" onclick={() => expand(unexpanded)}>
+        <Icon name="folder" size={14} class="ic-folder" />すべてのファイルを表示 <span class="n">{unexpanded.length}</span>
       </button>
     {/if}
     <button class="btn small icon" disabled={!tab.result} title="表示中の一覧を CSV に書き出す" onclick={exportCsv}><Icon name="export" size={16} /></button>
@@ -398,7 +399,7 @@
   </div>
 
   {#if tab.gitlab && tab.loading}
-    <div class="lpwrap"><LoadProgress progress={tab.progress ?? null} label={tab.expanding ? 'フォルダーの中身を取得しています' : 'GitLab からフォルダーの一覧を取得しています'} oncancel={() => app.cancelFolderCompare(tab.id)} /></div>
+    <div class="lpwrap"><LoadProgress progress={tab.progress ?? null} label={tab.expanding ? 'フォルダー内のファイルを取得しています' : 'GitLab からフォルダーの一覧を取得しています'} oncancel={() => app.cancelFolderCompare(tab.id)} /></div>
   {/if}
   {#if tab.loading && !tab.result}
     {#if !tab.gitlab}<div class="state muted">フォルダーを比較しています…</div>{/if}
@@ -439,15 +440,15 @@
               {e.name}
             </span>
             <span class="td c-folder" title={e.folder}>{e.folder}</span>
-            <span class="td c-status" title={e.message ?? (e.isDir && e.status === 'identical' ? '左右で中身がすべて同じフォルダー（ダブルクリックで中を比べる）' : '')}>
+            <span class="td c-status" title={e.message ?? (e.isDir && e.status === 'identical' ? '左右でフォルダー内のファイルがすべて同一（ダブルクリックで中を比べる）' : '')}>
               {statusLabel(e)}
               {#if oneSidedDir(e)}
                 {#if isExpanded(e)}
-                  <span class="muted xs">・中身を表示中</span>
+                  <span class="muted xs">・ファイル表示済み</span>
                 {:else if !unexpanded.includes(e.relPath)}
                   <!-- 外側のフォルダーと一緒に中身が出ている -->
                 {:else}
-                  <button class="btn xs" disabled={tab.loading} title="このフォルダーの中のファイルを一覧に足します" onclick={(ev) => { ev.stopPropagation(); expand([e.relPath]); }} ondblclick={(ev) => ev.stopPropagation()}>中身を出す</button>
+                  <button class="btn xs" disabled={tab.loading} title="このフォルダー内のファイルを一覧に追加します" onclick={(ev) => { ev.stopPropagation(); expand([e.relPath]); }} ondblclick={(ev) => ev.stopPropagation()}>ファイルを表示</button>
                 {/if}
               {/if}
             </span>
@@ -463,7 +464,7 @@
     <div class="foot muted">
       {visible.length} 項目表示 / 全 {tab.result.entries.length} 項目・{tab.result.elapsedMs} ms
       {#if tab.gitlab}
-        ・{glSha && glSha.l === glSha.r ? '左右が同じコミットです' : '中身が完全に同じかで比べます（改行コード・空白の違いも相違）'}
+        ・{glSha && glSha.l === glSha.r ? '左右が同じコミットです' : 'ファイルの内容が完全に一致するかで比べます（改行コード・空白の違いも相違）'}
       {/if}
       {#if tab.loading}・再比較中…{/if}
       <span class="sp"></span>
@@ -558,6 +559,8 @@
     align-items: center;
     gap: 6px;
     padding: 6px 10px;
+    /* 幅が狭いとき（コメント欄を開いているなど）はボタンを次の行へ */
+    flex-wrap: wrap;
     border-bottom: 1px solid var(--stroke2);
     background: var(--bg2);
   }

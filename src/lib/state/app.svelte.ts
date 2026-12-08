@@ -8,7 +8,7 @@ import { api, basename, dirname, displayPath, isGitlabPath, isTauri, isTourPath,
 import type { LoadProgress } from '../progress';
 import type { CommitFilter } from '../commitFilter';
 import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME } from '../tourSample';
-import { SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE } from '../gitlabSample';
+import { SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE, sampleFolderResult } from '../gitlabSample';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
 import { folderExtOptions, type ExtFilter } from '../fileFilter';
@@ -91,8 +91,10 @@ export interface FolderTab {
   progress?: LoadProgress | null;
   /** GitLab：中身を出した片側のみのフォルダー（相対パス）。比べ直すと空に戻る */
   expanded?: string[];
-  /** GitLab：片側のみのフォルダーの中身を取得中 */
+  /** GitLab：片側のみのフォルダー内のファイルを取得中 */
   expanding?: boolean;
+  /** ツアー用のサンプル（GitLab と通信しない） */
+  demo?: boolean;
 }
 
 /** GitLab のフォルダー比較の条件（path が空ならリポジトリ全体） */
@@ -176,7 +178,7 @@ export interface GitLabFreeSide {
 
 export type Tab = CompareTab | PreviewTab | FolderTab | SelectTab | GitLabTab;
 /** ツアーの手順で用意する画面 */
-export type TourNeed = 'compare' | 'preview' | 'gitlab-file' | 'gitlab-mr';
+export type TourNeed = 'compare' | 'preview' | 'gitlab-file' | 'gitlab-free' | 'gitlab-mr' | 'gitlab-folder';
 export type DocTab = CompareTab | PreviewTab;
 
 export interface FindQuery {
@@ -558,6 +560,7 @@ class AppState {
   async expandGitLabFolders(id: string, rels: string[]) {
     const t = this.tabs.find((x) => x.id === id) as FolderTab | undefined;
     if (!t?.gitlab || !t.result || t.loading) return;
+    if (t.demo) return this.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
     const done = new Set(t.expanded ?? []);
     const dirs = t.result.entries.filter((e) => e.isDir && (e.status === 'leftOnly' || e.status === 'rightOnly') && rels.includes(e.relPath) && !done.has(e.relPath));
     if (dirs.length === 0) return;
@@ -590,7 +593,7 @@ class AppState {
         t.expanded = [...(t.expanded ?? []), d.relPath];
         t.version++;
       }
-      this.toast(added ? `${added} 件のファイルを一覧に足しました` : '比べる対象のファイルはありませんでした', 'info', 2500);
+      this.toast(added ? `${added} 件のファイルを一覧に追加しました` : '比べる対象のファイルはありませんでした', 'info', 2500);
     } catch (e) {
       if (job.isCurrent(op)) this.toast(String(e).replace(/^Error: /, ''), 'error');
     } finally {
@@ -607,6 +610,8 @@ class AppState {
   async runFolderCompare(id: string) {
     const t = this.tabs.find((x) => x.id === id) as FolderTab | undefined;
     if (!t) return;
+    // ツアー用のサンプルは比べ直さない（通信しない）
+    if (t.demo) return this.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
     t.loading = true;
     t.error = '';
     let job: GitLabJob | undefined;
@@ -836,7 +841,19 @@ class AppState {
       this.activeId = t.id;
       return true;
     }
-    if (need === 'gitlab-file' || need === 'gitlab-mr') {
+    if (need === 'gitlab-folder') {
+      // GitLab のフォルダー比較のサンプル（通信しない）
+      let t = this.tabs.find((x) => x.kind === 'folder' && x.demo) as FolderTab | undefined;
+      if (!t) {
+        const g: GitLabFolderSpec = { project: SAMPLE_PROJECT, leftRef: 'release/1.0', rightRef: 'develop', path: 'docs' };
+        t = { id: newId('fld'), kind: 'folder', ...gitlabFolderLabels(g), title: 'サンプル：フォルダー比較', result: sampleFolderResult(), loading: false, error: '', selected: 0, show: { identical: true, different: true, leftOnly: true, rightOnly: true }, version: 0, diffIndex: -1, diffCount: 0, extFilter: { mode: 'all', exts: '' }, gitlab: g, demo: true };
+        this.tabs.push(t);
+        ctx.created.push(t.id);
+      }
+      this.activeId = t.id;
+      return true;
+    }
+    if (need === 'gitlab-file' || need === 'gitlab-free' || need === 'gitlab-mr') {
       // GitLab に接続していなくても読み込めたときの画面を見せるため、サンプルの GitLab 画面を開く（通信しない）
       let t = this.tabs.find((x) => x.kind === 'gitlab' && x.demo) as GitLabTab | undefined;
       if (!t) {
@@ -844,7 +861,11 @@ class AppState {
         this.tabs.push(t);
         ctx.created.push(t.id);
       }
-      t.mode = need === 'gitlab-file' ? 'file' : 'mr';
+      t.mode = need === 'gitlab-file' ? 'file' : need === 'gitlab-free' ? 'free' : 'mr';
+      // 左右を個別に指定：ブランチもファイルも違う 2 つを選んだところを見せる
+      if (need === 'gitlab-free' && !t.free) {
+        t.free = { l: { ref: 'release/1.0', path: SAMPLE_FILE, sha: SAMPLE_FILE_HISTORY[2].id }, r: { ref: 'develop', path: SAMPLE_FILE, sha: SAMPLE_FILE_HISTORY[0].id } };
+      }
       this.activeId = t.id;
       return true;
     }
@@ -888,7 +909,7 @@ class AppState {
     const ctx = this.tourCtx;
     this.tourCtx = null;
     const created = new Set(ctx?.created ?? []);
-    for (const t of this.tabs) if ((isDocTab(t) || t.kind === 'gitlab') && t.demo) created.add(t.id);
+    for (const t of this.tabs) if ((isDocTab(t) || t.kind === 'gitlab' || t.kind === 'folder') && t.demo) created.add(t.id);
     if (created.size === 0) return;
     this.tabs = this.tabs.filter((t) => !created.has(t.id));
     for (const id of created) this.controllers.delete(id);

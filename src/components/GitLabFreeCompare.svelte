@@ -14,6 +14,7 @@
   import { extMatches, nameMatcher, isMarkdownName } from '../lib/fileFilter';
   import type { GitLabCommit, GitLabTreeItem } from '../lib/types';
   import { parentFolder } from '../lib/gitlabFolder';
+  import { SAMPLE_FILE_HISTORY } from '../lib/gitlabSample';
   import type { LoadProgress as Progress } from '../lib/progress';
   import GitLabRefPicker from './GitLabRefPicker.svelte';
   import LoadProgress from './LoadProgress.svelte';
@@ -293,6 +294,11 @@
 
   // タブを切り替えて戻ったとき（画面を作り直す）は、選んであったファイルの版の一覧を取り直す
   onMount(() => {
+    // ツアーのサンプルは通信せず、サンプルの履歴を出す
+    if (tab.demo) {
+      for (const k of ['l', 'r'] as const) if (side(k).path) commits[k] = structuredClone(SAMPLE_FILE_HISTORY);
+      return;
+    }
     for (const k of ['l', 'r'] as const) if (side(k).path) void loadCommits(k);
   });
 

@@ -1071,7 +1071,7 @@
             <strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong>
             {@render mrMeta(tab.mr.mr)}
             <span class="muted small">{tab.mr.mr.sourceBranch} → {tab.mr.mr.targetBranch}　比較：<code>{tab.mr.baseSha.slice(0, 8)}</code>（マージ先）⇔ <code>{tab.mr.headSha.slice(0, 8)}</code>（変更後）</span>
-            {#if mrOverLimit}<span class="muted small" title="GitLab の差分は {tab.mr.mr.changesCount} ファイルで打ち切られるため、中身の変わったフォルダーだけを調べて全件を求めました">GitLab の差分の上限（{tab.mr.mr.changesCount}）を超えたため、変わったフォルダーを調べて全件を求めました。中身が同じまま移動したファイルは名前変更として表示します</span>{/if}
+            {#if mrOverLimit}<span class="muted small" title="GitLab の差分は {tab.mr.mr.changesCount} ファイルで打ち切られるため、内容の変わったフォルダーだけを調べて全件を求めました">GitLab の差分の上限（{tab.mr.mr.changesCount}）を超えたため、変わったフォルダーを調べて全件を求めました。中身が同じまま移動したファイルは名前変更として表示します</span>{/if}
           </div>
           <FileFilterBar idPrefix="gl-mr" {ext} bind:name={mrName} onExt={setExt} />
           <div class="tablewrap">

@@ -3,7 +3,7 @@
  * GitLab に接続していなくても「読み込めたらどう見えるか」を、実際の画面で示すために使う。
  * ブランチは git-flow（main・develop・feature・release・hotfix）の形にしている。
  */
-import type { GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabTreeItem } from './types';
+import type { EntryStatus, FolderCompareResult, FolderEntry, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabTreeItem } from './types';
 
 export const SAMPLE_PROJECT = 'sample/製品資料';
 export const SAMPLE_FILE = 'docs/製品仕様書.md';
@@ -84,3 +84,22 @@ export const SAMPLE_MR_DETAIL: GitLabMrDetail = {
     { oldPath: 'docs/画面設計/画面図.png', newPath: 'docs/画面設計/画面図.png', newFile: false, deletedFile: false, renamedFile: false },
   ],
 };
+
+/** ツアー用：GitLab のフォルダー比較の結果（release/1.0 ⇔ develop の docs。消えたフォルダー・増えたファイル・同一のフォルダー） */
+export function sampleFolderResult(): FolderCompareResult {
+  const meta = { size: 0, modified: 0 };
+  const row = (relPath: string, status: EntryStatus, isDir = false): FolderEntry => {
+    const name = relPath.slice(relPath.lastIndexOf('/') + 1);
+    return { relPath, name, folder: '', ext: isDir ? '' : (name.split('.').pop() ?? ''), isDir, status, left: status === 'rightOnly' ? null : meta, right: status === 'leftOnly' ? null : meta, message: null };
+  };
+  const entries = [row('製品仕様書.md', 'different'), row('廃止', 'leftOnly', true), row('旧資料.md', 'leftOnly'), row('用語集.md', 'rightOnly'), row('画像', 'identical', true), row('README.md', 'identical')];
+  const n = (s: EntryStatus) => entries.filter((e) => e.status === s).length;
+  const root = (s: string) => `gitlab:${s}:${SAMPLE_PROJECT}:docs`;
+  return {
+    leftRoot: root(SAMPLE_FILE_HISTORY[2].id),
+    rightRoot: root(SAMPLE_FILE_HISTORY[0].id),
+    entries,
+    summary: { identical: n('identical'), different: n('different'), leftOnly: n('leftOnly'), rightOnly: n('rightOnly'), errors: 0 },
+    elapsedMs: 120,
+  };
+}

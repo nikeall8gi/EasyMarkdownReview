@@ -19,7 +19,7 @@ const E = (relPath: string, status: FolderEntry['status'], isDir = false, messag
 describe('比較結果の文言', () => {
   it('画面と CSV で同じ', () => {
     expect(statusLabel(E('a.md', 'different'))).toBe('テキストが異なる');
-    expect(statusLabel(E('img', 'identical', true))).toBe('中身はすべて同じ');
+    expect(statusLabel(E('img', 'identical', true))).toBe('フォルダー内はすべて同一');
     expect(statusLabel(E('a.md', 'identical'))).toBe('テキストは同一');
     expect(statusLabel(E('old', 'leftOnly', true))).toBe('左側のみ');
     expect(statusLabel(E('x.md', 'error', false, '読めません'))).toBe('エラー: 読めません');
@@ -61,7 +61,7 @@ describe('片側のみのフォルダーは押したときだけ展開', () => {
   it('比べるときは中身を読まない（展開は押したときだけ）', () => {
     expect(st).toContain('async expandGitLabFolders(id: string, rels: string[])');
     expect(v).toContain('expand([e.relPath])');
-    expect(v).toContain('中身をすべて出す');
+    expect(v).toContain('すべてのファイルを表示');
     // 一度に多くを取りにいく前に確認する
     expect(v).toMatch(/rels\.length > 1 && !window\.confirm\(/);
   });
@@ -80,10 +80,21 @@ describe('片側のみのフォルダーは押したときだけ展開', () => {
     const run = st.slice(st.indexOf('async runFolderCompare'));
     expect(run.slice(0, 600)).toContain('t.expanded = [];');
   });
-  it('ツアーでも案内する（60 文字以内）', () => {
-    const m = src('components/Tour.svelte').match(/text: '([^']*中身を出す[^']*)'/);
-    expect(m).not.toBeNull();
-    expect(m![1].length).toBeLessThanOrEqual(60);
+  it('ツアーで フォルダー比較・左右を個別に指定・マージリクエスト を案内する（どれも 60 文字以内）', () => {
+    const tour = src('components/Tour.svelte');
+    for (const sel of ['gitlab-free-area', 'gitlab-mr-area', 'folder-compare']) expect(tour).toContain(`sel: '[data-tour="${sel}"]'`);
+    expect(tour).toMatch(/text: '[^']*［ファイルを表示］[^']*'/);
+    for (const m of tour.matchAll(/text: '([^']*)'/g)) expect(m[1].length, m[1]).toBeLessThanOrEqual(60);
+    // サンプルの画面は通信しない
+    const st = src('lib/state/app.svelte.ts');
+    expect(st).toContain("if (need === 'gitlab-folder') {");
+    expect(st).toMatch(/async runFolderCompare[\s\S]{0,300}if \(t\.demo\) return/);
+    expect(src('components/GitLabFreeCompare.svelte')).toContain('if (tab.demo) {');
+  });
+  it('ふだん使わない言葉（中身を出す・版）を画面に出さない', () => {
+    for (const p of ['components/FolderCompareView.svelte', 'components/HelpView.svelte', 'components/Tour.svelte', 'lib/folderCsv.ts']) {
+      expect(src(p), p).not.toMatch(/中身を出す|中身をすべて出す|中身はすべて同じ|中身を表示中/);
+    }
   });
   it('GitLab への接続は承認つきの他の取得と同じ扱い', () => {
     expect(src('lib/api.ts')).toContain("invoke<FolderEntry[]>('gitlab_folder_files'");

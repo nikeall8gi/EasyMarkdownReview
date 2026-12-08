@@ -114,7 +114,7 @@
         ['変更ファイルが 1000 件で止まる？', '止まらない、打ち切られたときはファイル一覧から全件を求める'],
         ['取得に時間がかかる', '件数と残り時間がバーで出る、［中止］ですぐ止まる'],
         ['フォルダー比較は遅くない？', '変わったフォルダーだけ読む、同じフォルダーは中を読まず 1 行'],
-        ['消えたフォルダーの中身を見たい', '行の［中身を出す］で中のファイルを一覧に足す、CSV にも出せる'],
+        ['消えたフォルダーのファイルを見たい', '行の［ファイルを表示］で一覧に追加、CSV にも出せる'],
         ['新しいファイルに昔の履歴が出る', '同じパスに前にあったファイルの履歴、Git はパスで履歴をたどる'],
         ['もっと大きな一覧・ファイルを扱いたい', '16GB 以上の PC なら 設定 →「メモリ」を大容量に'],
       ],
@@ -422,14 +422,14 @@
             <figcaption><Icon name="folderCompare" size={16} /><span class="ttl">フォルダー比較</span><span class="muted">コミットを 2 つ選んで［フォルダー比較］</span></figcaption>
             <div class="scr">
               <div class="schanges">
-                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />廃止<span class="kind fst k-削除">左側のみ</span><span class="kind fst">中身を出す</span></div>
+                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />廃止<span class="kind fst k-削除">左側のみ</span><span class="kind fst">ファイルを表示</span></div>
                 <div class="mrow"><Icon name="fileMd" size={14} />旧資料.md<span class="kind fst k-削除">左側のみ</span></div>
                 <div class="mrow"><Icon name="fileMd" size={14} />追加資料.md<span class="kind fst k-追加">右側のみ</span></div>
                 <div class="mrow"><Icon name="fileMd" size={14} />要件定義書.md<span class="kind fst k-変更">テキストが異なる</span></div>
-                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />画像<span class="kind fst">中身はすべて同じ</span></div>
+                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />画像<span class="kind fst">フォルダー内はすべて同一</span></div>
               </div>
             </div>
-            <p class="cap">消えた・増えたフォルダーは 1 行、［中身を出す］で中も一覧に、CSV にも</p>
+            <p class="cap">消えた・増えたフォルダーは 1 行、［ファイルを表示］で中のファイルも一覧に、CSV にも</p>
           </figure>
           <figure class="shot card fshot">
             <figcaption><Icon name="swap" size={16} /><span class="ttl">左右を個別に指定</span><span class="muted">左右それぞれ ブランチ → ファイル → コミット</span></figcaption>

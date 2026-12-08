@@ -703,7 +703,7 @@ impl Client {
             return Err(ApiError::from("フォルダーを指定してください".to_string()));
         }
         let full = if base.is_empty() { rel.clone() } else { format!("{}/{}", base, rel) };
-        let items = self.tree_all_hint(project, sha, &full, Some("フォルダーの中身を取得中"), None)?;
+        let items = self.tree_all_hint(project, sha, &full, Some("フォルダー内のファイルを取得中"), None)?;
         let under = |i: &TreeItem| i.path.len() > full.len() + 1 && i.path.starts_with(&full) && i.path.as_bytes()[full.len()] == b'/';
         let items: Vec<TreeItem> = items.into_iter().filter(under).collect();
         Ok(super::compare::one_side_files(&items, &base, opts, left))

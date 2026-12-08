@@ -285,7 +285,7 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       await glProgress(a, '右のファイル一覧を取得中', 5600, 1200);
       return glCompareFolders(a, commits.map((c) => c.id));
     case 'gitlab_folder_files':
-      await glProgress(a, 'フォルダーの中身を取得中', 300, 400);
+      await glProgress(a, 'フォルダー内のファイルを取得中', 300, 400);
       return glFolderFiles(a);
   }
   throw new Error(`mock: 未対応のコマンド ${cmd}`);

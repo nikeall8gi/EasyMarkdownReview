@@ -12,9 +12,9 @@ export const STATUS_LABEL: Record<EntryStatus, string> = {
   error: 'エラー',
 };
 
-/** 画面・CSV に出す比較結果。GitLab で中身がすべて同じフォルダーは「中身はすべて同じ」 */
+/** 画面・CSV に出す比較結果。GitLab で中身がすべて同じフォルダーは「フォルダー内はすべて同一」 */
 export function statusLabel(e: FolderEntry): string {
-  const s = e.isDir && e.status === 'identical' ? '中身はすべて同じ' : STATUS_LABEL[e.status];
+  const s = e.isDir && e.status === 'identical' ? 'フォルダー内はすべて同一' : STATUS_LABEL[e.status];
   return e.message ? `${s}: ${e.message}` : s;
 }
 
