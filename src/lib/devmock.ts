@@ -156,15 +156,19 @@ function glText(sha: string, path: string): string {
   if (sha === SHA.v2) return NEW;
   return NEW.replace('3営業日', '2営業日');
 }
-let glCancel = false;
+/** 中止された取得の番号（Rust と同じく取得ごとに分ける） */
+const glCancelled = new Set<number>();
 /** 大量取得の模擬：少しずつ進み具合を知らせる（［中止］で止まる） */
 async function glProgress(a: Record<string, unknown>, stage: string, total: number, ms = 2500) {
-  glCancel = false;
+  const op = Number(a.op);
   const ch = a.onProgress as { onmessage?: (p: { stage: string; done: number; total: number | null }) => void } | undefined;
   const steps = 20;
   for (let i = 1; i <= steps; i++) {
     await new Promise((r) => setTimeout(r, ms / steps));
-    if (glCancel) throw new Error('取得を中止しました');
+    if (glCancelled.has(op)) {
+      glCancelled.delete(op);
+      throw new Error('取得を中止しました');
+    }
     ch?.onmessage?.({ stage, done: Math.round((total * i) / steps), total });
   }
 }
@@ -251,7 +255,7 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
         { iid: 7, title: '用語集の追加', state: 'merged', sourceBranch: 'feature/glossary', targetBranch: 'main', author: { name: '鈴木 一郎', username: 'suzuki' }, createdAt: '2026-11-10T11:20:00+09:00', updatedAt: '2026-11-14T18:30:00+09:00', mergedAt: '2026-11-14T18:30:00+09:00', webUrl: '' },
       ];
     case 'gitlab_cancel':
-      glCancel = true;
+      glCancelled.add(Number(a.op));
       return null;
     case 'gitlab_files':
       await glProgress(a, 'ファイルの一覧を取得中', 3200, 1500);
@@ -259,7 +263,7 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
     case 'gitlab_merge_request':
       if (Number(a.iid) === 15) {
         await glProgress(a, '変更ファイルを取得中', 1000, 1500);
-        await glProgress(a, '変更後の版のファイル一覧を取得中（差分の上限を超えたため）', 12400, 3000);
+        await glProgress(a, '変わったフォルダーを調べています（差分の上限を超えたため）', 120, 3000);
         return { mr: { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-20T13:05:00+09:00', updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '', changesCount: '1000+' }, baseSha: SHA.v2, headSha: SHA.v3, changes: manyChanges(2500) };
       }
       return {
@@ -275,8 +279,8 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
         ],
       };
     case 'gitlab_compare_folders':
-      await glProgress(a, '左の版の一覧を取得中', 5400, 1200);
-      await glProgress(a, '右の版の一覧を取得中', 5600, 1200);
+      await glProgress(a, '左のファイル一覧を取得中', 5400, 1200);
+      await glProgress(a, '右のファイル一覧を取得中', 5600, 1200);
       return glCompareFolders(a, commits.map((c) => c.id));
   }
   throw new Error(`mock: 未対応のコマンド ${cmd}`);
@@ -296,7 +300,7 @@ function glCompareFolders(a: Record<string, unknown>, ids: string[]): FolderComp
   const wanted = (p: string) => (opts.extensions?.length ? opts.extensions.some((x) => p.toLowerCase().endsWith(`.${x.toLowerCase()}`)) : !opts.markdownOnly || p.endsWith('.md'));
   const side = (t: Record<string, string>) => new Map(Object.entries(t).filter(([p, id]) => p.startsWith(pre) && (id === 'tree' || wanted(p))).map(([p, id]) => [p.slice(pre.length), id]));
   const [L, R] = [side(tree(ls)), side(tree(rs))];
-  if (L.size === 0 && R.size === 0) throw new Error(base ? `どちらの版にもフォルダー「${base}」がありません` : 'どちらの版にもファイルがありません');
+  if (L.size === 0 && R.size === 0) throw new Error(base ? `左右どちらにもフォルダー「${base}」がありません` : '左右どちらにもファイルがありません');
   const gone: string[] = [];
   const entries: FolderEntry[] = [];
   for (const k of [...new Set([...L.keys(), ...R.keys()])].sort()) {
@@ -392,7 +396,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'pin_taskbar':
       return 'manual';
     case 'app_info':
-      return { appVersion: '1.1.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
+      return { appVersion: '1.2.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
     case 'open_popup_preview':
       popupWin = window.open('/?view=popup', 'popup', 'width=900,height=900');
       return null;

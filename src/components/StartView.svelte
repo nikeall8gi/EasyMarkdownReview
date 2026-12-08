@@ -81,7 +81,7 @@
         <button class="act" onclick={() => app.openGitLab()}>
           <Icon name="branch" size={26} />
           <strong>GitLab の資料を比較</strong>
-          <span class="muted">版どうし・マージリクエスト</span>
+          <span class="muted">コミットどうし・マージリクエスト</span>
         </button>
       </div>
 

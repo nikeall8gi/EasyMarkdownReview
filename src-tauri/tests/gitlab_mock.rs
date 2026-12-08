@@ -171,8 +171,8 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
     let Some(rest) = rest.strip_prefix("projects/") else { return status(404) };
     let (proj, sub) = rest.split_once('/').unwrap_or((rest, ""));
     let proj = decode(proj);
-    if proj == BIG_PROJECT {
-        return route_big(&url, sub);
+    if proj == BIG_PROJECT || proj == BIG_OLD_PROJECT {
+        return route_big(&url, sub, proj == BIG_OLD_PROJECT);
     }
     match proj.as_str() {
         "grp/busy" => return status(429),
@@ -307,7 +307,11 @@ fn mr_items(r: &Repo) -> Vec<serde_json::Value> {
 
 /// 1 万件を超える変更を持つプロジェクト。GitLab の差分の上限（1000 件）を超え、ファイル一覧も 1 万件を超える
 const BIG_PROJECT: &str = "grp/big";
-/// 変更前の版のファイル数
+/// 同じリポジトリを、位置で次のページを指す方式（keyset）に対応していない古い GitLab として返す
+const BIG_OLD_PROJECT: &str = "grp/big-old";
+/// 一度も変わらないフォルダー archive/ のファイル数（中身の変わらないフォルダーは読まないことを確かめる）
+const BIG_ARCHIVE: usize = 20_000;
+/// 変更前のファイル数
 const BIG_FILES: usize = 12_000;
 /// 変更：0..11000、削除：11000..11300、名前変更（中身そのまま）：11300..11500、追加：500 件
 const BIG_MODIFIED: usize = 11_000;
@@ -348,6 +352,10 @@ fn big() -> &'static Big {
         for i in 0..BIG_FILES {
             fi_put(&mut st, &big_path(i), &v1(i));
         }
+        for i in 0..BIG_ARCHIVE {
+            fi_put(&mut st, &format!("archive/a{:02}/x{:05}.md", i / 1000, i), &format!("# 保管 {}
+", i));
+        }
         st.extend_from_slice(b"\ncommit refs/heads/main\ncommitter Tester <tester@example.invalid> 1700000100 +0900\ndata 4\nhead\n");
         for i in 0..BIG_MODIFIED {
             fi_put(&mut st, &big_path(i), &format!("# 資料 {}\n\n第2版（変更）\n", i));
@@ -387,7 +395,7 @@ fn paged_like_gitlab(items: &[serde_json::Value], page: usize, per_page: Option<
     (c, h, b)
 }
 
-fn route_big(url: &Url, sub: &str) -> (u16, Vec<(String, String)>, Vec<u8>) {
+fn route_big(url: &Url, sub: &str, old: bool) -> (u16, Vec<(String, String)>, Vec<u8>) {
     let b = big();
     let q = |k: &str| url.query_pairs().find(|(a, _)| a == k).map(|(_, v)| v.to_string());
     let page: usize = q("page").and_then(|p| p.parse().ok()).unwrap_or(1);
@@ -395,7 +403,7 @@ fn route_big(url: &Url, sub: &str) -> (u16, Vec<(String, String)>, Vec<u8>) {
     let segs: Vec<&str> = sub.split('/').collect();
     match segs.as_slice() {
         // 画面から開くとき（manual_server）に使う：プロジェクト・ブランチ・MR の一覧
-        [""] => json(serde_json::json!({"id": 8, "name": "big", "path_with_namespace": BIG_PROJECT, "default_branch": "main", "web_url": "http://gitlab.invalid/grp/big"})),
+        [""] => json(serde_json::json!({"id": 8, "name": "big", "path_with_namespace": if old { BIG_OLD_PROJECT } else { BIG_PROJECT }, "default_branch": "main", "web_url": "http://gitlab.invalid/grp/big"})),
         ["repository", "branches"] => json(serde_json::json!([{"name": "main", "default": true, "commit": {"id": b.head}}])),
         ["repository", "commits", rf] => {
             let rf = decode(rf);
@@ -407,6 +415,28 @@ fn route_big(url: &Url, sub: &str) -> (u16, Vec<(String, String)>, Vec<u8>) {
             let f: Vec<&str> = line.split('\x1f').collect();
             let parents: Vec<&str> = f.get(5).map(|p| p.split_whitespace().collect()).unwrap_or_default();
             json(serde_json::json!({"id": f[0], "short_id": f[1], "title": f[2], "author_name": f[3], "committed_date": f[4], "parent_ids": parents}))
+        }
+        // ファイルを変更したコミット（左右を個別に指定・ファイルの履歴で使う）
+        ["repository", "commits"] => {
+            let rf = q("ref_name").unwrap_or_default();
+            let mut args = vec!["log".to_string(), "--format=%H%x1f%h%x1f%s%x1f%an%x1f%cI%x1f%P".to_string(), rf];
+            if let Some(p) = q("path") {
+                args.extend(["--".to_string(), p]);
+            }
+            let o = Command::new("git").args(&args).current_dir(&b.dir).output().unwrap();
+            if !o.status.success() {
+                return status(404);
+            }
+            let list: Vec<_> = String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .map(|l| {
+                    let f: Vec<&str> = l.split('').collect();
+                    serde_json::json!({"id": f[0], "short_id": f[1], "title": f[2], "author_name": f[3], "committed_date": f[4], "parent_ids": f.get(5).map(|p| p.split_whitespace().collect::<Vec<_>>()).unwrap_or_default()})
+                })
+                .collect();
+            let (c, mut h, body) = json(serde_json::Value::Array(list));
+            h.push(("X-Next-Page".into(), String::new()));
+            (c, h, body)
         }
         ["merge_requests"] => json(serde_json::json!([{"iid": 5, "title": "1 万件を超える変更", "state": "opened", "source_branch": "feature/big", "target_branch": "main", "author": {"name": "テスト 太郎", "username": "alice"}, "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-08T00:00:00Z", "merged_at": null, "web_url": "http://gitlab.invalid/mr/5"}])),
         ["merge_requests", "5"] => json(serde_json::json!({"iid": 5, "title": "1 万件を超える変更", "state": "opened", "changes_count": "1000+", "diff_refs": {"base_sha": b.base, "head_sha": b.head, "start_sha": b.base}})),
@@ -449,6 +479,20 @@ fn route_big(url: &Url, sub: &str) -> (u16, Vec<(String, String)>, Vec<u8>) {
                     v
                 }
             };
+            // 位置で次のページを指す方式（keyset）。次のページは Link ヘッダーの page_token で知らせる（古い GitLab は無視してページ番号で返す）
+            if !old && q("pagination").as_deref() == Some("keyset") {
+                let per = per_page.unwrap_or(20).clamp(1, 100);
+                let from: usize = q("page_token").and_then(|t| t.strip_prefix('i').and_then(|n| n.parse().ok())).unwrap_or(0);
+                let chunk: Vec<_> = items.iter().skip(from).take(per).cloned().collect();
+                let (c, mut h, body) = json(serde_json::Value::Array(chunk));
+                if from + per < items.len() {
+                    let mut next = url.clone();
+                    let kept: Vec<(String, String)> = url.query_pairs().filter(|(k, _)| k != "page_token").map(|(k, v)| (k.to_string(), v.to_string())).collect();
+                    next.query_pairs_mut().clear().extend_pairs(kept).append_pair("page_token", &format!("i{}", from + per));
+                    h.push(("Link".into(), format!("<{}>; rel=\"next\"", next)));
+                }
+                return (c, h, body);
+            }
             paged_like_gitlab(&items, page, per_page)
         }
         ["repository", "files", fp, "raw"] => {
@@ -488,6 +532,9 @@ fn read_request(s: &mut TcpStream) -> Option<Seen> {
     Some(Seen { method, target, headers, body })
 }
 
+/// 手動確認用：フォルダーの一覧の応答を遅らせる（ミリ秒。遅い GitLab で［中止］の効き方を見る）
+static TREE_DELAY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn start(old_gitlab: bool, redirect_port: u16) -> Server {
     start_with(TcpListener::bind("127.0.0.1:0").unwrap(), old_gitlab, redirect_port)
 }
@@ -510,6 +557,10 @@ fn start_with(l: TcpListener, old_gitlab: bool, redirect_port: u16) -> Server {
             std::thread::spawn(move || {
                 while let Some(req) = read_request(&mut s) {
                     seen3.lock().unwrap().push(req.clone());
+                    let delay = TREE_DELAY_MS.load(Ordering::Relaxed);
+                    if delay > 0 && req.target.contains("repository/tree") {
+                        std::thread::sleep(std::time::Duration::from_millis(delay));
+                    }
                     let (code, headers, body) = route(old_gitlab, redirect_port, &req);
                     let mut resp = format!("HTTP/1.1 {} X\r\nContent-Length: {}\r\n", code, body.len());
                     for (k, v) in headers {
@@ -655,14 +706,14 @@ fn file_at_commit_and_history() {
     assert!(c.read_file(PROJECT, &r.first, "docs/img.png").unwrap().binary);
     let e = c.read_file(PROJECT, &r.first, "docs/none.md").unwrap_err();
     assert_eq!(e.status, Some(404));
-    assert!(e.message.contains("この版") && e.message.contains("docs/none.md"), "{}", e.message);
-    // フォルダーごと無い版
+    assert!(e.message.contains("このコミット") && e.message.contains("docs/none.md"), "{}", e.message);
+    // フォルダーごと無いコミット
     assert_eq!(c.read_file(PROJECT, &r.first, "docs/zz/none.md").unwrap_err().status, Some(404));
     // ファイル取得 API が 500 を返しても、フォルダーの一覧 → blob で取得できる
     assert_eq!(c.read_file(PROJECT, &r.head, "docs/new.md").unwrap().text, "# 旧名\n\n内容\n");
-    // その版に無いファイル（名前変更前の版）は 500 ではなく「この版にありません」
+    // そのコミットに無いファイル（名前変更前）は 500 ではなく「このコミットにありません」
     let e = c.read_file(PROJECT, &r.base, "docs/new.md").unwrap_err();
-    assert!(e.message.contains("この版"), "{}", e.message);
+    assert!(e.message.contains("このコミット"), "{}", e.message);
     // ハッシュ以外（ブランチ名）は取得前に拒否
     assert!(c.read_file(PROJECT, "main", "docs/a.md").is_err());
     // 追加・削除の反対側は通信せずに空
@@ -715,7 +766,7 @@ fn folder_compare_shows_removed_folder() {
     let z = c.compare_folders(PROJECT, &r.base, &r.head, "docs/z", &opts).unwrap();
     assert_eq!(rows(&z), vec![("b.md".to_string(), false, EntryStatus::LeftOnly)]);
     // どちらにも無いフォルダー・不正な指定
-    assert!(c.compare_folders(PROJECT, "main", "feature/review", "nothing", &opts).unwrap_err().message.contains("どちらの版にも"));
+    assert!(c.compare_folders(PROJECT, "main", "feature/review", "nothing", &opts).unwrap_err().message.contains("左右どちらにも"));
     assert!(c.compare_folders(PROJECT, "main", "feature/review", "../x", &opts).is_err());
 }
 
@@ -758,7 +809,7 @@ fn merge_request_changes() {
         let mut ch3: Vec<_> = d3.changes.iter().map(|c| (c.old_path.as_str(), c.new_path.as_str(), c.new_file, c.deleted_file, c.renamed_file)).collect();
         ch3.sort();
         assert_eq!(ch3, ch, "MR の差分 API が 500 のときの代わり");
-        // 差分の上限（1000+）で途中までしか返らないときは、両方の版のファイル一覧から全件を求める。進み具合も知らせる
+        // 差分の上限（1000+）で途中までしか返らないときは、変わったフォルダーを調べて全件を求める。進み具合も知らせる
         let seen: Arc<Mutex<Vec<Progress>>> = Arc::default();
         let s2 = seen.clone();
         let c4 = client(srv.port).with_progress(Some(Arc::new(move |p| s2.lock().unwrap().push(p))));
@@ -767,8 +818,7 @@ fn merge_request_changes() {
         ch4.sort();
         assert_eq!(ch4, ch, "差分の上限を超えた MR でも全件（名前変更も分かる）");
         let seen = seen.lock().unwrap();
-        assert!(seen.iter().any(|p| p.stage.contains("変更前の版")), "{:?}", *seen);
-        assert!(seen.iter().any(|p| p.stage.contains("変更後の版")), "{:?}", *seen);
+        assert!(seen.iter().any(|p| p.stage.contains("変わったフォルダー") && p.done > 0), "{:?}", *seen);
         assert!(seen.windows(2).all(|w| w[0].stage != w[1].stage || w[0].done <= w[1].done), "件数は増えていく");
     }
 }
@@ -822,6 +872,7 @@ fn manual_server() {
     println!("偽 GitLab: http://127.0.0.1:{} プロジェクト {} MR !1（base {} / head {}）", srv.port, PROJECT, &r.base[..8], &r.head[..8]);
     let b = big();
     println!("大きなプロジェクト {} MR !5：変更ファイル {} 件（base {} / head {}）", BIG_PROJECT, BIG_MODIFIED + BIG_DELETED + BIG_RENAMED + BIG_ADDED, &b.base[..8], &b.head[..8]);
+    TREE_DELAY_MS.store(std::env::var("EMR_MOCK_DELAY_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(0), Ordering::Relaxed);
     let secs: u64 = std::env::var("EMR_MOCK_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(600);
     let mut last = 0;
     for _ in 0..secs {
@@ -849,7 +900,7 @@ fn parallel_requests() {
 }
 
 /// 1 万件を超える変更：GitLab の差分の上限（1000 件）で打ち切られても、すべての変更ファイルを取得できる。
-/// ファイル一覧は 100 件ずつのページで 1 万件を超え、GitLab と同じく全体の件数は返らない
+/// サーバーに負担をかけないよう、中身の変わったフォルダーだけを 1 つずつ読む（変わらない archive/ の 2 万件は読まない）
 #[test]
 fn over_ten_thousand_changes() {
     let b = big();
@@ -860,7 +911,9 @@ fn over_ten_thousand_changes() {
     let t0 = std::time::Instant::now();
     let d = c.merge_request(BIG_PROJECT, 5).unwrap();
     let elapsed = t0.elapsed();
-    println!("変更ファイル {} 件を {:.1} 秒で取得", d.changes.len(), elapsed.as_secs_f64());
+    let reqs = srv.seen.lock().unwrap().clone();
+    let trees: Vec<_> = reqs.iter().filter(|s| s.target.contains("repository/tree")).collect();
+    println!("変更ファイル {} 件を {:.1} 秒で取得（フォルダーの要求 {} 回）", d.changes.len(), elapsed.as_secs_f64(), trees.len());
 
     // すべての変更ファイル（1000 件で止まらない）
     assert_eq!(d.changes.len(), BIG_MODIFIED + BIG_DELETED + BIG_RENAMED + BIG_ADDED);
@@ -871,29 +924,83 @@ fn over_ten_thousand_changes() {
     assert_eq!(count(&|c| !c.new_file && !c.deleted_file && !c.renamed_file), BIG_MODIFIED, "変更");
     assert!(d.changes.iter().any(|c| c.renamed_file && c.old_path == big_path(11_300) && c.new_path == "moved/f11300.md"));
     assert!(d.changes.iter().any(|c| c.new_path == big_path(10_999) && !c.new_file), "1000 件目より後の変更も入る");
+    assert!(d.changes.iter().all(|c| !c.new_path.starts_with("archive/")), "変わらないファイルは入らない");
     // 変更後の内容も読める
     assert!(c.read_file(BIG_PROJECT, &d.head_sha, &big_path(10_999)).unwrap().text.contains("第2版"));
 
-    // ファイル一覧は 100 件ずつ（1 万件を超えるので 100 ページ超）。GitLab が件数を返さなくても最後まで取る
-    let reqs = srv.seen.lock().unwrap().clone();
-    let tree_pages = reqs.iter().filter(|s| s.target.contains("repository/tree") && s.target.contains("recursive=true")).count();
-    assert!(tree_pages > 2 * 100, "ファイル一覧のページ数 {}", tree_pages);
-    assert!(reqs.iter().all(|s| !s.target.contains("repository/tree") || s.target.contains("per_page=100")));
+    // 中身の変わらないフォルダー（archive/ の 2 万件、docs/d23 の 500 件）は読まない
+    assert!(trees.iter().all(|s| !s.target.contains("path=archive") && !s.target.contains("path=docs%2Fd23")), "変わらないフォルダーを読んだ");
+    // ページは位置で次を指す方式（keyset）。ページ番号で数え直させない
+    assert!(trees.iter().all(|s| s.target.contains("pagination=keyset") && !s.target.contains("&page=")), "keyset で取っていない");
+    // リポジトリ全体（3 万 2 千件）を丸ごと取ると 2 × 320 回を超える。変わったフォルダーだけなら、その半分もかからない
+    assert!(trees.len() < 300, "フォルダーの要求が多すぎる：{} 回", trees.len());
 
-    // 進み具合：件数は増えていき、1 万件を超える。2 つ目の版は 1 つ目の件数を目安に割合を出せる
+    // 進み具合：調べたフォルダーの数が増えていく
     let seen = seen.lock().unwrap();
-    let stage = |k: &str| seen.iter().filter(|p| p.stage.contains(k)).cloned().collect::<Vec<_>>();
-    let before = stage("変更前の版");
-    let after = stage("変更後の版");
-    assert!(before.last().unwrap().done as usize > 10_000, "{:?}", before.last());
-    assert!(before.iter().all(|p| p.total.is_none()), "GitLab が件数を返さないので、1 つ目は件数だけ");
-    assert!(after.iter().all(|p| p.total.is_some_and(|t| t >= p.done)), "2 つ目は目安の件数で割合を出す");
+    let dirs: Vec<_> = seen.iter().filter(|p| p.stage.contains("変わったフォルダー")).collect();
+    assert!(dirs.last().unwrap().done >= 20, "{:?}", dirs.last());
     assert!(seen.windows(2).all(|w| w[0].stage != w[1].stage || w[0].done <= w[1].done), "件数は増えていく");
     drop(seen);
+
+    // もう一度開いても、コミットのハッシュで決まるフォルダーの一覧は覚えているので GitLab に取りに行かない
+    let n = srv.seen.lock().unwrap().len();
+    let again = c.merge_request(BIG_PROJECT, 5).unwrap();
+    assert_eq!(again.changes.len(), d.changes.len());
+    let more = srv.seen.lock().unwrap()[n..].iter().filter(|s| s.target.contains("repository/tree")).count();
+    assert_eq!(more, 0, "2 回目もフォルダーを取りに行った");
 
     // フォルダー比較も 1 万件を超えて比べられる（消えたフォルダー d22 は 1 行）
     let res = c.compare_folders(BIG_PROJECT, &b.base, &b.head, "docs", &FolderCompareOptions::default()).unwrap();
     assert_eq!(res.summary.different, BIG_MODIFIED);
     assert!(res.entries.iter().any(|e| e.rel_path == "d22" && e.is_dir && e.status == EntryStatus::LeftOnly));
     assert_eq!(res.summary.identical, 500, "d23 の 500 件は同じ");
+}
+
+/// 中止は取得ごとに分かれている：
+/// - 中止すると、次のページを取りに行かない
+/// - あとから別の取得を始めても、中止した取得は中止のまま（1.1 では別の取得を始めると中止が取り消され、裏で取得が続いた）
+/// - 番号のない小さな取得（フォルダーの 1 階層など）は中止の影響を受けない
+#[test]
+fn cancel_is_per_operation() {
+    let b = big();
+    let srv = start(false, 0);
+    // コミットの覚え（完全なハッシュだけ）を使わないよう、短いハッシュで指す
+    let short = b.head[..12].to_string();
+    let trees = || srv.seen.lock().unwrap().iter().filter(|s| s.target.contains("repository/tree")).count();
+
+    // 1) 1 ページ目が届いたところで［中止］：2 ページ目は取りに行かない
+    let c1 = client(srv.port).with_op(Some(9001)).with_progress(Some(Arc::new(|_p: Progress| api::request_cancel(9001))));
+    let n0 = trees();
+    let e = c1.tree_all(BIG_PROJECT, &short, "", "ファイルの一覧を取得中").unwrap_err();
+    assert_eq!(e.message, api::CANCELLED);
+    assert_eq!(trees() - n0, 1, "中止したあとも次のページを取りに行った");
+
+    // 2) 別の取得（番号 9002）を始めて最後まで取っても、中止した 9001 は動き出さない
+    let c2 = client(srv.port).with_op(Some(9002));
+    assert!(!c2.tree_all(BIG_PROJECT, &short, "docs/d00", "ファイルの一覧を取得中").unwrap().is_empty());
+    let n1 = trees();
+    let e = c1.tree_all(BIG_PROJECT, &short, "", "ファイルの一覧を取得中").unwrap_err();
+    assert_eq!(e.message, api::CANCELLED);
+    assert_eq!(trees(), n1, "中止した取得が別の取得のあとで動き出した");
+
+    // 3) 番号のない取得は中止の影響を受けない
+    assert!(!client(srv.port).tree(BIG_PROJECT, &short, "").unwrap().is_empty());
+
+    // 4) 取得が終わったら中止の記録は消える（同じ番号を使い回しても止まらない）
+    api::finish_op(9001);
+    assert!(!client(srv.port).with_op(Some(9001)).tree(BIG_PROJECT, &short, "docs").unwrap().is_empty());
+}
+
+/// keyset に対応していない古い GitLab でも、ページ番号の方式に切り替えて同じ結果を取れる
+#[test]
+fn over_ten_thousand_changes_on_old_gitlab() {
+    big();
+    let srv = start(false, 0);
+    let c = client(srv.port);
+    let d = c.merge_request(BIG_OLD_PROJECT, 5).unwrap();
+    assert_eq!(d.changes.len(), BIG_MODIFIED + BIG_DELETED + BIG_RENAMED + BIG_ADDED);
+    assert_eq!(d.changes.iter().filter(|c| c.renamed_file).count(), BIG_RENAMED);
+    let reqs = srv.seen.lock().unwrap().clone();
+    assert!(reqs.iter().any(|s| s.target.contains("repository/tree") && s.target.contains("&page=2")), "ページ番号に切り替えていない");
+    assert!(reqs.iter().all(|s| !s.target.contains("page_token")));
 }

@@ -71,12 +71,12 @@ fn current_auth(state: &AppState, base: &Url) -> Result<Auth, String> {
 }
 
 /// 承認・認証を済ませてから GitLab API を呼ぶ。ログインのトークンが期限切れなら 1 回だけ更新して再試行する。
-fn with_client<T: Send + 'static>(app: AppHandle, progress: Option<ProgressFn>, f: impl Fn(&Client) -> Result<T, ApiError> + Send + 'static) -> Result<T, String> {
+fn with_client<T: Send + 'static>(app: AppHandle, progress: Option<ProgressFn>, cancel_op: Option<u64>, f: impl Fn(&Client) -> Result<T, ApiError> + Send + 'static) -> Result<T, String> {
     let state = app.state::<AppState>();
     let base = base_url(&state)?;
     let auth = current_auth(&state, &base)?;
     let approved = ensure_approved(&app, &base)?;
-    let client = Client::new(approved.clone(), auth.clone()).with_progress(progress.clone());
+    let client = Client::new(approved.clone(), auth.clone()).with_progress(progress.clone()).with_op(cancel_op);
     match f(&client) {
         Err(e) if e.status == Some(401) => {
             if let Auth::Bearer { refresh: Some(rt), .. } = &auth {
@@ -86,7 +86,7 @@ fn with_client<T: Send + 'static>(app: AppHandle, progress: Option<ProgressFn>, 
                         l.1 = fresh.clone();
                     }
                 }
-                return f(&Client::new(approved, fresh).with_progress(progress)).map_err(|e| e.message);
+                return f(&Client::new(approved, fresh).with_progress(progress).with_op(cancel_op)).map_err(|e| e.message);
             }
             Err(e.message)
         }
@@ -95,20 +95,21 @@ fn with_client<T: Send + 'static>(app: AppHandle, progress: Option<ProgressFn>, 
 }
 
 async fn run<T: Send + 'static>(app: AppHandle, op: &'static str, f: impl Fn(&Client) -> Result<T, ApiError> + Send + 'static) -> Result<T, String> {
-    run_with(app, op, None, f).await
+    run_with(app, op, None, None, f).await
 }
 
-/// 進み具合を画面へ知らせながら取得する（大きな一覧用。画面の［中止］で止められる）
-async fn run_progress<T: Send + 'static>(app: AppHandle, op: &'static str, ch: Channel<Progress>, f: impl Fn(&Client) -> Result<T, ApiError> + Send + 'static) -> Result<T, String> {
-    api::reset_cancel();
+/// 進み具合を画面へ知らせながら取得する（大きな一覧用。画面の［中止］で番号 cancel_op を指定して止める）
+async fn run_progress<T: Send + 'static>(app: AppHandle, op: &'static str, cancel_op: u64, ch: Channel<Progress>, f: impl Fn(&Client) -> Result<T, ApiError> + Send + 'static) -> Result<T, String> {
     let progress: ProgressFn = std::sync::Arc::new(move |p: Progress| {
         let _ = ch.send(p);
     });
-    run_with(app, op, Some(progress), f).await
+    let r = run_with(app, op, Some(progress), Some(cancel_op), f).await;
+    api::finish_op(cancel_op);
+    r
 }
 
-async fn run_with<T: Send + 'static>(app: AppHandle, op: &'static str, progress: Option<ProgressFn>, f: impl Fn(&Client) -> Result<T, ApiError> + Send + 'static) -> Result<T, String> {
-    let r = tauri::async_runtime::spawn_blocking(move || with_client(app, progress, f)).await.map_err(|e| e.to_string())?;
+async fn run_with<T: Send + 'static>(app: AppHandle, op: &'static str, progress: Option<ProgressFn>, cancel_op: Option<u64>, f: impl Fn(&Client) -> Result<T, ApiError> + Send + 'static) -> Result<T, String> {
+    let r = tauri::async_runtime::spawn_blocking(move || with_client(app, progress, cancel_op, f)).await.map_err(|e| e.to_string())?;
     // 中止はエラーではないので記録しない
     if let Some(e) = r.as_ref().err().filter(|e| e.as_str() != api::CANCELLED) {
         crate::applog::error(op, e);
@@ -116,10 +117,11 @@ async fn run_with<T: Send + 'static>(app: AppHandle, op: &'static str, progress:
     r
 }
 
-/// 進み具合つきの取得を中止する（次のページを取りに行く前に止まる）
+/// 番号 op の進み具合つきの取得を中止する（通信中の 1 回分が返ったあと、次のページを取りに行く前に止まる）。
+/// ほかの取得には影響しない
 #[tauri::command]
-pub fn gitlab_cancel() {
-    api::request_cancel();
+pub fn gitlab_cancel(op: u64) {
+    api::request_cancel(op);
 }
 
 #[derive(Serialize)]
@@ -260,14 +262,14 @@ pub async fn gitlab_merge_requests(app: AppHandle, project: String, state: Strin
 }
 
 #[tauri::command]
-pub async fn gitlab_merge_request(app: AppHandle, project: String, iid: u64, on_progress: Channel<Progress>) -> Result<MergeRequestDetail, String> {
-    run_progress(app, "gitlab_merge_request", on_progress, move |c| c.merge_request(&project, iid)).await
+pub async fn gitlab_merge_request(app: AppHandle, project: String, iid: u64, op: u64, on_progress: Channel<Progress>) -> Result<MergeRequestDetail, String> {
+    run_progress(app, "gitlab_merge_request", op, on_progress, move |c| c.merge_request(&project, iid)).await
 }
 
 /// ある版のファイルの一覧（サブフォルダーまで。パスだけ）。左右別々のファイルを選ぶ比較で使う
 #[tauri::command]
-pub async fn gitlab_files(app: AppHandle, project: String, git_ref: String, on_progress: Channel<Progress>) -> Result<Vec<String>, String> {
-    run_progress(app, "gitlab_files", on_progress, move |c| {
+pub async fn gitlab_files(app: AppHandle, project: String, git_ref: String, op: u64, on_progress: Channel<Progress>) -> Result<Vec<String>, String> {
+    run_progress(app, "gitlab_files", op, on_progress, move |c| {
         Ok(c.tree_all(&project, &git_ref, "", "ファイルの一覧を取得中")?.into_iter().filter(|i| i.kind == "blob").map(|i| i.path).collect())
     })
     .await
@@ -282,7 +284,8 @@ pub async fn gitlab_compare_folders(
     right_ref: String,
     path: String,
     options: FolderCompareOptions,
+    op: u64,
     on_progress: Channel<Progress>,
 ) -> Result<FolderCompareResult, String> {
-    run_progress(app, "gitlab_compare_folders", on_progress, move |c| c.compare_folders(&project, &left_ref, &right_ref, &path, &options)).await
+    run_progress(app, "gitlab_compare_folders", op, on_progress, move |c| c.compare_folders(&project, &left_ref, &right_ref, &path, &options)).await
 }

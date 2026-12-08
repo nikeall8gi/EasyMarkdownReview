@@ -273,7 +273,7 @@ pub fn doc_name(sha: &str, file_path: &str) -> String {
 /// その版にファイルが無いときの説明
 pub fn not_in_version(sha: &str, file_path: &str) -> String {
     format!(
-        "この版（{}）に「{}」はありません。このコミットで削除・名前変更されたか、このファイルを含まないブランチのコミットです",
+        "このコミット（{}）に「{}」はありません。このコミットで削除・名前変更されたか、このファイルを含まないブランチのコミットです",
         &sha[..sha.len().min(8)],
         file_path
     )
@@ -296,19 +296,30 @@ pub struct Progress {
 
 pub type ProgressFn = std::sync::Arc<dyn Fn(Progress) + Send + Sync>;
 
-/// 取得の中止（画面の［中止］。次のページを取りに行く前に確かめる）
-static CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// 中止された取得の番号（画面の［中止］。次のページを取りに行く前に確かめる）。
+/// 取得ごとに番号を分けるので、あとから別の取得を始めても、中止した取得が動き出すことはない
+static CANCELLED_OPS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+/// 覚えておく中止の数の上限（終わった取得への中止が溜まり続けないように）
+const CANCELLED_MAX: usize = 1000;
 
-pub fn request_cancel() {
-    CANCEL.store(true, std::sync::atomic::Ordering::Relaxed);
+/// 番号 op の取得を中止する
+pub fn request_cancel(op: u64) {
+    let mut v = CANCELLED_OPS.lock().unwrap_or_else(|e| e.into_inner());
+    if v.len() >= CANCELLED_MAX {
+        v.clear();
+    }
+    if !v.contains(&op) {
+        v.push(op);
+    }
 }
 
-pub fn reset_cancel() {
-    CANCEL.store(false, std::sync::atomic::Ordering::Relaxed);
+/// 番号 op の取得が終わった（中止の記録を消す）
+pub fn finish_op(op: u64) {
+    CANCELLED_OPS.lock().unwrap_or_else(|e| e.into_inner()).retain(|&o| o != op);
 }
 
-fn cancelled() -> bool {
-    CANCEL.load(std::sync::atomic::Ordering::Relaxed)
+fn is_cancelled(op: u64) -> bool {
+    CANCELLED_OPS.lock().unwrap_or_else(|e| e.into_inner()).contains(&op)
 }
 
 pub const CANCELLED: &str = "取得を中止しました";
@@ -324,22 +335,60 @@ struct Pages<'a> {
     stage: Option<&'a str>,
     /// 全体の数の目安。GitLab が件数を返さないとき（1 万件を超える一覧など）に使う
     hint: Option<u64>,
+    /// 位置で次のページを指す方式（keyset）で取る。サーバーが毎回先頭から数え直さないので軽い。
+    /// 対応していない古い GitLab では、ふつうのページ番号の方式に切り替える
+    keyset: bool,
 }
+
+/// 応答の Link ヘッダーから、次のページの page_token を取り出す
+fn next_page_token(r: &Response) -> Option<String> {
+    let link = r.header("link")?;
+    for part in link.split(',') {
+        let (target, rest) = part.split_once(';')?;
+        if !rest.contains("rel=\"next\"") {
+            continue;
+        }
+        let target = target.trim().trim_start_matches('<').trim_end_matches('>');
+        let url = Url::parse(target).ok()?;
+        return url.query_pairs().find(|(k, _)| k == "page_token").map(|(_, v)| v.to_string()).filter(|v| !v.is_empty());
+    }
+    None
+}
+
+/// コミットのハッシュで指定したフォルダーの一覧は変わらないので覚えておき、同じ要求を GitLab に二度送らない
+/// （キー：接続先・プロジェクト・ハッシュ・フォルダー・サブフォルダーまでか）
+static TREE_CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<Vec<TreeItem>>>>> = std::sync::Mutex::new(None);
+/// 覚えておく項目数の上限（超えたら忘れる）
+const TREE_CACHE_MAX: usize = 400_000;
+/// これより時間のかかった要求はログに残す（秒）
+const SLOW_SECS: f64 = 3.0;
 
 pub struct Client {
     approved: Approved,
     auth: Auth,
     progress: Option<ProgressFn>,
+    /// 中止できる取得の番号（None なら中止しない小さな取得）
+    op: Option<u64>,
 }
 
 impl Client {
     pub fn new(approved: Approved, auth: Auth) -> Self {
-        Self { approved, auth, progress: None }
+        Self { approved, auth, progress: None, op: None }
     }
 
     pub fn with_progress(mut self, f: Option<ProgressFn>) -> Self {
         self.progress = f;
         self
+    }
+
+    /// 番号 op で中止できる取得にする（`request_cancel(op)` で次のページの前に止まる）
+    pub fn with_op(mut self, op: Option<u64>) -> Self {
+        self.op = op;
+        self
+    }
+
+    fn cancelled(&self) -> bool {
+        self.op.is_some_and(is_cancelled)
     }
 
     fn report(&self, stage: &str, done: u64, total: Option<u64>) {
@@ -368,7 +417,14 @@ impl Client {
     pub fn get(&self, path_and_query: &str) -> Result<Response, ApiError> {
         let url = self.url(path_and_query)?;
         let headers = [self.auth_header(), ("Accept", "application/json".to_string())];
-        let r = match http::send(&self.approved, "GET", &url, &headers, None) {
+        let t0 = std::time::Instant::now();
+        let sent = http::send(&self.approved, "GET", &url, &headers, None);
+        let secs = t0.elapsed().as_secs_f64();
+        if secs >= SLOW_SECS {
+            // 遅い原因（サーバー・プロキシ・回線）を後で調べられるよう、時間だけ記録する
+            crate::applog::error("GitLab 通信が遅い", &format!("GET {} → {:.1} 秒", path_and_query, secs));
+        }
+        let r = match sent {
             Ok(r) => r,
             Err(e) => {
                 crate::applog::error("GitLab 通信", &format!("GET {} → {}", path_and_query, e));
@@ -391,7 +447,7 @@ impl Client {
 
     /// ページ分割された一覧をすべて（上限 MAX_PAGES ページ）取得する（ブランチ・フォルダーの 1 階層など、小さな一覧用）
     fn get_all<T: DeserializeOwned>(&self, path_and_query: &str) -> Result<Vec<T>, ApiError> {
-        let p = Pages { per_page: 100, max_pages: Some(MAX_PAGES), max_items: usize::MAX, stage: None, hint: None };
+        let p = Pages { per_page: 100, max_pages: Some(MAX_PAGES), max_items: usize::MAX, stage: None, hint: None, keyset: false };
         self.get_pages(path_and_query, &p).map(|(items, _)| items)
     }
 
@@ -401,11 +457,19 @@ impl Client {
         let mut out = Vec::new();
         let sep = if path_and_query.contains('?') { '&' } else { '?' };
         let mut page = 1u32;
+        // keyset で取るときの次のページの位置（None なら最初のページ）。サーバーが対応していなければ途中でページ番号に切り替える
+        let mut keyset = p.keyset;
+        let mut token: Option<String> = None;
         loop {
-            if cancelled() {
+            if self.cancelled() {
                 return Err(ApiError::from(CANCELLED.to_string()));
             }
-            let r = self.get(&format!("{}{}per_page={}&page={}", path_and_query, sep, p.per_page, page))?;
+            let q = match (&token, keyset) {
+                (Some(t), true) => format!("{}{}pagination=keyset&per_page={}&page_token={}", path_and_query, sep, p.per_page, encode_component(t)),
+                (None, true) => format!("{}{}pagination=keyset&per_page={}", path_and_query, sep, p.per_page),
+                _ => format!("{}{}per_page={}&page={}", path_and_query, sep, p.per_page, page),
+            };
+            let r = self.get(&q)?;
             let mut items: Vec<T> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;
             let n = items.len();
             out.append(&mut items);
@@ -417,6 +481,23 @@ impl Client {
                     .or_else(|| r.header("x-total-pages").and_then(|v| v.trim().parse::<u64>().ok()).map(|t| (t * p.per_page as u64).max(out.len() as u64)))
                     .or(p.hint);
                 self.report(stage, out.len() as u64, total.map(|t| t.max(out.len() as u64)));
+            }
+            if keyset {
+                // 次のページは Link ヘッダーの page_token で知る。同じ位置を指し続ける（GitLab の不具合）ときは終わり
+                match next_page_token(&r) {
+                    Some(t) if n > 0 && token.as_deref() != Some(t.as_str()) => {
+                        if p.max_pages.is_some_and(|m| page >= m) || out.len() >= p.max_items {
+                            return Ok((out, true));
+                        }
+                        token = Some(t);
+                        page += 1;
+                        continue;
+                    }
+                    Some(_) => break,
+                    // keyset に対応していない GitLab は、指定を無視してふつうのページ番号で返す。2 ページ目からはそちらで取る
+                    None if token.is_none() && r.header("x-next-page").is_some() => keyset = false,
+                    None => break,
+                }
             }
             let next = match r.header("x-next-page") {
                 Some(v) => v.trim().parse::<u32>().ok().filter(|&x| x > page),
@@ -456,14 +537,50 @@ impl Client {
         Ok(list)
     }
 
-    /// フォルダーの 1 階層だけを取得（フォルダーが先、名前順）
-    pub fn tree(&self, project: &str, git_ref: &str, path: &str) -> Result<Vec<TreeItem>, ApiError> {
+    /// 覚えておいたフォルダーの一覧のキー（ハッシュで指定したときだけ。ブランチ名は中身が変わるので覚えない）
+    fn cache_key(&self, project: &str, git_ref: &str, path: &str, recursive: bool) -> Option<String> {
+        is_full_sha(git_ref).then(|| format!("{}|{}|{}|{}|{}", self.approved.base().as_str(), project, git_ref.to_lowercase(), path, recursive))
+    }
+
+    fn cached(key: &Option<String>) -> Option<Vec<TreeItem>> {
+        let k = key.as_ref()?;
+        let c = TREE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        c.as_ref()?.get(k).map(|v| v.as_ref().clone())
+    }
+
+    fn remember(key: Option<String>, items: &[TreeItem]) {
+        let Some(k) = key else { return };
+        let mut c = TREE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let map = c.get_or_insert_with(Default::default);
+        let held: usize = map.values().map(|v| v.len()).sum();
+        if held + items.len() > TREE_CACHE_MAX {
+            map.clear();
+        }
+        if items.len() <= TREE_CACHE_MAX {
+            map.insert(k, std::sync::Arc::new(items.to_vec()));
+        }
+    }
+
+    /// フォルダーの 1 階層だけを、GitLab の返したまま取得する（その版に無いフォルダーは 404）
+    fn tree_level(&self, project: &str, git_ref: &str, path: &str) -> Result<Vec<TreeItem>, ApiError> {
         let path = check_path(path)?;
+        let key = self.cache_key(project, git_ref, &path, false);
+        if let Some(v) = Self::cached(&key) {
+            return Ok(v);
+        }
         let mut q = format!("/api/v4/projects/{}/repository/tree?ref={}", Self::proj(project)?, encode_component(check_ref(git_ref)?));
         if !path.is_empty() {
             q.push_str(&format!("&path={}", encode_component(&path)));
         }
-        let mut items: Vec<TreeItem> = self.get_all(&q)?;
+        let p = Pages { per_page: 100, max_pages: Some(MAX_PAGES), max_items: usize::MAX, stage: None, hint: None, keyset: true };
+        let (items, _) = self.get_pages::<TreeItem>(&q, &p)?;
+        Self::remember(key, &items);
+        Ok(items)
+    }
+
+    /// フォルダーの 1 階層だけを取得（フォルダーが先、名前順）
+    pub fn tree(&self, project: &str, git_ref: &str, path: &str) -> Result<Vec<TreeItem>, ApiError> {
+        let mut items = self.tree_level(project, git_ref, path)?;
         items.retain(|i| i.kind == "tree" || i.kind == "blob");
         items.sort_by(|a, b| (a.kind != "tree").cmp(&(b.kind != "tree")).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
         Ok(items)
@@ -477,26 +594,33 @@ impl Client {
     /// フォルダー以下をサブフォルダーまですべて取得する（フォルダー比較用）。
     /// 取り切れないほど多いときは、途中までの一覧で比べない（消えたと誤って出さない）ようエラーにする。その版に無いフォルダーは空
     pub fn tree_all(&self, project: &str, git_ref: &str, path: &str, stage: &str) -> Result<Vec<TreeItem>, ApiError> {
-        self.tree_all_hint(project, git_ref, path, stage, None)
+        self.tree_all_hint(project, git_ref, path, Some(stage), None)
     }
 
-    /// tree_all と同じ。hint は全体の数の目安（もう片方の版の件数など）で、GitLab が件数を返さないときの進み具合に使う
-    fn tree_all_hint(&self, project: &str, git_ref: &str, path: &str, stage: &str, hint: Option<u64>) -> Result<Vec<TreeItem>, ApiError> {
+    /// tree_all と同じ。stage が None なら進み具合を知らせない。hint は全体の数の目安（もう片方の版の件数など）で、GitLab が件数を返さないときの進み具合に使う
+    fn tree_all_hint(&self, project: &str, git_ref: &str, path: &str, stage: Option<&str>, hint: Option<u64>) -> Result<Vec<TreeItem>, ApiError> {
         let path = check_path(path)?;
+        let key = self.cache_key(project, git_ref, &path, true);
+        if let Some(v) = Self::cached(&key) {
+            return Ok(v);
+        }
         let mut q = format!("/api/v4/projects/{}/repository/tree?ref={}&recursive=true", Self::proj(project)?, encode_component(check_ref(git_ref)?));
         if !path.is_empty() {
             q.push_str(&format!("&path={}", encode_component(&path)));
         }
         // 件数の上限はアプリのメモリ保護のため（GitLab 側の上限ではない）。大容量モードでは大きくなる
         let max = crate::limits::max_list_items();
-        let pages = Pages { per_page: 100, max_pages: None, max_items: max, stage: Some(stage), hint };
+        let pages = Pages { per_page: 100, max_pages: None, max_items: max, stage, hint, keyset: true };
         match self.get_pages::<TreeItem>(&q, &pages) {
             Ok((_, true)) => Err(ApiError::from(format!(
                 "ファイルとフォルダーが多すぎて取得できません。取得できるのは {} 件までです{}。比べるフォルダーを絞ってください",
                 max,
                 if crate::limits::large() || !crate::limits::large_available() { "" } else { "。設定の「メモリ」を大容量にすると増やせます" }
             ))),
-            Ok((items, false)) => Ok(items),
+            Ok((items, false)) => {
+                Self::remember(key, &items);
+                Ok(items)
+            }
             Err(e) if e.status == Some(404) => Ok(Vec::new()),
             Err(e) => Err(e),
         }
@@ -511,11 +635,11 @@ impl Client {
             Ok(if is_full_sha(r) { r.to_lowercase() } else { self.resolve(project, r)?.id })
         };
         let (l, r) = (sha(left_ref)?, sha(right_ref)?);
-        let lt = self.tree_all(project, &l, &path, "左の版の一覧を取得中")?;
+        let lt = self.tree_all(project, &l, &path, "左のファイル一覧を取得中")?;
         // 右の版は左と同じくらいの件数と見込んで、件数が分からなくても割合と残り時間を出す
-        let rt = self.tree_all_hint(project, &r, &path, "右の版の一覧を取得中", Some(lt.len() as u64))?;
+        let rt = self.tree_all_hint(project, &r, &path, Some("右のファイル一覧を取得中"), Some(lt.len() as u64))?;
         if lt.is_empty() && rt.is_empty() {
-            return Err(ApiError::from(if path.is_empty() { "どちらの版にもファイルがありません".to_string() } else { format!("どちらの版にもフォルダー「{}」がありません", path) }));
+            return Err(ApiError::from(if path.is_empty() { "左右どちらにもファイルがありません".to_string() } else { format!("左右どちらにもフォルダー「{}」がありません", path) }));
         }
         let project = check_project(project)?;
         let roots = (doc_path(project, &l, &path), doc_path(project, &r, &path));
@@ -644,7 +768,7 @@ impl Client {
         let retry = |e: &ApiError| matches!(e.status, Some(404) | Some(500..=599));
         let diffs = format!("/api/v4/projects/{}/merge_requests/{}/diffs", p, iid);
         let max = crate::limits::max_list_items();
-        let page = |per_page| Pages { per_page, max_pages: None, max_items: max, stage: Some("変更ファイルを取得中"), hint: None };
+        let page = |per_page| Pages { per_page, max_pages: None, max_items: max, stage: Some("変更ファイルを取得中"), hint: None, keyset: false };
         let got = match self.get_pages::<MrChange>(&diffs, &page(100)) {
             Err(e) if e.status.is_some_and(|s| s >= 500) => self.get_pages::<MrChange>(&diffs, &page(20)),
             r => r,
@@ -662,11 +786,60 @@ impl Client {
         Ok(MergeRequestDetail { mr, base_sha: base, head_sha: head, changes })
     }
 
-    /// 2 つの版のファイル一覧（サブフォルダーまで）を突き合わせて、変わったファイルを求める（GitLab の差分の上限を受けない）
+    /// 2 つのコミットのフォルダーを突き合わせて、変わったファイルを求める（GitLab の差分の上限を受けない）。
+    /// GitLab はフォルダーにも中身から決まる ID を付けるので、ID が同じフォルダー（中身が何も変わっていない）は中を読まない。
+    /// 読むのは中身の変わったフォルダーだけで、要求は 1 つずつ順番に送る（サーバーに負担をかけない）
     pub fn changes_by_tree(&self, project: &str, from: &str, to: &str) -> Result<Vec<MrChange>, ApiError> {
-        let a = self.tree_all(project, from, "", "変更前の版のファイル一覧を取得中（差分の上限を超えたため）")?;
-        let b = self.tree_all_hint(project, to, "", "変更後の版のファイル一覧を取得中（差分の上限を超えたため）", Some(a.len() as u64))?;
-        Ok(super::compare::changed_files(&a, &b))
+        const STAGE: &str = "変わったフォルダーを調べています（差分の上限を超えたため）";
+        let level = |r: &str, dir: &str| match self.tree_level(project, r, dir) {
+            Err(e) if e.status == Some(404) => Ok(Vec::new()),
+            x => x,
+        };
+        let (mut before, mut after): (Vec<TreeItem>, Vec<TreeItem>) = (Vec::new(), Vec::new());
+        let mut todo = vec![String::new()];
+        let mut done = 0u64;
+        self.report(STAGE, 0, None);
+        while let Some(dir) = todo.pop() {
+            if self.cancelled() {
+                return Err(ApiError::from(CANCELLED.to_string()));
+            }
+            let (l, r) = (level(from, &dir)?, level(to, &dir)?);
+            let by_name = |list: &[TreeItem]| list.iter().map(|i| (i.name.clone(), i.clone())).collect::<std::collections::HashMap<String, TreeItem>>();
+            let (lm, rm) = (by_name(&l), by_name(&r));
+            for li in &l {
+                let other = rm.get(&li.name);
+                match li.kind.as_str() {
+                    "tree" => match other {
+                        // 中身が同じフォルダーは読まない
+                        Some(o) if o.kind == "tree" && !li.id.is_empty() && o.id == li.id => {}
+                        Some(o) if o.kind == "tree" => todo.push(li.path.clone()),
+                        // 変更後には無いフォルダー：中のファイルはすべて消えた（または移動した）
+                        _ => before.extend(self.tree_all_hint(project, from, &li.path, None, None)?),
+                    },
+                    "blob" => {
+                        if !other.is_some_and(|o| o.kind == "blob" && o.id == li.id) {
+                            before.push(li.clone());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            for ri in &r {
+                let other = lm.get(&ri.name);
+                match ri.kind.as_str() {
+                    "tree" if !other.is_some_and(|o| o.kind == "tree") => after.extend(self.tree_all_hint(project, to, &ri.path, None, None)?),
+                    "blob" => {
+                        if !other.is_some_and(|o| o.kind == "blob" && o.id == ri.id) {
+                            after.push(ri.clone());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            done += 1;
+            self.report(STAGE, done, None);
+        }
+        Ok(super::compare::changed_files(&before, &after))
     }
 
     /// 2 つのコミットの間で変わったファイル（straight=true: from ⇔ to をそのまま比べる）
