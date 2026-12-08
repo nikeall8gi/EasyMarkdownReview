@@ -19,14 +19,14 @@ Rust + Tauri 2（`src-tauri/`）と Svelte 5 + TypeScript（`src/`）、パッ�
 | 型チェック | `mise exec -- pnpm check` |
 | フロントのテスト | `mise exec -- pnpm test` |
 | Rust のテスト | `mise exec -- pnpm test:rust` |
-| exe とインストーラーを作る | `mise exec -- pnpm tauri build` |
+| exe とインストーラーを作る | `mise exec -- pnpm build:release` |
 | 外部通信がないか確認（アプリ起動中に） | `powershell -ExecutionPolicy Bypass -File scripts\check-network.ps1 -Watch 60` |
 
 ## 変更の進め方
 
 1. `main` から作業ブランチを切る（`feature/…`・`fix/…`）。
 2. 実装 → テストを追加・更新 → `pnpm check`・`pnpm test`・`pnpm test:rust` をすべて通す。
-3. **毎回** `pnpm tauri build` で exe を作り、実際の exe で動作と外部通信ゼロを確認する（開発サーバーの確認だけで済ませない）。
+3. **毎回** `pnpm build:release` で exe を作り、実際の exe で動作と外部通信ゼロを確認する（開発サーバーの確認だけで済ませない）。
 4. PR を作る前に、ビルドした exe とインストーラーを `release\` に置く（手順はスキル `build-release`）。`release/*.exe` は Git に入れない。
 5. PR の説明は日本語で、何を変えたか・どう確かめたかを書く。
 

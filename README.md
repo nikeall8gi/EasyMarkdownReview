@@ -264,8 +264,10 @@ Windows 11 では「その他のオプションを確認」（`Shift+F10`）の�
 mise install                      # Rust・pnpm（Node.js）を用意
 mise exec -- pnpm install         # 依存パッケージ
 mise exec -- pnpm tauri dev       # 開発実行
-mise exec -- pnpm tauri build     # インストーラー（NSIS）を作成 → src-tauri/target/release/bundle/nsis/
+mise exec -- pnpm build:release   # 配布用の exe とインストーラー（NSIS）を作成 → src-tauri/target/release/bundle/nsis/
 ```
+
+配布用は `pnpm build:release` で作ります。exe に PC のユーザー名が入らないよう、Rust がエラー表示用に埋め込むソースの場所を短い名前に置き換えてから `pnpm tauri build` を実行します。実装は [scripts/build-release.mjs](scripts/build-release.mjs) です。
 
 ブラウザーだけで画面を確認する場合は `mise exec -- pnpm dev` で http://localhost:1420 を開きます。Tauri 外ではサンプル文書を使うモックで動作し、本番ビルドにモックは含まれません。
 
@@ -313,4 +315,4 @@ mise exec -- pnpm test:rust       # Rust のテスト（外部通信禁止の検
 
 ## ライセンス
 
-未定です。社内利用を想定しています。
+[MIT License](LICENSE) です。

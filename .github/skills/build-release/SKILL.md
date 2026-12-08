@@ -8,7 +8,7 @@ description: EasyMarkdownReview の exe とインストーラーをビルドし�
 ## 1. ビルド
 
 ```powershell
-mise exec -- pnpm tauri build
+mise exec -- pnpm build:release
 ```
 
 できるもの：
