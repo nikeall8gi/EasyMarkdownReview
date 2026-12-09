@@ -24,7 +24,6 @@
   import { dragSplitX } from '../lib/splitDrag';
   import Icon from './Icon.svelte';
   import ComboInput from './ComboInput.svelte';
-  import LoadProgress from './LoadProgress.svelte';
   import GitLabFreeCompare from './GitLabFreeCompare.svelte';
   import { forgetBranches } from './GitLabRefPicker.svelte';
   import type { LoadProgress as Progress } from '../lib/progress';
@@ -127,6 +126,12 @@
       }
     }
   }
+
+  // 進み具合はステータスバーに出す（ここに出すと下の一覧がずれる）
+  $effect(() => {
+    app.setLoad(tab.id, big ? { label: big.label, p: big.p, cancel: cancelBig } : null);
+    return () => app.setLoad(tab.id, null);
+  });
 
   /** ［中止］：画面はすぐ操作できるようにする（通信中の 1 回分は裏で終わり、その結果は捨てる） */
   function cancelBig() {
@@ -716,7 +721,7 @@
       {#if status?.approved}<span class="ap" title="このアプリを閉じるまで、この接続先への通信を許可しています">・接続許可中</span>{/if}
     </span>
     <span class="sp"></span>
-    {#if busy}<span class="busy" role="status"><span class="spin"></span>{busy}…</span>{/if}
+    {#if busy && !big}<span class="busy" role="status"><span class="spin"></span>{busy}…</span>{/if}
     <button class="btn small" class:on={showConn} onclick={() => (showConn = !showConn)} data-tour="gitlab-conn"><Icon name="settings" size={16} />接続設定</button>
   </header>
 
@@ -790,7 +795,6 @@
     </div>
   </section>
 
-  {#if big}<LoadProgress progress={big.p} label={big.label} oncancel={cancelBig} />{/if}
   {#if error}<div class="err" role="alert"><Icon name="warning" size={16} />{error}</div>{/if}
 
   {#if !ready}

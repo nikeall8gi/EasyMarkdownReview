@@ -71,13 +71,14 @@ describe('取得の中止（gitlabJob）', () => {
 
 describe('画面：中止したら古い結果を出さない', () => {
   const files: [string, string][] = [
-    ['components/GitLabView.svelte', 'cancelBig'],
-    ['components/GitLabFreeCompare.svelte', 'cancelFiles'],
-    ['components/FolderCompareView.svelte', 'app.cancelFolderCompare'],
+    ['components/GitLabView.svelte', 'cancel: cancelBig'],
+    ['components/GitLabFreeCompare.svelte', 'cancel: () => cancelFiles()'],
+    ['components/StatusBar.svelte', 'cancel: () => app.cancelFolderCompare(t.id)'],
   ];
-  it.each(files)('%s：［中止］は取得ごとの中止を使う', (p, fn) => {
+  it.each(files)('%s：［中止］は取得ごとの中止を使う', (p, cancel) => {
     const s = src(p);
-    expect(s).toMatch(new RegExp(`oncancel=\\{[^}]*${fn.replace('.', '\\.')}`));
+    // 進み具合はステータスバーに出し、［中止］は cancel に渡す
+    expect(s).toContain(cancel);
     // 番号なしの中止（すべてを止める・次の取得で取り消される）は使わない
     expect(s).not.toMatch(/gitlabCancel\(\s*\)/);
   });
@@ -139,5 +140,21 @@ describe('さらに読み込む：同じページが返っても重ねない', a
     expect(view).toContain('tab.graphMore = r.hasMore && g.added > 0');
     expect(view).toContain('tab.commitsMore = r.hasMore && c.added > 0');
     expect(src('components/GitLabFreeCompare.svelte')).toContain('has: r.hasMore && c.added > 0');
+  });
+});
+
+describe('進み具合はステータスバーに出す（一覧をずらさない）', () => {
+  it('GitLab・左右個別指定・フォルダ比較の画面の中には進み具合の枠を置かない', () => {
+    for (const p of ['components/GitLabView.svelte', 'components/GitLabFreeCompare.svelte', 'components/FolderCompareView.svelte']) {
+      expect(src(p)).not.toContain('<LoadProgress');
+    }
+    expect(src('components/GitLabView.svelte')).toContain('app.setLoad(tab.id,');
+    expect(src('components/GitLabFreeCompare.svelte')).toContain("const key = tab.id + ':free'");
+  });
+  it('ステータスバーに 1 行の形で、選択中のタブの分だけ出す', () => {
+    const bar = src('components/StatusBar.svelte');
+    expect(bar).toContain('<LoadProgress compact');
+    expect(bar).toContain("app.loads[t.id] ?? app.loads[t.id + ':free']");
+    expect(src('components/LoadProgress.svelte')).toContain('class:compact');
   });
 });

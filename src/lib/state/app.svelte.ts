@@ -3,6 +3,7 @@
  * CodeMirror などの重いオブジェクトはリアクティブにせず controllers に保持する。
  */
 import { createGitLabJob, type GitLabJob } from '../gitlabJob';
+import { moveItem } from '../tabOrder';
 import { parentFolder, rootSha } from '../gitlabFolder';
 import { api, basename, dirname, displayPath, isGitlabPath, isTauri, isTourPath, parseGitlabDocPath, TOUR_PREFIX } from '../api';
 import type { LoadProgress } from '../progress';
@@ -269,6 +270,8 @@ class AppState {
   commentDialog = $state<{ tabId: string; anchor: CommentAnchor; editing: ReviewComment | null } | null>(null);
   contextMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   codeZoom = $state(100);
+  /** 件数の多い取得の進み具合（キーはタブの id）。一覧がずれないよう、画面の中ではなくステータスバーに出す */
+  loads = $state<Record<string, { label: string; p: LoadProgress | null; cancel?: () => void }>>({});
   previewZoom = $state(100);
   selectedCommentId = $state<string | null>(null);
   ready = $state(false);
@@ -341,6 +344,16 @@ class AppState {
   // ------------------------------------------------------------------ タブ
   activate(id: string) {
     this.activeId = id;
+  }
+
+  /** タブの並びを変える（to は移動後の位置。範囲外は端に寄せる） */
+  setLoad(key: string, v: { label: string; p: LoadProgress | null; cancel?: () => void } | null) {
+    if (v) this.loads[key] = v;
+    else delete this.loads[key];
+  }
+
+  moveTab(id: string, to: number) {
+    moveItem(this.tabs, this.tabs.findIndex((t) => t.id === id), to);
   }
 
   private pushTab(tab: Tab) {

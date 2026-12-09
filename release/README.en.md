@@ -71,6 +71,7 @@ To also remove your settings and comments, delete the folder listed in [15. Wher
 | 7 | Status bar |
 
 - The three pane buttons at the right end of the toolbar show or hide the folder tree on the left (`Ctrl+B`), the preview diff at the bottom (`Ctrl+J`) and the comment list on the right (`Ctrl+Shift+M`). The text compare at the top is always shown. Drag the borders to change column widths.
+- **Drag a tab** to change the order of tabs. You can also right-click a tab and choose ［左へ移動］ (Move left) or ［右へ移動］ (Move right).
 - The menu bar, toolbar, tab bar and status bar can be hidden from the ［表示］ (View) menu. With the menu bar hidden, `Alt+F` and the like still open the menus.
 - The first time, ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) walks you through each part. Even with nothing open, the tour opens sample documents (not files on your PC) to explain the real screens, and closes them again when the tour ends.
 
@@ -281,7 +282,7 @@ Check whether **whole folders disappeared or appeared** between merge requests o
    - The **CSV button** at the top right saves the shown list with number, relative path and result. Filters and sort order stay as on screen. It opens directly in Excel.
 3. Change the folder in the box at the top and press `Enter` to compare again. For the two sides, choosing from the list that appears (the commits and branches you opened) compares again right away.
 
-For large fetches (changed files, folder compare, file lists), a **progress bar** shows "fetched / total, percent and time left". ［中止］ (Cancel) stops it so you can carry on at once. Fetches that are no longer needed, for example after changing branches or closing a list, stop automatically. For lists over 10,000 items GitLab does not return a total, so the left shows only the count and the right estimates percent and time left from it. For merge requests over the diff limit, the number of folders checked is shown.
+For large fetches (changed files, folder compare, file lists), a **progress bar** in the status bar at the bottom shows "fetched / total, percent and time left". It stays out of the window body so lists do not shift. ［中止］ (Cancel) stops it so you can carry on at once. Fetches that are no longer needed, for example after changing branches or closing a list, stop automatically. For lists over 10,000 items GitLab does not return a total, so the left shows only the count and the right estimates percent and time left from it. For merge requests over the diff limit, the number of folders checked is shown.
 
 Only file and folder lists are fetched from GitLab, and files are compared by whether their contents match exactly. Differences in line endings or whitespace count as "different". There is no modified-date column.
 
@@ -392,7 +393,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | Cannot connect to GitLab | Check the URL in ［接続設定］ (Connection settings), the address you open in a browser. For "証明書を確認できません" (Cannot verify the certificate), check with your IT department that the in-house certificate is registered in Windows; for "サーバーに接続できません" (Cannot connect to the server), check the proxy settings |
 | GitLab history says the file is not in this commit | The file was deleted or renamed in that commit, or the commit is on another branch without the file. Choose a commit marked ● |
 | GitLab says "多すぎて取得できません" (Too many to fetch) | There are more than 300,000 files and folders (2,000,000 in large memory mode). Enter the folder to compare (for example `docs/仕様`) in the ［フォルダ］ (Folder) box at the top and press `Enter`. On a PC with 16 GB or more, setting Settings → メモリ (Memory) to 大容量 (Large) raises the limit |
-| A GitLab fetch takes long | The progress bar shows the count and time left. Click ［中止］ (Cancel) to stop it |
+| A GitLab fetch takes long | The progress bar in the status bar shows the count and time left. Click ［中止］ (Cancel) to stop it |
 | I want the error details | ［設定］ (Settings) → ［バージョン情報］ (About) → エラーログ (Error log) → ［ファイルを開く］ (Open file). GitLab responses (HTTP status and body) are recorded too |
 | GitLab says "認証に失敗しました" (Authentication failed) | Check the access token's expiry and scope (`read_api`), or sign in again in ［接続設定］ (Connection settings) |
 | The preview at the bottom is missing | Press `Ctrl+J` (the middle of the three buttons at the right end of the toolbar) |
@@ -401,6 +402,11 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.5.0 (December 2026)
+
+- Tabs can be reordered by dragging. You can also right-click a tab and choose ［左へ移動］ (Move left) or ［右へ移動］ (Move right)
+- GitLab fetch progress is now shown in the status bar at the bottom, so the merge request list no longer shifts down each time you select one
 
 ### 1.4.0 (December 2026)
 

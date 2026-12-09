@@ -2,6 +2,7 @@
   import { app, type DocState } from '../lib/state/app.svelte';
   import { blockedRequests } from '../lib/security/netguard';
   import Icon from './Icon.svelte';
+  import LoadProgress from './LoadProgress.svelte';
 
   let { blockedCount, onSecurity }: { blockedCount: number; onSecurity: () => void } = $props();
 
@@ -21,6 +22,15 @@
     }
     return `${t.doc.text.split('\n').length} 行`;
   });
+  /** 件数の多い取得の進み具合（選択中のタブの分） */
+  const load = $derived.by(() => {
+    if (!t) return null;
+    const l = app.loads[t.id] ?? app.loads[t.id + ':free'];
+    if (l) return l;
+    if (t.kind === 'folder' && t.gitlab && t.loading)
+      return { label: t.expanding ? 'フォルダ内のファイルを取得中' : 'フォルダの一覧を取得中', p: t.progress ?? null, cancel: () => app.cancelFolderCompare(t.id) };
+    return null;
+  });
   const eol = (e: string) => (e === 'None' ? '改行なし' : e === 'Mixed' ? '改行混在' : e);
 </script>
 
@@ -32,6 +42,7 @@
     </span>
   {/if}
   <span class="sp"></span>
+  {#if load}<span class="load"><LoadProgress compact progress={load.p} label={load.label} oncancel={load.cancel} /></span>{/if}
   {#if doc}
     <span class="item muted" title="文字コード">{doc.encoding}{doc.bom ? ' BOM' : ''}</span>
     <span class="item muted" title="改行コード">{eol(doc.eol)}</span>
@@ -89,6 +100,11 @@
   }
   .sp {
     flex: 1;
+  }
+  .load {
+    display: inline-flex;
+    min-width: 0;
+    flex: 0 1 auto;
   }
   .warn {
     color: var(--warning);
