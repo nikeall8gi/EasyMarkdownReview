@@ -2,10 +2,11 @@
   /**
    * 大量のデータを取得しているときの表示（Fluent 2 の ProgressBar）。
    * 何をしているか・件数・割合・残り時間と、［中止］ボタンを出す。全体の数が分からないときは流れる帯（不確定）にする。
+   * compact：ステータスバーに 1 行で出す形（画面の中の一覧をずらさない）。
    */
   import { EtaEstimator, formatCount, formatRemaining, ratioOf, type LoadProgress } from '../lib/progress';
 
-  let { progress, label, oncancel }: { progress: LoadProgress | null; label: string; oncancel?: () => void } = $props();
+  let { progress, label, oncancel, compact = false }: { progress: LoadProgress | null; label: string; oncancel?: () => void; compact?: boolean } = $props();
 
   const eta = new EtaEstimator();
   let remaining = $state<number | null>(null);
@@ -15,13 +16,13 @@
   const ratio = $derived(progress ? ratioOf(progress) : null);
 </script>
 
-<div class="lp" role="status" aria-live="polite">
+<div class="lp" class:compact role="status" aria-live="polite">
   <div class="row">
     <span class="stage">{progress?.stage ?? label}</span>
     {#if progress}<span class="count">{formatCount(progress)}</span>{/if}
     {#if remaining !== null}<span class="eta">・{formatRemaining(remaining)}</span>{/if}
-    <span class="sp"></span>
-    {#if oncancel}<button class="btn subtle small" onclick={oncancel}>中止</button>{/if}
+    {#if !compact}<span class="sp"></span>{/if}
+    {#if oncancel && !compact}<button class="btn subtle small" onclick={oncancel}>中止</button>{/if}
   </div>
   <div
     class="track"
@@ -37,6 +38,7 @@
       <div class="bar" style="width:{(ratio * 100).toFixed(1)}%"></div>
     {/if}
   </div>
+  {#if oncancel && compact}<button class="cancel" title="取得を中止します" onclick={oncancel}>中止</button>{/if}
 </div>
 
 <style>
@@ -66,6 +68,41 @@
   }
   .sp {
     flex: 1;
+  }
+  /* ステータスバー用：文字・帯・［中止］を 1 行に */
+  .lp.compact {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+  }
+  .compact .row {
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .compact .stage {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .compact .track {
+    width: 120px;
+    flex: none;
+  }
+  .cancel {
+    height: 20px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--radius-m);
+    background: transparent;
+    color: var(--brand-fg);
+    font: inherit;
+  }
+  .cancel:hover {
+    background: var(--bg-hover);
   }
   /* Fluent 2 ProgressBar（太さ large = 4px・角丸） */
   .track {

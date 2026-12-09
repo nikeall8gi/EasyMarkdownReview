@@ -22,6 +22,7 @@
     { sel: '[data-tour="open"]', title: 'ファイルを開く', text: '比較・プレビュー・フォルダ比較・GitLab はここから。ドラッグ＆ドロップでも開けます。' },
     { sel: '[data-tour="tree"]', title: 'フォルダツリー', text: 'ダブルクリックでプレビュー。右クリックの「左側として選択」と「比較」で 2 つを比べます。' },
     { sel: '[data-tour="tree-filter"]', title: 'ファイルの絞り込み', text: '拡張子や「仕様*.md」のような名前で絞り込めます。GitLab・フォルダ比較の一覧も同じです。' },
+    { sel: '[data-tour="tabs"]', title: 'タブ', text: 'ドラッグで並べ替えられます。右クリックで左右へ移動・閉じるもできます。', need: 'compare' },
     { sel: '[data-tour="bottompane"]', title: '下のプレビュー差分', text: '見た目のままの差分を下に表示します。Ctrl+J で開いたり閉じたりできます。', need: 'compare' },
     { sel: '[data-tour="diffpane"]', title: 'プレビュー差分', text: '並列と見え消しを切り替えます。左右の境目をドラッグすると幅が変わり、図は［拡大］で大きくなります。', need: 'compare' },
     { sel: '[data-tour="nav"]', title: '差分へ移動', text: 'Alt+↓ で次、Alt+↑ で前の差分へ移動します。', need: 'compare' },

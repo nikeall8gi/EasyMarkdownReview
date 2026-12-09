@@ -17,7 +17,6 @@
   import { SAMPLE_FILE_HISTORY } from '../lib/gitlabSample';
   import type { LoadProgress as Progress } from '../lib/progress';
   import GitLabRefPicker from './GitLabRefPicker.svelte';
-  import LoadProgress from './LoadProgress.svelte';
   import Icon from './Icon.svelte';
 
   let { tab }: { tab: GitLabTab } = $props();
@@ -125,6 +124,13 @@
     levels = {};
     for (const k of ['l', 'r'] as const) if (side(k).path) void loadCommits(k);
   }
+
+  // 進み具合はステータスバーに出す（ここに出すと下の一覧がずれる）
+  $effect(() => {
+    const key = tab.id + ':free';
+    app.setLoad(key, big ? { label: big.label, p: big.p, cancel: () => cancelFiles() } : null);
+    return () => app.setLoad(key, null);
+  });
 
   /** 別のプロジェクトを開いたとき：取得をやめて、左右の選択と一覧を空にする（左右は新しいプロジェクトの既定のブランチ） */
   export function reset() {
@@ -322,7 +328,6 @@
 </script>
 
 <div class="free">
-  {#if big}<LoadProgress progress={big.p} label={big.label} oncancel={() => cancelFiles()} />{/if}
   {#if error}<div class="err" role="alert"><Icon name="warning" size={16} />{error}</div>{/if}
 
   <div class="sides">
