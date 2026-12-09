@@ -180,7 +180,7 @@ function manyChanges(n: number) {
   });
 }
 async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
-  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
+  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
   if (net.includes(cmd)) {
     if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
     if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
@@ -278,6 +278,15 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
           { oldPath: 'docs/img.png', newPath: 'docs/img.png', newFile: false, renamedFile: false, deletedFile: false },
         ],
       };
+    case 'gitlab_mr_discussions': {
+      const n = (id: number, name: string, body: string, pos: object | null = null, resolved = false) => ({ id, body, author: { name, username: '' }, createdAt: '2026-12-02T10:00:00+09:00', updatedAt: '2026-12-02T10:00:00+09:00', resolvable: !!pos, resolved, position: pos });
+      const at = (oldLine: number | null, newLine: number | null) => ({ oldPath: 'docs/要件定義書.md', newPath: 'docs/要件定義書.md', oldLine, newLine, headSha: SHA.v3 });
+      return [
+        { id: 'd1', notes: [n(1, '鈴木 一郎', '3営業日の根拠を追記してください', at(null, 5)), n(2, '佐藤 花子', '議事録 11/28 を参照する一文を足しました')] },
+        { id: 'd2', notes: [n(3, '鈴木 一郎', '「業務要件」だけでは範囲が曖昧です', at(3, null), true)] },
+        { id: 'd3', notes: [n(4, '鈴木 一郎', '全体として問題ありません。表記ゆれだけ確認をお願いします', null)] },
+      ];
+    }
     case 'gitlab_compare_folders':
       await glProgress(a, '左のファイル一覧を取得中', 5400, 1200);
       await glProgress(a, '右のファイル一覧を取得中', 5600, 1200);
@@ -423,7 +432,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'pin_taskbar':
       return 'manual';
     case 'app_info':
-      return { appVersion: '1.5.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
+      return { appVersion: '1.6.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
     case 'open_popup_preview':
       popupWin = window.open('/?view=popup', 'popup', 'width=900,height=900');
       return null;

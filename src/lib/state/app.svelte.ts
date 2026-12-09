@@ -14,7 +14,8 @@ import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
 import { folderExtOptions, type ExtFilter } from '../fileFilter';
 import { isReviewFileFor, looksLikeReviewMarkdown, mergeImported, parseReviewMarkdown, type ImportTarget } from '../importMd';
-import type { CommentAnchor, FolderCompareResult, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabTreeItem, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
+import { mrSourceName, toComments, type MrSource } from '../mrComments';
+import type { CommentAnchor, FolderCompareResult, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabMrThread, GitLabTreeItem, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
 import type { IconName } from '../icons';
 import type { PreviewOptions } from '../../components/PreviewPane.svelte';
 
@@ -153,6 +154,8 @@ export interface GitLabTab {
   mrSearch: string;
   mrs: GitLabMergeRequest[] | null;
   mr: GitLabMrDetail | null;
+  /** 選択中の MR のコメント（［コメント取得］で取ったもの。MR を選び直すと消える） */
+  mrThreads?: GitLabMrThread[] | null;
   /** 右の一覧：選択中のファイルの履歴／ブランチの流れ（すべてのブランチのコミット） */
   histView?: 'file' | 'graph';
   graph?: GitLabCommit[];
@@ -1278,6 +1281,40 @@ class AppState {
     const parts = [`追加 ${r.added} 件${sideText}`, `更新 ${r.updated} 件`];
     if (r.notFound) parts.push(`位置が見つからず元の行に付けた ${r.notFound} 件`);
     this.toast(`過去の指摘を取り込みました：${parts.join('・')}`, 'success', 6000);
+  }
+
+  /**
+   * MR のコメントを、開いているその MR の比較（左：マージ先・右：変更後）へ取り込む。
+   * 同じコメントは二重に入れず、解決済み・返信の変化だけを反映する。GitLab へは何も送らない
+   */
+  applyMrComments(threads: GitLabMrThread[], src: MrSource & { baseSha: string }): { added: number; updated: number; tabs: number } {
+    const r = { added: 0, updated: 0, tabs: 0 };
+    const cat = resolveCategory(this.settings.categories, '');
+    for (const t of this.tabs) {
+      if (t.kind !== 'compare') continue;
+      let hit = false;
+      for (const side of ['left', 'right'] as const) {
+        const d = t[side];
+        const g = d ? parseGitlabDocPath(d.path) : null;
+        if (!d || !g || g.project !== src.project || g.sha !== (side === 'left' ? src.baseSha : src.headSha)) continue;
+        const parsed = toComments(threads, side, g.filePath, d.text, src, cat.name);
+        if (!parsed.length) continue;
+        const m = mergeImported(t.comments, parsed, { side, path: d.path, fileName: d.name, text: d.text }, {
+          sourceName: mrSourceName(src.iid),
+          newId: () => newId('c'),
+          categoryIdOf: (name) => resolveCategory(this.settings.categories, name).id,
+        });
+        r.added += m.added;
+        r.updated += m.updated;
+        hit = true;
+      }
+      if (hit) {
+        r.tabs++;
+        this.saveReviewSoon(t);
+      }
+    }
+    if (r.added && !this.settings.showRightPanel) this.update('showRightPanel', true);
+    return r;
   }
 
   /** ファイルを選んで取り込む */
