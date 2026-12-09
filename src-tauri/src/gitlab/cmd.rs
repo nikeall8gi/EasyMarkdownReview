@@ -3,7 +3,7 @@
 //! 接続先は設定の `gitlabUrl` だけ（画面側から任意の URL を渡せない）。
 //! 承認ダイアログ・トークンの読み出しは Rust 側で行い、トークンは画面側へ返さない。
 
-use super::api::{self, ApiError, Branch, Client, CommitPage, Commit, MergeRequest, MergeRequestDetail, Progress, ProgressFn, Project, TreeItem};
+use super::api::{self, ApiError, Branch, Client, CommitPage, Commit, MergeRequest, MergeRequestDetail, MrThread, Progress, ProgressFn, Project, TreeItem};
 use super::{approve_with, cred, parse_base_url, Approved, Auth};
 use crate::commands::AppState;
 use crate::docio::TextDoc;
@@ -264,6 +264,12 @@ pub async fn gitlab_merge_requests(app: AppHandle, project: String, state: Strin
 #[tauri::command]
 pub async fn gitlab_merge_request(app: AppHandle, project: String, iid: u64, op: u64, on_progress: Channel<Progress>) -> Result<MergeRequestDetail, String> {
     run_progress(app, "gitlab_merge_request", op, on_progress, move |c| c.merge_request(&project, iid)).await
+}
+
+/// マージリクエストのコメント。［コメント取得］を押したときだけ取る
+#[tauri::command]
+pub async fn gitlab_mr_discussions(app: AppHandle, project: String, iid: u64) -> Result<Vec<MrThread>, String> {
+    run(app, "gitlab_mr_discussions", move |c| c.merge_request_discussions(&project, iid)).await
 }
 
 /// ある版のファイルの一覧（サブフォルダまで。パスだけ）。左右別々のファイルを選ぶ比較で使う

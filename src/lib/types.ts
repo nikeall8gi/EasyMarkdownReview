@@ -212,6 +212,33 @@ export interface GitLabMrChange {
   deletedFile: boolean;
 }
 
+/** 差分の行に付いたコメントの位置 */
+export interface GitLabNotePosition {
+  oldPath: string | null;
+  newPath: string | null;
+  oldLine: number | null;
+  newLine: number | null;
+  /** コメントを付けたときの MR の最新のコミット */
+  headSha: string | null;
+}
+
+export interface GitLabMrNote {
+  id: number;
+  body: string;
+  author: { name: string; username: string };
+  createdAt: string;
+  updatedAt: string;
+  resolvable: boolean;
+  resolved: boolean;
+  position: GitLabNotePosition | null;
+}
+
+/** MR のスレッド（最初のコメントと返信） */
+export interface GitLabMrThread {
+  id: string;
+  notes: GitLabMrNote[];
+}
+
 export interface GitLabMrDetail {
   mr: GitLabMergeRequest;
   baseSha: string;

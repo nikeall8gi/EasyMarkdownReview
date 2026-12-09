@@ -4,6 +4,7 @@
   import { lineLabel, sortComments } from '../lib/exportMd';
   import type { ReviewComment } from '../lib/types';
   import { api } from '../lib/api';
+  import { isGitLabSource } from '../lib/mrComments';
   import Icon from './Icon.svelte';
 
   let filterCat = $state<string>('all');
@@ -163,7 +164,8 @@
             <span class="cat"><span class="dot"></span>{c.categoryName}</span>
             <span class="loc">{sideShort(c.side)} {lineLabel(c)}</span>
             {#if c.origin === 'preview'}<span class="from" title="プレビューから指摘">P</span>{/if}
-            {#if c.importedFrom}<span class="from" title="過去の指摘（{c.importedFrom}）から取り込み">取込</span>{/if}
+            {#if isGitLabSource(c.importedFrom)}<span class="from gl" title="{c.importedFrom} のコメントから取り込み（GitLab へは送りません）">GitLab</span>
+            {:else if c.importedFrom}<span class="from" title="過去の指摘（{c.importedFrom}）から取り込み">取込</span>{/if}
             <span class="sp"></span>
             <button class="btn subtle icon small" title={c.status === 'done' ? '未対応に戻す' : '対応済みにする'} onclick={(e) => (e.stopPropagation(), app.toggleDone(tab!, c.id))}>
               <Icon name="check" size={14} />
@@ -318,6 +320,10 @@
     border-radius: 3px;
     background: var(--bg5);
     color: var(--fg3);
+  }
+  .from.gl {
+    background: var(--brand-bg2);
+    color: var(--brand-fg);
   }
   .quote {
     margin-top: 4px;

@@ -11,7 +11,7 @@
   import { createGitLabJob } from '../lib/gitlabJob';
   import { appendNew } from '../lib/gitlabPaging';
   import { app, type GitLabTab } from '../lib/state/app.svelte';
-  import type { GitLabMergeRequest, GitLabMrChange, GitLabStatus, GitLabTreeItem } from '../lib/types';
+  import type { GitLabMergeRequest, GitLabMrChange, GitLabMrThread, GitLabStatus, GitLabTreeItem } from '../lib/types';
   import { extMatches, filterTree, isMarkdownName, nameMatcher, type ExtFilter } from '../lib/fileFilter';
   import FileFilterBar from './FileFilterBar.svelte';
   import GraphCell from './GraphCell.svelte';
@@ -27,6 +27,7 @@
   import GitLabFreeCompare from './GitLabFreeCompare.svelte';
   import { forgetBranches } from './GitLabRefPicker.svelte';
   import type { LoadProgress as Progress } from '../lib/progress';
+  import { countByFile, generalThreads } from '../lib/mrComments';
 
   let { tab }: { tab: GitLabTab } = $props();
 
@@ -564,9 +565,35 @@
     const r = await runBig('変更されたファイルを取得中', (op, on) => api.gitlabMergeRequest(tab.project, iid, op, on));
     if (r) {
       tab.mr = r;
+      tab.mrThreads = null;
       selectedChange = -1;
     }
   }
+
+  // ------------------------------------------------------------------ MR のコメント（読み取りだけ）
+  /** ［コメント取得］：押したときだけ、選択中の MR のコメントを取る（1 ページ 100 件ずつ順に） */
+  async function loadMrComments() {
+    const mr = tab.mr;
+    if (!mr || demoOnly()) return;
+    const r = await run('コメントを取得中', () => api.gitlabMrDiscussions(tab.project, mr.mr.iid));
+    if (!r || tab.mr !== mr) return;
+    tab.mrThreads = r;
+    const res = applyMrComments(r);
+    const onLine = r.length - generalThreads(r).length;
+    const parts = [`ファイルの行 ${onLine} 件`, `MR 全体 ${r.length - onLine} 件`];
+    const where = res.tabs ? `開いている比較 ${res.tabs} 件に反映（追加 ${res.added} 件・更新 ${res.updated} 件）` : onLine ? 'ファイルを比較で開くと、行にコメントが付きます' : '';
+    app.toast(`コメントを取得しました：${parts.join('・')}${where ? '。' + where : ''}`, 'success', 6000);
+  }
+
+  function applyMrComments(threads: GitLabMrThread[]) {
+    const mr = tab.mr!;
+    return app.applyMrComments(threads, { project: tab.project, iid: mr.mr.iid, baseSha: mr.baseSha, headSha: mr.headSha });
+  }
+
+  /** 行に付いたコメントの数（ファイルごと） */
+  const noteCount = $derived(tab.mrThreads ? countByFile(tab.mrThreads) : null);
+  const countOf = (c: GitLabMrChange) => (noteCount?.get(c.newPath) ?? 0) + (c.oldPath !== c.newPath ? (noteCount?.get(c.oldPath) ?? 0) : 0);
+  const mrGeneral = $derived(tab.mrThreads ? generalThreads(tab.mrThreads) : []);
 
   const changes = $derived.by(() => {
     const m = nameMatcher(mrName);
@@ -616,6 +643,8 @@
     busy = 'ファイルを取得中';
     try {
       await app.openCompare(left, right);
+      // 取得済みのコメントを、開いた比較の行に付ける（GitLab へ取りに行かない）
+      if (tab.mrThreads && tab.mr === mr) applyMrComments(tab.mrThreads);
     } finally {
       busy = '';
     }
@@ -1023,25 +1052,38 @@
             <strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong>
             {@render mrMeta(tab.mr.mr)}
             <span class="muted small">{tab.mr.mr.sourceBranch} → {tab.mr.mr.targetBranch}　比較：<code>{tab.mr.baseSha.slice(0, 8)}</code>（マージ先）⇔ <code>{tab.mr.headSha.slice(0, 8)}</code>（変更後）</span>
+            {#if mrGeneral.length}
+              <details class="mrnotes">
+                <summary class="small">MR 全体へのコメント {mrGeneral.length} 件</summary>
+                {#each mrGeneral as th (th.id)}
+                  <div class="mrnote">
+                    {#each th.notes as n, j (n.id)}
+                      <div class:reply={j > 0}><b class="small">{n.author.name || n.author.username}</b> <span class="muted small">{fmtDate(n.createdAt)}</span><div class="nb">{n.body}</div></div>
+                    {/each}
+                  </div>
+                {/each}
+              </details>
+            {/if}
             {#if mrOverLimit}<span class="muted small" title="GitLab の差分は {tab.mr.mr.changesCount} ファイルで打ち切られるため、内容の変わったフォルダだけを調べて全件を求めました">GitLab の差分の上限（{tab.mr.mr.changesCount}）を超えたため、変わったフォルダを調べて全件を求めました。中身が同じまま移動したファイルは名前変更として表示します</span>{/if}
           </div>
           <FileFilterBar idPrefix="gl-mr" {ext} bind:name={mrName} onExt={setExt} />
           <div class="tablewrap">
             <table class="commits">
-              <thead><tr><th class="num" title="表示中の一覧の通し番号（CSV と同じ番号）">番号</th><th>状態</th><th>ファイル <span class="cnt">{mrCount}</span></th></tr></thead>
+              <thead><tr><th class="num" title="表示中の一覧の通し番号（CSV と同じ番号）">番号</th><th>状態</th><th>ファイル <span class="cnt">{mrCount}</span></th>{#if noteCount}<th class="num" title="ファイルの行に付いたコメントの数">コメント</th>{/if}</tr></thead>
               <tbody>
                 {#each changes.slice(0, mrShown) as c, i (c.oldPath + '>' + c.newPath)}
                   <tr class:sel={selectedChange === i} onclick={() => (selectedChange = i)} ondblclick={() => openChange(c)}>
                     <td class="num">{i + 1}</td>
                     <td class="nowrap"><span class="kind k-{changeKind(c)}">{changeKind(c)}</span></td>
                     <td class="title" title={changeLabel(c)}>{changeLabel(c)}</td>
+                    {#if noteCount}<td class="num">{countOf(c) || ''}</td>{/if}
                   </tr>
                 {:else}
-                  <tr><td colspan="3" class="muted pad">{mrTotal === 0 ? '変更されたファイルはありません' : `条件に合う変更ファイルはありません。絞り込みを解除すると全 ${mrTotal} 件を表示します`}</td></tr>
+                  <tr><td colspan={noteCount ? 4 : 3} class="muted pad">{mrTotal === 0 ? '変更されたファイルはありません' : `条件に合う変更ファイルはありません。絞り込みを解除すると全 ${mrTotal} 件を表示します`}</td></tr>
                 {/each}
                 {#if changes.length > mrShown}
                   <tr>
-                    <td colspan="3" class="muted pad">
+                    <td colspan={noteCount ? 4 : 3} class="muted pad">
                       {mrShown.toLocaleString('ja-JP')} 件まで表示しています（残り {(changes.length - mrShown).toLocaleString('ja-JP')} 件）
                       <button class="btn small" onclick={() => (mrShown += MR_PAGE)}>さらに {MR_PAGE.toLocaleString('ja-JP')} 件表示</button>
                       <button class="btn subtle small" onclick={() => (mrShown = changes.length)}>すべて表示</button>
@@ -1056,6 +1098,7 @@
             <button class="btn" disabled={!changes.some((c) => isMd(c.newPath) || isMd(c.oldPath)) || !!busy} onclick={openAllChanges}>Markdown を一括で開く</button>
             <button class="btn" disabled={changes.length === 0 || !!busy} title="表示中の一覧（番号・変更ファイル・状態）を保存します" onclick={exportChangesCsv}><Icon name="export" size={16} />CSV 出力…</button>
             <button class="btn" disabled={!!busy} title="マージ先と変更後で、変更のあったフォルダを比べます。消えたフォルダ・増えたフォルダも分かります" onclick={compareMrFolders}><Icon name="folderCompare" size={16} />フォルダ比較</button>
+            <button class="btn" disabled={!!busy} title="MR のコメントを読み取り、比較の行に付けます。GitLab へは何も送りません" data-tour="gitlab-mr-comments" onclick={loadMrComments}><Icon name="comment" size={16} />コメント取得</button>
             <span class="muted small">ダブルクリックでも比較を開きます</span>
           </div>
         {:else}
@@ -1563,6 +1606,21 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+  .mrnotes {
+    max-height: 160px;
+    overflow: auto;
+  }
+  .mrnote {
+    padding: 4px 0;
+    border-bottom: 1px solid var(--stroke2);
+  }
+  .mrnote .reply {
+    margin-left: 16px;
+  }
+  .nb {
+    white-space: pre-wrap;
+    font-size: 12.5px;
   }
   .kind {
     font-size: 12px;

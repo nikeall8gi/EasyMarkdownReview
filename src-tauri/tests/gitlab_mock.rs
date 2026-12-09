@@ -293,6 +293,22 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
             }
             json(serde_json::json!({"diffs": mr_items(r)}))
         }
+        // MR のコメント（2 件ずつのページ送り）。GitLab の自動のメモ・返信・解決済み・行のないコメントを含む
+        ["merge_requests", "1", "discussions"] => {
+            let note = |id: u64, body: &str, system: bool, pos: serde_json::Value| {
+                serde_json::json!({"id": id, "body": body, "author": {"name": "レビュー 花子", "username": "hanako"}, "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z", "system": system, "resolvable": !pos.is_null(), "resolved": id == 20, "position": pos})
+            };
+            let at = |old: Option<u64>, new: Option<u64>| serde_json::json!({"old_path": "docs/a.md", "new_path": "docs/a.md", "old_line": old, "new_line": new, "head_sha": r.head, "position_type": "text"});
+            paged(
+                vec![
+                    serde_json::json!({"id": "d1", "notes": [note(10, "第3版の根拠は？", false, at(None, Some(1))), note(11, "議事録に追記しました", false, serde_json::Value::Null)]}),
+                    serde_json::json!({"id": "d2", "notes": [note(20, "旧版の表現", false, at(Some(1), None))]}),
+                    serde_json::json!({"id": "d3", "notes": [note(30, "added 1 commit", true, serde_json::Value::Null)]}),
+                    serde_json::json!({"id": "d4", "notes": [note(40, "全体的に OK です", false, serde_json::Value::Null)]}),
+                ],
+                page,
+            )
+        }
         ["merge_requests", "1", which] if (*which == "diffs" && !old_gitlab) || (*which == "changes" && old_gitlab) => {
             let items = mr_items(r);
             if old_gitlab {
@@ -860,6 +876,31 @@ fn merge_request_changes() {
         assert!(seen.iter().any(|p| p.stage.contains("変わったフォルダ") && p.done > 0), "{:?}", *seen);
         assert!(seen.windows(2).all(|w| w[0].stage != w[1].stage || w[0].done <= w[1].done), "件数は増えていく");
     }
+}
+
+#[test]
+fn merge_request_comments() {
+    let r = repo();
+    let srv = start(false, 0);
+    let c = client(srv.port);
+    let t = c.merge_request_discussions(PROJECT, 1).unwrap();
+    // GitLab の自動のメモ（d3）は除き、ページ送りで 4 件目まで取る
+    assert_eq!(t.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), vec!["d1", "d2", "d4"]);
+    let first = &t[0].notes[0];
+    assert_eq!(first.body, "第3版の根拠は？");
+    assert_eq!(first.author.name, "レビュー 花子");
+    let p = first.position.clone().unwrap();
+    assert_eq!((p.new_path.as_deref(), p.new_line, p.old_line), (Some("docs/a.md"), Some(1), None));
+    assert_eq!(p.head_sha.as_deref(), Some(r.head.as_str()));
+    assert_eq!(t[0].notes[1].body, "議事録に追記しました", "返信もスレッドに入る");
+    assert!(t[1].notes[0].resolved);
+    assert_eq!(t[1].notes[0].position.as_ref().unwrap().old_line, Some(1));
+    assert!(t[2].notes[0].position.is_none(), "行のないコメント");
+    // 読み取りだけ：GET で、ページ送りの 2 回だけ
+    let seen = srv.seen.lock().unwrap();
+    let reqs: Vec<_> = seen.iter().filter(|s| s.target.contains("/discussions")).collect();
+    assert_eq!(reqs.len(), 2);
+    assert!(reqs.iter().all(|s| s.method == "GET" && s.body.is_empty()));
 }
 
 #[test]

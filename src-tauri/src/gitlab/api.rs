@@ -212,6 +212,57 @@ pub struct MergeRequestDetail {
     pub changes: Vec<MrChange>,
 }
 
+/// 差分の行に付いたコメントの位置（変更前・変更後のどちらの何行目か）
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+pub struct NotePosition {
+    pub old_path: Option<String>,
+    pub new_path: Option<String>,
+    pub old_line: Option<u64>,
+    pub new_line: Option<u64>,
+    /// コメントを付けたときの MR の最新のコミット（今の最新と違えば、古い版へのコメント）
+    pub head_sha: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default, rename_all(serialize = "camelCase"))]
+pub struct MrNote {
+    pub id: u64,
+    pub body: String,
+    pub author: Person,
+    pub created_at: String,
+    pub updated_at: String,
+    /// GitLab が自動で付けるメモ（「コミットを追加しました」など）。画面には返さない
+    #[serde(skip_serializing)]
+    pub system: bool,
+    pub resolvable: bool,
+    pub resolved: bool,
+    pub position: Option<NotePosition>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Discussion {
+    id: String,
+    notes: Vec<MrNote>,
+}
+
+/// MR のスレッド（最初のコメントと返信）
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MrThread {
+    pub id: String,
+    pub notes: Vec<MrNote>,
+}
+
+/// GitLab の自動のメモを除き、コメントの無くなったスレッドを捨てる
+fn threads_of(list: Vec<Discussion>) -> Vec<MrThread> {
+    list.into_iter()
+        .map(|d| MrThread { id: d.id, notes: d.notes.into_iter().filter(|n| !n.system).collect() })
+        .filter(|t| !t.notes.is_empty())
+        .collect()
+}
+
 #[derive(Deserialize)]
 struct Changes {
     #[serde(default)]
@@ -905,6 +956,13 @@ impl Client {
         };
         let changes = if mr_truncated(mr.changes_count.as_deref(), changes.len()) { self.changes_by_tree(project, &base, &head)? } else { changes };
         Ok(MergeRequestDetail { mr, base_sha: base, head_sha: head, changes })
+    }
+
+    /// マージリクエストのコメント（スレッドごと）。読み取りだけで、1 ページ 100 件を順に取る
+    pub fn merge_request_discussions(&self, project: &str, iid: u64) -> Result<Vec<MrThread>, ApiError> {
+        let p = Self::proj(project)?;
+        let list: Vec<Discussion> = self.get_all(&format!("/api/v4/projects/{}/merge_requests/{}/discussions", p, iid))?;
+        Ok(threads_of(list))
     }
 
     /// 2 つのコミットのフォルダを突き合わせて、変わったファイルを求める（GitLab の差分の上限を受けない）。
