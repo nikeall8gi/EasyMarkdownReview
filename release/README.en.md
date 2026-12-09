@@ -402,6 +402,17 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ## 18. Changelog
 
+### 1.4.0 (December 2026)
+
+- Folder compare shows folders as headings with their contents indented. Collapse and expand with ▾/▸
+- In folder compare, double-clicking a folder goes inside it in the same tab, and ［親フォルダ］ (Parent folder) or Backspace goes back. Local folders go up to the root folder, GitLab to the top of the repository
+- The results to show in folder compare (Different / Left only / Right only / Identical) are now checkboxes
+- GitLab's branch graph and file history are now sorted newest first. Fixed times within a day sometimes appearing in reverse order
+- Removed ［このファイル］ (This file) and ［すべて］ (All) from the branch graph; it always shows all branches
+- Reworded the UI: フォルダー → フォルダ, 相違 → 差異 (Different), このファイル → 選択中のファイル (Selected file), and shorter names such as ファイル比較 (Compare files), 左右個別指定 (Choose each side) and 接続確認 (Test connection)
+- The English user guide (README.en.md) is now included in the installer
+- Released under the MIT License
+
 ### 1.3.0 (December 2026)
 
 - Added ［このファイル］ (This file) to GitLab's ［ブランチの流れ］ (Branch graph). It shows only the commits that changed the chosen file, from all branches, as a graph
