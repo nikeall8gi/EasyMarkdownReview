@@ -16,7 +16,7 @@ pub const MAX_ENTRY: usize = 2000;
 static LOCK: Mutex<()> = Mutex::new(());
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// ログの置き場所を変える（テストでユーザーのデータフォルダーに書かないため）
+/// ログの置き場所を変える（テストでユーザーのデータフォルダに書かないため）
 pub fn use_dir(dir: PathBuf) {
     let _ = DIR.set(dir);
 }

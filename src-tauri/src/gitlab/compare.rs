@@ -1,9 +1,9 @@
-//! GitLab の 2 つの版のフォルダー比較（ローカルのフォルダー比較と同じ形の結果を返す）。
+//! GitLab の 2 つの版のフォルダ比較（ローカルのフォルダ比較と同じ形の結果を返す）。
 //!
-//! - 両側の、中身の変わったフォルダーの一覧を相対パスで突き合わせる。規則はローカルと同じ（folder::merge_entries）
+//! - 両側の、中身の変わったフォルダの一覧を相対パスで突き合わせる。規則はローカルと同じ（folder::merge_entries）
 //! - ファイルの中身は blob の ID（中身のハッシュ）で比べる。ファイルの中身は取得しない
-//! - 片側にしか無いフォルダーは 1 行だけ出す（そのフォルダーが消えた・増えたことが分かる）
-//! - 左右で中身がすべて同じフォルダー（ID が同じ）も 1 行だけ出す。中は読んでいない（ダブルクリックで中を比べる）
+//! - 片側にしか無いフォルダは 1 行だけ出す（そのフォルダが消えた・増えたことが分かる）
+//! - 左右で中身がすべて同じフォルダ（ID が同じ）も 1 行だけ出す。中は読んでいない（ダブルクリックで中を比べる）
 
 use super::api::{MrChange, TreeItem};
 use crate::docio::SKIP_DIRS;
@@ -43,8 +43,8 @@ fn side(items: &[TreeItem], base: &str, opts: &FolderCompareOptions) -> (BTreeMa
     (map, ids)
 }
 
-/// 両側のツリー一覧を比べる。base は比べるフォルダー（リポジトリの先頭なら空）。
-/// same：左右で中身がすべて同じフォルダー（中は読んでいない）。「同じフォルダー」として 1 行ずつ出す
+/// 両側のツリー一覧を比べる。base は比べるフォルダ（リポジトリの先頭なら空）。
+/// same：左右で中身がすべて同じフォルダ（中は読んでいない）。「同じフォルダ」として 1 行ずつ出す
 pub fn compare_trees(left: &[TreeItem], right: &[TreeItem], same: &[String], base: &str, opts: &FolderCompareOptions, roots: (String, String), elapsed_ms: u64) -> FolderCompareResult {
     let (lmap, lids) = side(left, base, opts);
     let (rmap, rids) = side(right, base, opts);
@@ -53,7 +53,7 @@ pub fn compare_trees(left: &[TreeItem], right: &[TreeItem], same: &[String], bas
     let mut added = false;
     for p in same {
         let Some(rel) = p.strip_prefix(&prefix).filter(|r| !r.is_empty()) else { continue };
-        // 比べないフォルダー（node_modules など）の中は出さない
+        // 比べないフォルダ（node_modules など）の中は出さない
         if rel.split('/').any(|seg| SKIP_DIRS.contains(&seg)) {
             continue;
         }
@@ -69,8 +69,8 @@ pub fn compare_trees(left: &[TreeItem], right: &[TreeItem], same: &[String], bas
     FolderCompareResult { left_root: roots.0, right_root: roots.1, entries, summary, elapsed_ms }
 }
 
-/// 片側にしか無いフォルダーの中のファイルを、1 件ずつ「左側のみ」「右側のみ」の行にする（フォルダーの行は出さない）。
-/// 比べるファイルの条件（拡張子・node_modules などを除く）はフォルダー比較と同じ
+/// 片側にしか無いフォルダの中のファイルを、1 件ずつ「左のみ」「右のみ」の行にする（フォルダの行は出さない）。
+/// 比べるファイルの条件（拡張子・node_modules などを除く）はフォルダ比較と同じ
 pub fn one_side_files(items: &[TreeItem], base: &str, opts: &FolderCompareOptions, left: bool) -> Vec<FolderEntry> {
     let (map, _) = side(items, base, opts);
     let meta = Some(EntryMeta { size: 0, modified: 0 });
@@ -182,7 +182,7 @@ mod tests {
                 ("same.md".into(), false, EntryStatus::Identical),
                 ("z".into(), true, EntryStatus::LeftOnly),
             ],
-            "消えたフォルダー z は 1 行だけで中身は出さない。Markdown 以外は既定で比べない"
+            "消えたフォルダ z は 1 行だけで中身は出さない。Markdown 以外は既定で比べない"
         );
         assert_eq!((r.summary.different, r.summary.identical, r.summary.left_only, r.summary.right_only), (1, 1, 1, 1));
         assert_eq!((r.left_root.as_str(), r.right_root.as_str()), ("L", "R"));
@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn same_folders_are_one_row_each() {
-        // 中身の変わったフォルダー docs と、中身がすべて同じフォルダー docs/keep・docs/keep/deep（中は読んでいない）
+        // 中身の変わったフォルダ docs と、中身がすべて同じフォルダ docs/keep・docs/keep/deep（中は読んでいない）
         let left = vec![tree("docs"), blob("docs/a.md", "a1"), tree("docs/keep")];
         let right = vec![tree("docs"), blob("docs/a.md", "a2"), tree("docs/keep")];
         let same = vec!["docs/keep".to_string(), "docs/node_modules/x".to_string(), "other/y".to_string()];
@@ -242,7 +242,7 @@ mod tests {
         let right = vec![blob("README.md", "r"), blob("data.csv", "d2"), tree("docs"), blob("docs/a.md", "a")];
         let opts = FolderCompareOptions { extensions: vec!["csv".into()], ..Default::default() };
         let r = compare_trees(&left, &right, &[], "", &opts, (String::new(), String::new()), 0);
-        // node_modules は比べない・拡張子の指定（csv）に従う・フォルダーは拡張子に関係なく出す
+        // node_modules は比べない・拡張子の指定（csv）に従う・フォルダは拡張子に関係なく出す
         assert_eq!(rows(&r), vec![("data.csv".into(), false, EntryStatus::Different), ("docs".into(), true, EntryStatus::RightOnly)]);
     }
 }

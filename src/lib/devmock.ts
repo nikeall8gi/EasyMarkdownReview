@@ -180,7 +180,7 @@ function manyChanges(n: number) {
   });
 }
 async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
-  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_file_commits_all', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
+  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
   if (net.includes(cmd)) {
     if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
     if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
@@ -240,8 +240,6 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       return { commits, hasMore: false };
     case 'gitlab_all_commits':
       return { commits, hasMore: false };
-    case 'gitlab_file_commits_all':
-      return { commits: commits.filter((_, i) => i % 2 === 0), hasMore: false };
     case 'gitlab_read_file': {
       const path = String(a.path);
       const sha = String(a.sha);
@@ -265,7 +263,7 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
     case 'gitlab_merge_request':
       if (Number(a.iid) === 15) {
         await glProgress(a, '変更ファイルを取得中', 1000, 1500);
-        await glProgress(a, '変わったフォルダーを調べています（差分の上限を超えたため）', 120, 3000);
+        await glProgress(a, '変わったフォルダを調べています（差分の上限を超えたため）', 120, 3000);
         return { mr: { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-20T13:05:00+09:00', updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '', changesCount: '1000+' }, baseSha: SHA.v2, headSha: SHA.v3, changes: manyChanges(2500) };
       }
       return {
@@ -285,14 +283,14 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       await glProgress(a, '右のファイル一覧を取得中', 5600, 1200);
       return glCompareFolders(a, commits.map((c) => c.id));
     case 'gitlab_folder_files':
-      await glProgress(a, 'フォルダー内のファイルを取得中', 300, 400);
+      await glProgress(a, 'フォルダ内のファイルを取得中', 300, 400);
       return glFolderFiles(a);
   }
   throw new Error(`mock: 未対応のコマンド ${cmd}`);
 }
 
-/** GitLab のフォルダー比較の模擬（Rust の compare_trees と同じ規則：片側にしか無いフォルダーは 1 行だけ） */
-// 版のツリー（パス → blob の ID。フォルダーは tree）。v3 で docs/廃止 フォルダーが消え、資料が増えた
+/** GitLab のフォルダ比較の模擬（Rust の compare_trees と同じ規則：片側にしか無いフォルダは 1 行だけ） */
+// 版のツリー（パス → blob の ID。フォルダは tree）。v3 で docs/廃止 フォルダが消え、資料が増えた
 const GL_BEFORE: Record<string, string> = { 'README.md': 'r', docs: 'tree', 'docs/要件定義書.md': 'a1', 'docs/旧資料.md': 'o', 'docs/img.png': 'p1', 'docs/設計': 'tree', 'docs/設計/設計.md': 's', 'docs/廃止': 'tree', 'docs/廃止/旧手順.md': 'k', 'docs/廃止/旧様式.md': 'f' };
 const GL_AFTER: Record<string, string> = { 'README.md': 'r', docs: 'tree', 'docs/要件定義書.md': 'a2', 'docs/追加資料.md': 'n', 'docs/img.png': 'p2', 'docs/設計': 'tree', 'docs/設計/基本設計書.md': 's' };
 const glTree = (s: string) => (s === SHA.v3 ? GL_AFTER : GL_BEFORE);
@@ -325,7 +323,7 @@ function glCompareFolders(a: Record<string, unknown>, ids: string[]): FolderComp
   const wanted = (p: string) => glWanted(a, p);
   const side = (t: Record<string, string>) => new Map(Object.entries(t).filter(([p, id]) => p.startsWith(pre) && (id === 'tree' || wanted(p))).map(([p, id]) => [p.slice(pre.length), id]));
   const [L, R] = [side(tree(ls)), side(tree(rs))];
-  if (L.size === 0 && R.size === 0) throw new Error(base ? `左右どちらにもフォルダー「${base}」がありません` : '左右どちらにもファイルがありません');
+  if (L.size === 0 && R.size === 0) throw new Error(base ? `左右どちらにもフォルダ「${base}」がありません` : '左右どちらにもファイルがありません');
   const gone: string[] = [];
   const entries: FolderEntry[] = [];
   for (const k of [...new Set([...L.keys(), ...R.keys()])].sort()) {
@@ -374,11 +372,15 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
       const r: FolderCompareResult = {
         leftRoot: String(args.left),
         rightRoot: String(args.right),
+        // 左右の両方にあるフォルダ（設計・設計/画面）は行を出さず、中のファイルだけを返す（Rust と同じ）
         entries: [
           { relPath: 'README.md', name: 'README.md', folder: '', ext: 'md', isDir: false, status: 'rightOnly', left: null, right: { size: 100, modified: Date.now() }, message: null },
           { relPath: '要件定義書.md', name: '要件定義書.md', folder: '', ext: 'md', isDir: false, status: 'different', left: { size: 900, modified: Date.now() - 86400000 }, right: { size: 1100, modified: Date.now() }, message: null },
+          { relPath: '設計/基本設計書.md', name: '基本設計書.md', folder: '設計', ext: 'md', isDir: false, status: 'identical', left: { size: 500, modified: Date.now() - 86400000 }, right: { size: 500, modified: Date.now() - 86400000 }, message: null },
+          { relPath: '設計/画面/一覧画面.md', name: '一覧画面.md', folder: '設計/画面', ext: 'md', isDir: false, status: 'different', left: { size: 300, modified: Date.now() - 86400000 }, right: { size: 320, modified: Date.now() }, message: null },
+          { relPath: '設計/廃止', name: '廃止', folder: '設計', ext: '', isDir: true, status: 'leftOnly', left: { size: 0, modified: Date.now() - 86400000 }, right: null, message: null },
         ],
-        summary: { identical: 0, different: 1, leftOnly: 0, rightOnly: 1, errors: 0 },
+        summary: { identical: 1, different: 2, leftOnly: 1, rightOnly: 1, errors: 0 },
         elapsedMs: 3,
       };
       return r;

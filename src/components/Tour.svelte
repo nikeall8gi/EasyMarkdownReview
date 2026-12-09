@@ -19,9 +19,9 @@
 
   // 初めての人が読み切れるよう、1 つの説明は 1〜2 行に収める（詳しくは「使い方」へ）
   const steps: Step[] = [
-    { sel: '[data-tour="open"]', title: 'ファイルを開く', text: '比較・プレビュー・フォルダー比較・GitLab はここから。ドラッグ＆ドロップでも開けます。' },
-    { sel: '[data-tour="tree"]', title: 'フォルダーツリー', text: 'ダブルクリックでプレビュー。右クリックの「左側として選択」と「比較」で 2 つを比べます。' },
-    { sel: '[data-tour="tree-filter"]', title: 'ファイルの絞り込み', text: '拡張子や「仕様*.md」のような名前で絞り込めます。GitLab・フォルダー比較の一覧も同じです。' },
+    { sel: '[data-tour="open"]', title: 'ファイルを開く', text: '比較・プレビュー・フォルダ比較・GitLab はここから。ドラッグ＆ドロップでも開けます。' },
+    { sel: '[data-tour="tree"]', title: 'フォルダツリー', text: 'ダブルクリックでプレビュー。右クリックの「左側として選択」と「比較」で 2 つを比べます。' },
+    { sel: '[data-tour="tree-filter"]', title: 'ファイルの絞り込み', text: '拡張子や「仕様*.md」のような名前で絞り込めます。GitLab・フォルダ比較の一覧も同じです。' },
     { sel: '[data-tour="bottompane"]', title: '下のプレビュー差分', text: '見た目のままの差分を下に表示します。Ctrl+J で開いたり閉じたりできます。', need: 'compare' },
     { sel: '[data-tour="diffpane"]', title: 'プレビュー差分', text: '並列と見え消しを切り替えます。左右の境目をドラッグすると幅が変わり、図は［拡大］で大きくなります。', need: 'compare' },
     { sel: '[data-tour="nav"]', title: '差分へ移動', text: 'Alt+↓ で次、Alt+↑ で前の差分へ移動します。', need: 'compare' },
@@ -31,11 +31,11 @@
     { sel: '[data-tour="comment-import"]', title: '過去の指摘を取り込む', text: '書き出した md を読み戻して、前回の指摘を旧か新に付けます。直っていたら対応済みにします。', need: 'compare' },
     { sel: '[data-tour="popup"]', title: 'ポップアップ', text: 'プレビュー差分を別ウィンドウに出します。閉じると下に戻ります。', need: 'compare' },
     { sel: '.cmdbar [data-tour="views"]', title: '表示の切り替え', text: 'プレビュー・ソース・分割を Ctrl+1/2/3 で切り替えます。分割ではスクロールが連動します。', need: 'preview' },
-    { sel: '[data-tour="gitlab-file-area"]', title: 'GitLab：ファイルを比較', text: 'Ctrl+Shift+G で開き、ファイルとコミットを選んで［比較］します。新しいコミットは［更新］で取り直します。', need: 'gitlab-file' },
-    { sel: '[data-tour="gitlab-history"]', title: 'GitLab：ブランチの流れ', text: '［このファイル］で選んだファイルの流れだけに。見出しの右端で列の幅、2 行目で絞り込み。', need: 'gitlab-file' },
-    { sel: '[data-tour="gitlab-free-area"]', title: 'GitLab：左右を個別に指定', text: '左右それぞれ ブランチ → ファイル → コミットを選んで比べます。名前の違うファイルどうしも比べられます。', need: 'gitlab-free' },
-    { sel: '[data-tour="gitlab-mr-area"]', title: 'GitLab：マージリクエスト', text: '選ぶと変更ファイルが番号付きで並び、ダブルクリックで比較します。［フォルダー比較］も押せます。', need: 'gitlab-mr' },
-    { sel: '[data-tour="folder-compare"]', title: 'GitLab：フォルダー比較', text: '消えたフォルダーは「左側のみ」の 1 行に。［ファイルを表示］で中のファイルも並び、右上で CSV に保存。', need: 'gitlab-folder' },
+    { sel: '[data-tour="gitlab-file-area"]', title: 'GitLab：ファイル比較', text: 'Ctrl+Shift+G で開き、ファイルとコミットを選んで［比較］。新しいコミットは［更新］で取得。', need: 'gitlab-file' },
+    { sel: '[data-tour="gitlab-history"]', title: 'GitLab：ブランチの流れ', text: '全ブランチを新しい順に表示。● は選択中のファイルを変更したコミット。2 行目で絞り込み。', need: 'gitlab-file' },
+    { sel: '[data-tour="gitlab-free-area"]', title: 'GitLab：左右個別指定', text: '左右それぞれ ブランチ → ファイル → コミットを選んで比べます。名前の違うファイルどうしも比べられます。', need: 'gitlab-free' },
+    { sel: '[data-tour="gitlab-mr-area"]', title: 'GitLab：マージリクエスト', text: '選ぶと変更ファイルが番号付きで並び、ダブルクリックで比較します。［フォルダ比較］も押せます。', need: 'gitlab-mr' },
+    { sel: '[data-tour="folder-compare"]', title: 'GitLab：フォルダ比較', text: '☑ で表示を選択。ダブルクリックで中へ、［親フォルダ］で戻る。［ファイルを表示］で中も一覧に。', need: 'gitlab-folder' },
     { sel: '[data-tour="settings"]', title: '設定', text: 'ユーザー名・コメントの分類・文字の大きさなどはここで変えます。' },
     { sel: '[data-tour="help"]', title: '使い方', text: '困ったときは F1 またはこのボタンで、図入りの使い方を開けます。' },
   ];

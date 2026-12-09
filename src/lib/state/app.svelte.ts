@@ -3,7 +3,7 @@
  * CodeMirror などの重いオブジェクトはリアクティブにせず controllers に保持する。
  */
 import { createGitLabJob, type GitLabJob } from '../gitlabJob';
-import { rootSha } from '../gitlabFolder';
+import { parentFolder, rootSha } from '../gitlabFolder';
 import { api, basename, dirname, displayPath, isGitlabPath, isTauri, isTourPath, parseGitlabDocPath, TOUR_PREFIX } from '../api';
 import type { LoadProgress } from '../progress';
 import type { CommitFilter } from '../commitFilter';
@@ -49,7 +49,7 @@ export interface CompareTab extends TabBase {
   left: DocState | null;
   right: DocState | null;
   view: CompareView;
-  /** 側ごとの読み取り専用（「ファイルまたはフォルダーの選択」で指定） */
+  /** 側ごとの読み取り専用（「ファイルまたはフォルダの選択」で指定） */
   readonly?: { left: boolean; right: boolean };
   /** テキスト比較の画面中央の行（下のプレビュー差分ペインを追従させる） */
   sync?: { left: number; right: number };
@@ -80,24 +80,26 @@ export interface FolderTab {
   version: number;
   diffIndex: number;
   diffCount: number;
-  /** フォルダー比較の条件（未指定は設定の値） */
+  /** フォルダ比較の条件（未指定は設定の値） */
   extFilter?: ExtFilter;
   recursive?: boolean;
-  /** 名前（またはフォルダーを含む相対パス）での絞り込み */
+  /** 名前（またはフォルダを含む相対パス）での絞り込み */
   nameFilter?: string;
-  /** GitLab の 2 つの版のフォルダー比較（left・right は表示用の文字列） */
+  /** GitLab の 2 つの版のフォルダ比較（left・right は表示用の文字列） */
   gitlab?: GitLabFolderSpec;
   /** GitLab から一覧を取得している間の進み具合 */
   progress?: LoadProgress | null;
-  /** GitLab：中身を出した片側のみのフォルダー（相対パス）。比べ直すと空に戻る */
+  /** GitLab：中身を出した片側のみのフォルダ（相対パス）。比べ直すと空に戻る */
   expanded?: string[];
-  /** GitLab：片側のみのフォルダー内のファイルを取得中 */
+  /** GitLab：片側のみのフォルダ内のファイルを取得中 */
   expanding?: boolean;
   /** ツアー用のサンプル（GitLab と通信しない） */
   demo?: boolean;
+  /** ルートフォルダ：最初に指定した左右のフォルダ（［親フォルダ］はここまで戻れる） */
+  base?: { left: string; right: string };
 }
 
-/** GitLab のフォルダー比較の条件（path が空ならリポジトリ全体） */
+/** GitLab のフォルダ比較の条件（path が空ならリポジトリ全体） */
 export interface GitLabFolderSpec {
   project: string;
   leftRef: string;
@@ -105,7 +107,7 @@ export interface GitLabFolderSpec {
   path: string;
 }
 
-/** WinMerge の「ファイルまたはフォルダーの選択」に相当する画面 */
+/** WinMerge の「ファイルまたはフォルダの選択」に相当する画面 */
 export interface SelectTab {
   id: string;
   kind: 'select';
@@ -114,7 +116,7 @@ export interface SelectTab {
   right: string;
   leftReadonly: boolean;
   rightReadonly: boolean;
-  /** フォルダー比較のフィルター：md = Markdown のみ / all = すべてのファイル */
+  /** フォルダ比較のフィルター：md = Markdown のみ / all = すべてのファイル */
   filter: 'md' | 'all';
   recursive: boolean;
   version: number;
@@ -134,7 +136,7 @@ export interface GitLabTab {
   mode: 'file' | 'free' | 'mr';
   /** 開いているプロジェクト（group/repo） */
   project: string;
-  /** フォルダーツリー・履歴の基準にするブランチ */
+  /** フォルダツリー・履歴の基準にするブランチ */
   ref: string;
   filePath: string;
   /** 比較する版（ハッシュ・ブランチ・タグ） */
@@ -150,17 +152,13 @@ export interface GitLabTab {
   mrSearch: string;
   mrs: GitLabMergeRequest[] | null;
   mr: GitLabMrDetail | null;
-  /** 右の一覧：このファイルの履歴／ブランチの流れ（すべてのブランチのコミット） */
+  /** 右の一覧：選択中のファイルの履歴／ブランチの流れ（すべてのブランチのコミット） */
   histView?: 'file' | 'graph';
   graph?: GitLabCommit[];
   graphMore?: boolean;
   graphPage?: number;
   /** コミット → そこを先頭とするブランチ名 */
   heads?: Record<string, string[]>;
-  /** ブランチの流れに出すコミット：all＝すべて／file＝選んだファイルを変更したコミットだけ */
-  graphScope?: 'all' | 'file';
-  /** 選んだファイルを変更したコミット（すべてのブランチ。ブランチの流れで読み込んだ範囲の分）。since：取得済みの一番古い日時 */
-  graphFile?: { path: string; ids: string[]; since: string };
   /** 履歴・ブランチの流れの絞り込み（読み込んだ分の中で） */
   histFilter?: CommitFilter;
   /** ツアー・使い方用のサンプル（通信しない） */
@@ -453,7 +451,7 @@ class AppState {
     if (!this.settings.treeRoot && !isGitlabPath(doc.path)) this.update('treeRoot', dirname(doc.path));
   }
 
-  /** 「ファイルまたはフォルダーの選択」タブを開く（既にあればそこへ値を入れる） */
+  /** 「ファイルまたはフォルダの選択」タブを開く（既にあればそこへ値を入れる） */
   openSelect(left = '', right = '') {
     const existing = this.tabs.find((t) => t.kind === 'select') as SelectTab | undefined;
     if (existing) {
@@ -465,7 +463,7 @@ class AppState {
     this.pushTab({
       id: newId('sel'),
       kind: 'select',
-      title: 'ファイルまたはフォルダーの選択',
+      title: 'ファイルまたはフォルダの選択',
       left: left || (this.selectedLeft ?? ''),
       right,
       leftReadonly: false,
@@ -482,14 +480,14 @@ class AppState {
   async runSelect(tab: SelectTab, view?: CompareView): Promise<string | null> {
     const l = tab.left.trim().replace(/^"|"$/g, '');
     const r = tab.right.trim().replace(/^"|"$/g, '');
-    if (!l) return '左側（1 番目）のファイルまたはフォルダーを指定してください';
+    if (!l) return '左側（1 番目）のファイルまたはフォルダを指定してください';
     const [kl, kr] = await Promise.all([api.pathKind(l), r ? api.pathKind(r) : Promise.resolve('none' as const)]);
     if (kl === 'none') return '左側（1 番目）のパスが無効です';
     if (r && kr === 'none') return '右側（2 番目）のパスが無効です';
-    if (r && kl !== kr) return 'ファイルとフォルダーは比較できません';
+    if (r && kl !== kr) return 'ファイルとフォルダは比較できません';
     const id = tab.id;
     if (kl === 'dir') {
-      if (!r) return '右側（2 番目）のフォルダーを指定してください';
+      if (!r) return '右側（2 番目）のフォルダを指定してください';
       await this.openFolderCompare(l, r, { markdownOnly: tab.filter === 'md', recursive: tab.recursive });
     } else if (!r) {
       await this.openPreview(l);
@@ -520,16 +518,17 @@ class AppState {
       diffCount: 0,
       extFilter: { mode: (opts.markdownOnly ?? this.settings.folderMarkdownOnly) ? 'md' : 'all', exts: '' },
       recursive: opts.recursive,
+      base: { left, right },
     };
     this.pushTab(tab);
     this.remember('folder', [left, right]);
     await this.runFolderCompare(tab.id);
   }
 
-  /** GitLab のフォルダー比較の取得（タブごと。中止・取り直しで前の取得をやめる） */
+  /** GitLab のフォルダ比較の取得（タブごと。中止・取り直しで前の取得をやめる） */
   private folderJobs = new Map<string, GitLabJob>();
 
-  /** GitLab のフォルダー比較の取得を中止する。画面はすぐ操作できるようにする（通信中の 1 回分の結果は捨てる） */
+  /** GitLab のフォルダ比較の取得を中止する。画面はすぐ操作できるようにする（通信中の 1 回分の結果は捨てる） */
   cancelFolderCompare(id: string) {
     const job = this.folderJobs.get(id);
     if (!job?.cancel()) return;
@@ -554,8 +553,8 @@ class AppState {
   }
 
   /**
-   * GitLab：片側にしか無いフォルダーの中のファイルを一覧に足す（押したときだけ。1 フォルダーずつ順に取得する）。
-   * 足したファイルは「左側のみ」「右側のみ」として CSV にも出せる
+   * GitLab：片側にしか無いフォルダの中のファイルを一覧に足す（押したときだけ。1 フォルダずつ順に取得する）。
+   * 足したファイルは「左のみ」「右のみ」として CSV にも出せる
    */
   async expandGitLabFolders(id: string, rels: string[]) {
     const t = this.tabs.find((x) => x.id === id) as FolderTab | undefined;
@@ -649,7 +648,38 @@ class AppState {
     }
   }
 
-  /** GitLab の 2 つの版の同じフォルダーを比べる（消えたフォルダー・増えたフォルダーも 1 行で分かる） */
+  /** フォルダ比較で親フォルダへ戻れるか（GitLab はリポジトリの先頭まで、ローカルはルートフォルダまで） */
+  folderCanGoUp(t: FolderTab): boolean {
+    if (t.gitlab) return t.gitlab.path !== '';
+    const norm = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase();
+    return !!t.base && norm(t.left) !== norm(t.base.left) && norm(t.right) !== norm(t.base.right);
+  }
+
+  /**
+   * フォルダ比較の中で、下のフォルダ（rel：今のフォルダからの相対パス）へ入る。rel が null なら親フォルダへ戻る。
+   * 新しいタブは開かず、同じタブのまま比べ直す
+   */
+  async moveFolderCompare(id: string, rel: string | null) {
+    const t = this.tabs.find((x) => x.id === id) as FolderTab | undefined;
+    if (!t || t.loading) return;
+    if (t.demo) return this.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
+    if (rel === null && !this.folderCanGoUp(t)) return;
+    if (t.gitlab) {
+      const g = t.gitlab;
+      g.path = rel === null ? parentFolder(g.path) : g.path ? `${g.path}/${rel}` : rel;
+    } else {
+      const join = (root: string) => root.replace(/[\\/]+$/, '') + '\\' + rel!.replace(/\//g, '\\');
+      const up = (p: string) => dirname(p.replace(/[\\/]+$/, ''));
+      t.left = rel === null ? up(t.left) : join(t.left);
+      t.right = rel === null ? up(t.right) : join(t.right);
+      t.title = `${basename(t.left)} ⇔ ${basename(t.right)}`;
+    }
+    t.selected = 0;
+    t.result = null;
+    await this.runFolderCompare(id);
+  }
+
+  /** GitLab の 2 つの版の同じフォルダを比べる（消えたフォルダ・増えたフォルダも 1 行で分かる） */
   async openGitLabFolderCompare(spec: GitLabFolderSpec) {
     const g = { ...spec, path: spec.path.replace(/^\/+|\/+$/g, '') };
     const tab: FolderTab = {
@@ -842,11 +872,11 @@ class AppState {
       return true;
     }
     if (need === 'gitlab-folder') {
-      // GitLab のフォルダー比較のサンプル（通信しない）
+      // GitLab のフォルダ比較のサンプル（通信しない）
       let t = this.tabs.find((x) => x.kind === 'folder' && x.demo) as FolderTab | undefined;
       if (!t) {
         const g: GitLabFolderSpec = { project: SAMPLE_PROJECT, leftRef: 'release/1.0', rightRef: 'develop', path: 'docs' };
-        t = { id: newId('fld'), kind: 'folder', ...gitlabFolderLabels(g), title: 'サンプル：フォルダー比較', result: sampleFolderResult(), loading: false, error: '', selected: 0, show: { identical: true, different: true, leftOnly: true, rightOnly: true }, version: 0, diffIndex: -1, diffCount: 0, extFilter: { mode: 'all', exts: '' }, gitlab: g, demo: true };
+        t = { id: newId('fld'), kind: 'folder', ...gitlabFolderLabels(g), title: 'サンプル：フォルダ比較', result: sampleFolderResult(), loading: false, error: '', selected: 0, show: { identical: true, different: true, leftOnly: true, rightOnly: true }, version: 0, diffIndex: -1, diffCount: 0, extFilter: { mode: 'all', exts: '' }, gitlab: g, demo: true };
         this.tabs.push(t);
         ctx.created.push(t.id);
       }
@@ -954,7 +984,7 @@ class AppState {
     if (paths.length === 0) return;
     const kinds = await Promise.all(paths.slice(0, 2).map((p) => api.pathKind(p)));
     const t = this.active;
-    // 「ファイルまたはフォルダーの選択」画面：ドロップした欄（または空いている欄）へ入れる
+    // 「ファイルまたはフォルダの選択」画面：ドロップした欄（または空いている欄）へ入れる
     if (t?.kind === 'select') {
       if (paths.length >= 2) [t.left, t.right] = [paths[0], paths[1]];
       else if (targetSide === 'right' || (!targetSide && t.left && !t.right)) t.right = paths[0];
@@ -1171,7 +1201,7 @@ class AppState {
 
   /**
    * 文書に対応するレビュー md（「名前_レビュー_日付.md」）を探す。新しい順。
-   * 探す場所：指定したフォルダー → 設定の保存先フォルダー → 文書と同じフォルダー。
+   * 探す場所：指定したフォルダ → 設定の保存先フォルダ → 文書と同じフォルダ。
    */
   async findReviewFiles(t: DocTab, side: 'left' | 'right', dir?: string): Promise<{ path: string; name: string }[]> {
     const target = this.importTarget(t, side);
@@ -1184,11 +1214,11 @@ class AppState {
         for (const e of await api.listDir(d, true)) {
           if (e.isDir) continue;
           const own = isReviewFileFor(docName, e.name);
-          // フォルダーを指定したときは、ほかの文書のレビュー md も候補に出す（名前の合うものが先）
+          // フォルダを指定したときは、ほかの文書のレビュー md も候補に出す（名前の合うものが先）
           if (own || (dir && /_レビュー_.*\.md$/i.test(e.name))) found.set(e.path.toLowerCase(), { path: e.path, name: e.name, modified: e.modified, own });
         }
       } catch {
-        /* 見つからないフォルダーは飛ばす */
+        /* 見つからないフォルダは飛ばす */
       }
     }
     return [...found.values()].sort((a, b) => Number(b.own) - Number(a.own) || b.name.localeCompare(a.name) || b.modified - a.modified).map(({ path, name }) => ({ path, name }));
@@ -1300,7 +1330,7 @@ function tourDoc(name: string, text: string): DocState {
   return { path: TOUR_PREFIX + name, name, text, saved: text, encoding: 'UTF-8', bom: false, eol: 'LF', modified: 0, dirty: false };
 }
 
-/** GitLab のフォルダー比較：タブ名と、左右の表示用の文字列（プロジェクト@版:フォルダー） */
+/** GitLab のフォルダ比較：タブ名と、左右の表示用の文字列（プロジェクト@版:フォルダ） */
 export function gitlabFolderLabels(g: GitLabFolderSpec): { title: string; left: string; right: string } {
   const name = basename(g.path) || basename(g.project);
   const at = (ref: string) => `${g.project}@${ref.trim()}:${g.path || '/'}`;

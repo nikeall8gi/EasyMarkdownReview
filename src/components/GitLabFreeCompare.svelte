@@ -3,8 +3,8 @@
    * 左右を別々に指定して比べる：「ブランチ → ファイル → そのファイルを変更したコミット（版）」を左右それぞれで選ぶ。
    * 例：release/1.0 の a1b2c3 の docs/仕様.md ⇔ feature/x の d4e5f6 の docs/新仕様.md
    * - ブランチ・ファイル・コミットはすべて一覧から選ぶ（手入力しない）
-   * - ファイルはフォルダーをたどって選ぶ。開いたフォルダーだけ GitLab から読む（サーバーに負担をかけない）
-   * - ［サブフォルダーも探す］を押したときだけ、ブランチ全体のファイル一覧を取得する（進み具合を出す）
+   * - ファイルはフォルダをたどって選ぶ。開いたフォルダだけ GitLab から読む（サーバーに負担をかけない）
+   * - ［サブフォルダも検索］を押したときだけ、ブランチ全体のファイル一覧を取得する（進み具合を出す）
    */
   import { onDestroy, onMount, untrack } from 'svelte';
   import { api, gitlabDocPath } from '../lib/api';
@@ -31,14 +31,14 @@
   });
   const side = (k: Key) => tab.free![k];
 
-  /** ブランチごとの全ファイルの一覧（［サブフォルダーも探す］を押したときだけ取得）と、左右のコミットの一覧 */
+  /** ブランチごとの全ファイルの一覧（［サブフォルダも検索］を押したときだけ取得）と、左右のコミットの一覧 */
   let files = $state<Record<string, string[]>>({});
-  /** 開いたフォルダーの中身（ブランチ・フォルダーごと）。サーバーに負担をかけないよう、開いたフォルダーだけ読む */
+  /** 開いたフォルダの中身（ブランチ・フォルダごと）。サーバーに負担をかけないよう、開いたフォルダだけ読む */
   let levels = $state<Record<string, GitLabTreeItem[]>>({});
   /** プロジェクトを開き直しても前のプロジェクトの一覧を出さないよう、プロジェクトごとに分けて覚える */
   const fkey = (ref: string) => `${tab.project}\n${ref}`;
   const lkey = (ref: string, d: string) => `${tab.project}\n${ref}\n${d}`;
-  /** 一覧で今見ているフォルダー（先頭なら空） */
+  /** 一覧で今見ているフォルダ（先頭なら空） */
   let dir = $state('');
   /** ブランチ全体のファイルから探しているか */
   let deep = $state(false);
@@ -60,7 +60,7 @@
     const ref = side(open).ref;
     const m = nameMatcher(query);
     if (deep && files[fkey(ref)]) return files[fkey(ref)].filter((p) => extMatches(p, ext) && (!m || m(p))).map((p) => ({ kind: 'file', path: p, name: p }));
-    const out: Opt[] = dir ? [{ kind: 'up', path: parentFolder(dir), name: '上のフォルダーへ' }] : [];
+    const out: Opt[] = dir ? [{ kind: 'up', path: parentFolder(dir), name: '親フォルダへ' }] : [];
     for (const it of levels[lkey(ref, dir)] ?? []) {
       if (it.kind === 'tree') {
         if (!m || m(it.name)) out.push({ kind: 'dir', path: it.path, name: it.name });
@@ -88,11 +88,11 @@
     }
   }
 
-  /** フォルダーの 1 階層を読む（読んだことがあれば通信しない）。読めなければ false */
+  /** フォルダの 1 階層を読む（読んだことがあれば通信しない）。読めなければ false */
   async function loadLevel(ref: string, d: string, force = false): Promise<boolean> {
     const key = lkey(ref, d);
     if (levels[key] && !force) return true;
-    const r = await run('フォルダーを取得中', () => api.gitlabTree(tab.project, ref, d));
+    const r = await run('フォルダを取得中', () => api.gitlabTree(tab.project, ref, d));
     if (r) levels[key] = r;
     return !!r;
   }
@@ -106,7 +106,7 @@
     await loadLevel(side(open).ref, d);
   }
 
-  /** ［サブフォルダーも探す］：ブランチ全体のファイル一覧を取得して、名前で探す（ファイルが多いと時間がかかる） */
+  /** ［サブフォルダも検索］：ブランチ全体のファイル一覧を取得して、名前で探す（ファイルが多いと時間がかかる） */
   async function searchDeep() {
     if (!open) return;
     deep = true;
@@ -202,13 +202,13 @@
     if (page === 1) {
       // 既定は最新の版。前に選んだ版が一覧にあればそのまま
       if (!r.commits.some((c) => c.id === s.sha)) s.sha = r.commits[0]?.id ?? '';
-      if (r.commits.length === 0) error = `${NAMES[k]}：このブランチでは、このファイルの履歴が見つかりません`;
+      if (r.commits.length === 0) error = `${NAMES[k]}：選択中のファイルの履歴が、このブランチにありません`;
     }
   }
 
   /**
    * ブランチを変えたら、その側のファイル・コミットは空にして選び直してもらう（前のデータは残さない）。
-   * ファイルの一覧も、次に開くときは先頭のフォルダーから
+   * ファイルの一覧も、次に開くときは先頭のフォルダから
    */
   function pickRef(k: Key, ref: string) {
     const s = side(k);
@@ -231,11 +231,11 @@
     focus = 0;
     deep = false;
     open = k;
-    // 選んであるファイルのフォルダーから見せる（まだ選んでいなければ先頭から）
+    // 選んであるファイルのフォルダから見せる（まだ選んでいなければ先頭から）
     const ref = side(k).ref;
     dir = parentFolder(side(k).path);
     if (!(await loadLevel(ref, dir)) && dir) {
-      // このブランチには無いフォルダー：先頭から
+      // このブランチには無いフォルダ：先頭から
       error = '';
       dir = '';
       await loadLevel(ref, '');
@@ -348,7 +348,7 @@
                   type="search"
                   spellcheck="false"
                   autocomplete="off"
-                  placeholder={deep ? 'ブランチ全体から名前で探す（* ? も可）' : 'このフォルダーを名前で絞り込み（* ? も可）'}
+                  placeholder={deep ? 'ブランチ全体から名前で探す（* ? も可）' : 'このフォルダを名前で絞り込み（* ? も可）'}
                   aria-label="ファイル名で絞り込み"
                   aria-controls="gl-free-list"
                   use:focusNow
@@ -360,17 +360,17 @@
                   onkeydown={onKey}
                 />
                 <div class="fhead muted">
-                  <span class="crumb" title={deep ? 'ブランチ全体' : dir || '先頭のフォルダー'}>
+                  <span class="crumb" title={deep ? 'ブランチ全体' : dir || '先頭のフォルダ'}>
                     <Icon name={deep ? 'search' : 'folder'} size={12} class={deep ? '' : 'ic-folder'} />{deep ? 'ブランチ全体' : dir || '先頭'}{fileCount ? `・${fileCount.toLocaleString('ja-JP')} ファイル` : ''}
                   </span>
                   {#if query && !deep}
-                    <button class="btn subtle small" title="ブランチ全体のファイル一覧を GitLab から取得して探します。ファイルが多いと時間がかかります" onclick={searchDeep}><Icon name="search" size={12} />サブフォルダーも探す</button>
+                    <button class="btn subtle small" title="ブランチ全体のファイル一覧を GitLab から取得して探します。ファイルが多いと時間がかかります" onclick={searchDeep}><Icon name="search" size={12} />サブフォルダも検索</button>
                   {/if}
                   <button class="btn subtle small" title="GitLab から取り直す" onclick={() => (deep ? loadFiles(s.ref, true) : loadLevel(s.ref, dir, true))}><Icon name="refresh" size={12} />更新</button>
                 </div>
                 <div id="gl-free-list" class="fopts" role="listbox" aria-label="ファイル">
                   {#each options.slice(0, SHOW_MAX) as o, i (o.kind + o.path)}
-                    <button id="gl-free-opt-{i}" class="fopt" class:focus={i === focus} class:cur={o.path === s.path} class:up={o.kind === 'up'} role="option" aria-selected={o.path === s.path} title={o.path || '先頭のフォルダー'} onclick={() => choose(o)}>
+                    <button id="gl-free-opt-{i}" class="fopt" class:focus={i === focus} class:cur={o.path === s.path} class:up={o.kind === 'up'} role="option" aria-selected={o.path === s.path} title={o.path || '先頭のフォルダ'} onclick={() => choose(o)}>
                       <Icon name={o.kind === 'up' ? 'up' : o.kind === 'dir' ? 'folder' : isMarkdownName(o.path) ? 'fileMd' : 'file'} size={14} class={o.kind === 'dir' ? 'ic-folder' : ''} /><span>{o.name}</span>
                     </button>
                   {:else}
@@ -397,7 +397,7 @@
                     <td class="title" title={c.title}>{c.title}</td>
                   </tr>
                 {:else}
-                  <tr><td colspan="5" class="muted pad">{s.path ? (busy ? '読み込み中…' : 'このブランチには、このファイルの履歴がありません') : 'ファイルを選ぶと、そのファイルを変更したコミットが新しい順に並びます'}</td></tr>
+                  <tr><td colspan="5" class="muted pad">{s.path ? (busy ? '読み込み中…' : '選択中のファイルの履歴が、このブランチにありません') : 'ファイルを選ぶと、そのファイルを変更したコミットが新しい順に並びます'}</td></tr>
                 {/each}
               </tbody>
             </table>
@@ -410,7 +410,7 @@
 
   <div class="acts">
     <button class="btn primary" disabled={!ready || !!busy} onclick={compare}><Icon name="compare" size={16} />比較</button>
-    <button class="btn" disabled={!!busy} onclick={swap} title="左右の指定を入れ替えます"><Icon name="swap" size={16} />左右を入れ替え</button>
+    <button class="btn" disabled={!!busy} onclick={swap} title="左右の指定を入れ替えます"><Icon name="swap" size={16} />左右入れ替え</button>
     <span class="muted small">
       {#if tab.free?.l.sha && tab.free.r.sha}
         <code>{tab.free.l.ref}</code>@<code>{tab.free.l.sha.slice(0, 8)}</code>:{tab.free.l.path} ⇔ <code>{tab.free.r.ref}</code>@<code>{tab.free.r.sha.slice(0, 8)}</code>:{tab.free.r.path}

@@ -54,11 +54,11 @@
   const save = () => app.saveSettingsSoon();
 
   async function pickReviewFolder() {
-    const [d] = await api.pickPaths(true, false, 'レビュー md を保存・検索するフォルダーを選択');
+    const [d] = await api.pickPaths(true, false, 'レビュー md を保存・検索するフォルダを選択');
     if (d) app.update('reviewFolder', d);
   }
 
-  /** データの保存先をエクスプローラーで開く（settings.json を選んだ状態。まだ無ければフォルダー自体を選ぶ） */
+  /** データの保存先をエクスプローラーで開く（settings.json を選んだ状態。まだ無ければフォルダ自体を選ぶ） */
   async function openDataDir() {
     const dir = info?.dataDir;
     if (!dir) return;
@@ -69,7 +69,7 @@
     }
   }
 
-  /** エラーログのフォルダー、またはログファイルを開く */
+  /** エラーログのフォルダ、またはログファイルを開く */
   function openLog(target: 'folder' | 'file') {
     api.openLog(target).catch((e) => app.toast(String(e), 'error'));
   }
@@ -276,9 +276,9 @@
           <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.reviewImportAuto} onchange={save} /><span>{s.reviewImportAuto ? 'オン' : 'オフ'}</span></label></div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>保存・検索するフォルダー</strong><span>空欄なら文書と同じフォルダー（書き出し先も同じ）</span></div>
+          <div class="lbl"><strong>保存・検索するフォルダ</strong><span>空欄なら文書と同じフォルダ（書き出し先も同じ）</span></div>
           <div class="ctl dirctl">
-            <input class="input" bind:value={s.reviewFolder} onchange={save} placeholder="文書と同じフォルダー" spellcheck="false" />
+            <input class="input" bind:value={s.reviewFolder} onchange={save} placeholder="文書と同じフォルダ" spellcheck="false" />
             <button class="btn small" onclick={pickReviewFolder}><Icon name="folderOpen" size={14} />参照</button>
             <button class="btn subtle small" disabled={!s.reviewFolder} onclick={() => app.update('reviewFolder', '')}>クリア</button>
           </div>
@@ -405,7 +405,7 @@
           <div class="ctl">{@render numbox('diffContext', 0, 20, '行', 'Diff コンテキストの行数', !s.collapseUnchanged)}</div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>フォルダー比較</strong><span>比べるファイルの種類と改行コードの扱い</span></div>
+          <div class="lbl"><strong>フォルダ比較</strong><span>比べるファイルの種類と改行コードの扱い</span></div>
           <div class="ctl col">
             <label class="chk"><input type="checkbox" bind:checked={s.folderMarkdownOnly} onchange={save} />Markdown（.md など）のみ比較</label>
             <label class="chk"><input type="checkbox" bind:checked={s.folderIgnoreEol} onchange={save} />改行コード（CRLF/LF）の違いを無視</label>
@@ -548,14 +548,14 @@
               <th>データの保存先</th>
               <td class="dir">
                 <code>{info?.dataDir ?? '-'}</code>
-                <button class="btn small" disabled={!info?.dataDir} onclick={openDataDir}><Icon name="folderOpen" size={14} />フォルダーを開く</button>
+                <button class="btn small" disabled={!info?.dataDir} onclick={openDataDir}><Icon name="folderOpen" size={14} />フォルダを開く</button>
               </td>
             </tr>
             <tr>
               <th>エラーログ</th>
               <td class="dir">
                 <code>{info?.logFile ?? '-'}</code>
-                <button class="btn small" onclick={() => openLog('folder')}><Icon name="folderOpen" size={14} />フォルダーを開く</button>
+                <button class="btn small" onclick={() => openLog('folder')}><Icon name="folderOpen" size={14} />フォルダを開く</button>
                 <button class="btn small" onclick={() => openLog('file')}><Icon name="file" size={14} />ファイルを開く</button>
               </td>
             </tr>

@@ -251,7 +251,7 @@ fn webview_csp_blocks_external_access() {
     let sec = &c["app"]["security"];
     check_csp(&sec["csp"], false);
     check_csp(&sec["devCsp"], true);
-    // 読み込めるローカルファイルは実行時に開いた文書のフォルダーだけ（既定は空）
+    // 読み込めるローカルファイルは実行時に開いた文書のフォルダだけ（既定は空）
     assert_eq!(sec["assetProtocol"]["scope"], serde_json::json!([]));
     assert_eq!(c["app"]["withGlobalTauri"], serde_json::json!(false));
     // 自動更新などのプラグイン設定がないこと

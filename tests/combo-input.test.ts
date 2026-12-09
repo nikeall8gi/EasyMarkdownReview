@@ -1,6 +1,6 @@
 /**
  * 履歴から選ぶ入力欄は、WebView2 の <datalist>（幅・配色を変えられず、長いパスの末尾が切れて黒い一覧になる）を使わず、
- * ComboInput で表示する。パスはファイル名を大きく、フォルダーを下に小さく表示する。
+ * ComboInput で表示する。パスはファイル名を大きく、フォルダを下に小さく表示する。
  */
 import { describe, it, expect } from 'vitest';
 
@@ -14,7 +14,7 @@ describe('履歴から選ぶ入力欄', () => {
     expect(used).toEqual([]);
   });
 
-  it('ファイルまたはフォルダーの選択では、パスの表示（ファイル名＋フォルダー）を使う', () => {
+  it('ファイルまたはフォルダの選択では、パスの表示（ファイル名＋フォルダ）を使う', () => {
     const sel = SRC['../src/components/SelectView.svelte'];
     expect(sel.match(/<ComboInput kind="path"/g)?.length).toBe(2);
     const combo = SRC['../src/components/ComboInput.svelte'];

@@ -68,6 +68,11 @@ describe('ショートカットの表示', () => {
     const keyName: Record<string, string> = { '↓': 'ArrowDown', '↑': 'ArrowUp', '→': 'ArrowRight', '←': 'ArrowLeft', home: 'Home', end: 'End', enter: 'Enter', tab: 'Tab', ',': "','", '=': 'zoomDelta', '-': 'zoomDelta', '0': 'zoomDelta', 'ホイール': 'onWheel' };
     const notHandled: string[] = [];
     for (const k of help) {
+      // フォルダ比較の一覧の中だけで使うキー
+      if (k === 'backspace') {
+        if (!src('components/FolderCompareView.svelte').includes("case 'Backspace':")) notHandled.push(k);
+        continue;
+      }
       const last = k.slice(k.lastIndexOf('+') + 1);
       const name = keyName[last] ?? (last.length === 1 ? `'${last}'` : last.toUpperCase());
       const hay = name === 'onWheel' ? app : handler;

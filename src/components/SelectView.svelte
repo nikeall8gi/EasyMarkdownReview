@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * 「ファイルまたはフォルダーの選択」画面（WinMerge の同名画面に相当）。
+   * 「ファイルまたはフォルダの選択」画面（WinMerge の同名画面に相当）。
    * 左右のパスを入力・参照・ドロップで指定し、［比較］で開始する。
-   * 2 ファイル＝比較 / 2 フォルダー＝フォルダー比較 / 1 ファイルのみ＝プレビュー。
+   * 2 ファイル＝比較 / 2 フォルダ＝フォルダ比較 / 1 ファイルのみ＝プレビュー。
    */
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
@@ -40,12 +40,12 @@
     const r = tab.right.trim().replace(/^"|"$/g, '');
     const [kl, kr] = await Promise.all([l ? api.pathKind(l) : Promise.resolve('' as const), r ? api.pathKind(r) : Promise.resolve('' as const)]);
     kinds = { left: kl, right: kr };
-    if (!l) message = '比較するファイルまたはフォルダーを指定してください（ドラッグ＆ドロップもできます）';
+    if (!l) message = '比較するファイルまたはフォルダを指定してください（ドラッグ＆ドロップもできます）';
     else if (kl === 'none') message = '左側（1 番目）のパスが無効です';
     else if (kr === 'none') message = '右側（2 番目）のパスが無効です';
-    else if (kr && kl !== kr) message = 'ファイルとフォルダーは比較できません';
-    else if (kl === 'dir' && !kr) message = '右側（2 番目）のフォルダーを指定してください';
-    else if (kl === 'dir') message = '2 つのフォルダーを比較します';
+    else if (kr && kl !== kr) message = 'ファイルとフォルダは比較できません';
+    else if (kl === 'dir' && !kr) message = '右側（2 番目）のフォルダを指定してください';
+    else if (kl === 'dir') message = '2 つのフォルダを比較します';
     else if (!kr) message = '1 つのファイルをプレビュー（閲覧モード）で開きます。比較するには右側も指定してください';
     else message = '2 つのファイルを比較します';
   }
@@ -73,12 +73,12 @@
     const r = btn.getBoundingClientRect();
     const pick = async (folder: boolean) => {
       const label = side === 'left' ? '左側（1 番目）' : '右側（2 番目）';
-      const p = await api.pickPaths(folder, false, `${label}の${folder ? 'フォルダー' : 'ファイル'}を選択`);
+      const p = await api.pickPaths(folder, false, `${label}の${folder ? 'フォルダ' : 'ファイル'}を選択`);
       if (p[0]) tab[side] = p[0];
     };
     app.openMenu(r.left, r.bottom + 2, [
       { label: 'ファイルを選択…', icon: 'fileMd', action: () => pick(false) },
-      { label: 'フォルダーを選択…', icon: 'folderOpen', action: () => pick(true) },
+      { label: 'フォルダを選択…', icon: 'folderOpen', action: () => pick(true) },
     ]);
   }
 
@@ -142,13 +142,13 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="select-view" onkeydown={onKey}>
-  <div class="dlg card" role="form" aria-label="ファイルまたはフォルダーの選択">
+  <div class="dlg card" role="form" aria-label="ファイルまたはフォルダの選択">
     <header>
       <div class="brand">
         <img src="/app-icon.svg" alt="" width="40" height="40" />
         <div>
           <div class="name">EasyMarkdownReview</div>
-          <div class="sub">ファイルまたはフォルダーの選択</div>
+          <div class="sub">ファイルまたはフォルダの選択</div>
         </div>
       </div>
       <div class="hbtns">
@@ -159,7 +159,7 @@
 
     {#each [{ side: 'left', n: 1, label: '左・旧', key: 'a', bkey: 'b' }, { side: 'right', n: 2, label: '右・新', key: 'd', bkey: 'r' }] as const as row}
       <fieldset class="path" data-drop-side={row.side}>
-        <legend>{row.n} 番目のファイルまたはフォルダー（{row.label}）</legend>
+        <legend>{row.n} 番目のファイルまたはフォルダ（{row.label}）</legend>
         <div class="line">
           <span class="kind" class:bad={kinds[row.side] === 'none'}><Icon name={kindIcon(kinds[row.side])} size={16} /></span>
           {#if row.side === 'left'}
@@ -184,14 +184,14 @@
 
     <div class="groups">
       <fieldset class:dim={!bothDirs}>
-        <legend>フォルダー：フィルター</legend>
+        <legend>フォルダ：フィルター</legend>
         <div class="line">
           <select class="select" bind:value={tab.filter}>
             <option value="md">*.md;*.markdown（Markdown のみ）</option>
             <option value="all">*.*（すべてのファイル）</option>
           </select>
         </div>
-        <label class="ck" title="Alt+I"><input type="checkbox" bind:checked={tab.recursive} />サブフォルダーを含める</label>
+        <label class="ck" title="Alt+I"><input type="checkbox" bind:checked={tab.recursive} />サブフォルダを含める</label>
       </fieldset>
       <fieldset class:dim={bothDirs}>
         <legend>ファイル：比較方法</legend>

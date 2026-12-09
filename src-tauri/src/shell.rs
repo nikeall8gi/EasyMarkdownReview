@@ -27,7 +27,7 @@ pub fn menu_items(for_directory: bool) -> Vec<(&'static str, &'static str, &'sta
         vec![
             ("01SelectLeft", "左側として選択(&L)", "--select-left"),
             ("02Compare", "比較(&C)...", "--compare"),
-            ("03OpenTree", "フォルダーツリーで開く(&O)", ""),
+            ("03OpenTree", "フォルダツリーで開く(&O)", ""),
         ]
     } else {
         vec![

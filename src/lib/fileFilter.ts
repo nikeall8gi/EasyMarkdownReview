@@ -1,5 +1,5 @@
 /**
- * フォルダーツリー（PC のフォルダー・GitLab）の表示を絞り込む条件。
+ * フォルダツリー（PC のフォルダ・GitLab）の表示を絞り込む条件。
  * - 拡張子：Markdown のみ／すべて／指定した拡張子（例「md, txt, csv」）
  * - 名前：部分一致（大文字小文字を区別しない）。* と ? のワイルドカード、空白区切りで複数語（すべて含む）
  */
@@ -55,7 +55,7 @@ export function extMatches(name: string, f: ExtFilter): boolean {
 }
 
 /**
- * フォルダー比較に渡す拡張子の条件。
+ * フォルダ比較に渡す拡張子の条件。
  * 指定した拡張子が空（または正しくない）ときは、すべてのファイルを比較する
  */
 export function folderExtOptions(f: ExtFilter): { markdownOnly: boolean; extensions: string[] } {
@@ -89,8 +89,8 @@ export function describeExtFilter(f: ExtFilter): string {
 /**
  * 遅延読み込みのツリーを、条件に合わせて表示する行へ並べる。
  * - ファイル：拡張子と名前の両方の条件に合うものだけ
- * - フォルダー：常に表示。ただし名前で絞り込み中に、読み込み済みの中身に一致するファイルが 1 つもなければ隠す
- *   （名前がフォルダー名に一致する場合は表示する）
+ * - フォルダ：常に表示。ただし名前で絞り込み中に、読み込み済みの中身に一致するファイルが 1 つもなければ隠す
+ *   （名前がフォルダ名に一致する場合は表示する）
  */
 export function filterTree<T>(
   rootKey: string,
@@ -117,7 +117,7 @@ export function filterTree<T>(
     return r;
   };
   const out: { item: T; depth: number }[] = [];
-  // byName = false：名前がフォルダー名に一致したフォルダーの中（中身は名前で絞り込まない）
+  // byName = false：名前がフォルダ名に一致したフォルダの中（中身は名前で絞り込まない）
   const walk = (key: string, depth: number, byName: boolean) => {
     for (const it of childrenOf(key) ?? []) {
       const i = info(it);
@@ -134,7 +134,7 @@ export function filterTree<T>(
 }
 
 /**
- * フォルダー比較の一覧の名前の絞り込み：ファイル名、またはフォルダーを含む相対パスに一致するもの。
+ * フォルダ比較の一覧の名前の絞り込み：ファイル名、またはフォルダを含む相対パスに一致するもの。
  * 区切りは / と \ のどちらでもよい。空なら null（すべて表示）
  */
 export function pathMatcher(query: string): ((name: string, relPath: string) => boolean) | null {

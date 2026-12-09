@@ -446,7 +446,7 @@ kbd {
 .emr-vsplit.active::after {
   background: var(--brand-fg);
 }
-/* フォルダーのアイコンはいつもの黄色（フォルダーツリー・GitLab・フォルダー比較で共通） */
+/* フォルダのアイコンはいつもの黄色（フォルダツリー・GitLab・フォルダ比較で共通） */
 .ico.ic-folder {
   color: #c19c00;
 }

@@ -11,9 +11,9 @@
     if (!t) return '準備完了';
     if (t.kind === 'folder') {
       const s = t.result?.summary;
-      return s ? `相違 ${s.different}・左のみ ${s.leftOnly}・右のみ ${s.rightOnly}・同一 ${s.identical}` : t.loading ? '比較中…' : '';
+      return s ? `差異 ${s.different}・左のみ ${s.leftOnly}・右のみ ${s.rightOnly}・同一 ${s.identical}` : t.loading ? '比較中…' : '';
     }
-    if (t.kind === 'select') return 'ファイルまたはフォルダーを選択してください';
+    if (t.kind === 'select') return 'ファイルまたはフォルダを選択してください';
     if (t.kind === 'gitlab') return 'GitLab：ファイルの履歴、またはマージリクエストを選んで比較します';
     if (t.kind === 'compare') {
       if (!t.left || !t.right) return '比較するファイルを指定してください';

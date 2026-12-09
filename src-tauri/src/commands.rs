@@ -157,7 +157,7 @@ pub async fn export_markdown(app: AppHandle, default_name: String, content: Stri
         .set_title("コメント一覧を Markdown で保存")
         .set_file_name(&default_name)
         .add_filter("Markdown", &["md"]);
-    // 保存先フォルダー（設定、または文書と同じフォルダー）があれば、そこを最初に開く
+    // 保存先フォルダ（設定、または文書と同じフォルダ）があれば、そこを最初に開く
     if let Some(dir) = default_dir.filter(|d| Path::new(d).is_dir()) {
         dlg = dlg.set_directory(dir);
     }
@@ -316,7 +316,7 @@ pub fn write_log(source: String, message: String) {
     crate::applog::error(&format!("画面:{}", source), &message);
 }
 
-/// エラーログのフォルダー（target = "folder"）か、ログファイル（"file"、既定のアプリで開く）を開く
+/// エラーログのフォルダ（target = "folder"）か、ログファイル（"file"、既定のアプリで開く）を開く
 #[tauri::command]
 pub fn open_log(target: String) -> Result<(), String> {
     let file = crate::applog::log_file();

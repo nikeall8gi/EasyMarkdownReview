@@ -197,3 +197,36 @@ export function simplifyGraph<T extends GraphCommit>(commits: T[], keep: Set<str
 /** 線の色：main 緑・develop 黄・feature 紫・release 黄緑・hotfix 赤・その他（git-flow の図と同じ配色） */
 export const GRAPH_COLORS = ['#4caf2e', '#e0b400', '#9a6fb0', '#8a9a5b', '#ef7a85', '#3b82c4', '#1f9e9e', '#d27d2d', '#7a7a7a'];
 export const graphColor = (i: number) => (i < 5 ? GRAPH_COLORS[i] : GRAPH_COLORS[5 + ((i - 5) % 4)]);
+
+/**
+ * コミットを日時の新しい順に並べ直す（子は必ず親より上。git log --date-order と同じ考え方）。
+ * GitLab がすべてのブランチのコミットを日時順に返さないことがあるため、画面に出す前にそろえる。
+ * 日時が同じものは元の順のまま
+ */
+export function dateOrder<T extends GraphCommit & { committedDate: string }>(commits: T[]): T[] {
+  const byId = new Map(commits.map((c) => [c.id, c]));
+  const parents = (c: T) => [...new Set(c.parentIds ?? [])].filter((p) => byId.has(p));
+  /** まだ出していない子の数 */
+  const kids = new Map<string, number>();
+  for (const c of commits) for (const p of parents(c)) kids.set(p, (kids.get(p) ?? 0) + 1);
+  const time = new Map(commits.map((c) => [c.id, Date.parse(c.committedDate) || 0]));
+  const ready = commits.filter((c) => !kids.get(c.id));
+  const out: T[] = [];
+  while (ready.length) {
+    let best = 0;
+    for (let i = 1; i < ready.length; i++) if (time.get(ready[i].id)! > time.get(ready[best].id)!) best = i;
+    const c = ready.splice(best, 1)[0];
+    out.push(c);
+    for (const p of parents(c)) {
+      const n = kids.get(p)! - 1;
+      kids.set(p, n);
+      if (n === 0) ready.push(byId.get(p)!);
+    }
+  }
+  // 親子が輪になっている（ふつうは無い）ときは、残りを元の順で後ろに足す
+  if (out.length < commits.length) {
+    const done = new Set(out.map((c) => c.id));
+    out.push(...commits.filter((c) => !done.has(c.id)));
+  }
+  return out;
+}
