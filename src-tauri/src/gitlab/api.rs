@@ -474,9 +474,9 @@ impl Client {
         let t0 = std::time::Instant::now();
         let sent = http::send(&self.approved, "GET", &url, &headers, None);
         let secs = t0.elapsed().as_secs_f64();
-        if secs >= SLOW_SECS {
-            // 遅い原因（サーバー・プロキシ・回線）を後で調べられるよう、時間だけ記録する
-            crate::applog::error("GitLab 通信が遅い", &format!("GET {} → {:.1} 秒", path_and_query, secs));
+        if let (Ok(r), true) = (sent.as_ref(), secs >= SLOW_SECS) {
+            // 遅い原因（サーバー・プロキシ・回線）を後で調べられるよう、時間とその内訳を記録する
+            crate::applog::error("GitLab 通信が遅い", &format!("GET {} → {:.1} 秒（{}）", path_and_query, secs, r.timing.describe()));
         }
         let r = match sent {
             Ok(r) => r,
@@ -1138,7 +1138,7 @@ mod tests {
 
     #[test]
     fn status_messages() {
-        let mk = |s| Response { status: s, headers: vec![("Location".into(), "https://evil.example/".into())], body: vec![] };
+        let mk = |s| Response { status: s, headers: vec![("Location".into(), "https://evil.example/".into())], body: vec![], timing: Default::default() };
         assert!(status_message(&mk(302)).contains("evil.example"));
         assert!(status_message(&mk(401)).contains("認証"));
         assert!(status_message(&mk(404)).contains("見つかりません"));

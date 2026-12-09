@@ -7,7 +7,152 @@
 //! - 社内プロキシの認証は Windows のログオン資格情報（NTLM / Negotiate）で行う
 
 use super::Approved;
+use std::time::{Duration, Instant};
 use tauri::Url;
+
+/// 前の通信からこれ以上あいたら、使い回していた接続を捨てて新しくつなぐ。
+/// 社内のプロキシ・ファイアウォールは、しばらく通信のない接続を知らせずに切ることがあり、
+/// 切れた接続で送ると返事が来ないまま待ち続ける（ときどき 1〜2 分かかる原因）
+pub const IDLE_RENEW: Duration = Duration::from_secs(60);
+
+/// 使い回している接続を捨てて、新しくつなぐか
+pub fn should_renew(last_used: Option<Instant>, now: Instant, force: bool) -> bool {
+    force || last_used.is_some_and(|t| now.saturating_duration_since(t) >= IDLE_RENEW)
+}
+
+/// 失敗した要求を、新しい接続で 1 回だけやり直すか。
+/// 使い回した接続での「応答なし」「切断」だけが対象（切れた接続の可能性が高い）。取得（GET）だけで、POST はやり直さない
+pub fn should_retry(method: &str, code: u32, reused: bool, retried: bool) -> bool {
+    method == "GET" && reused && !retried && matches!(code, 12002 | 12030 | 12152)
+}
+
+/// プロキシの決め方（Windows の「プロキシ」の設定から）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProxyPlan {
+    /// 自動構成スクリプト・自動検出（WPAD）で探す。見つからなければ手動設定、それも無ければ直接
+    Auto,
+    /// 手動で設定したプロキシ
+    Manual,
+    /// プロキシなし（WinHTTP の設定にプロキシがあればそれを使う）
+    Direct,
+}
+
+/// ブラウザーと同じ順で決める：自動構成スクリプト・自動検出 → 手動設定 → 直接
+pub fn proxy_plan(auto_detect: bool, pac_url: bool, manual: bool) -> ProxyPlan {
+    if auto_detect || pac_url {
+        ProxyPlan::Auto
+    } else if manual {
+        ProxyPlan::Manual
+    } else {
+        ProxyPlan::Direct
+    }
+}
+
+/// プロキシを探すときの待ち時間の上限（ミリ秒。名前の解決・接続・送信・受信）。
+/// 探し先が返事をしないと、通常の上限（60 秒）を探し方ごとに待ってしまうため、短くする
+pub const PROXY_DETECT_TIMEOUTS: [i32; 4] = [3_000, 3_000, 3_000, 5_000];
+
+/// 前回つながった経路が無いとき、プロキシを探すのを待つ上限（これを過ぎたら直接つなぐ。探し終わったら次の通信からその結果を使う）。
+/// プロキシ経由でしかつながらない会社もあるので、すぐには直接へ逃げない
+pub const PROXY_DETECT_LIMIT: Duration = Duration::from_secs(45);
+
+/// 前回つながった経路（接続先ごと）。次に起動したとき、プロキシを探さずにすぐ使う。
+/// 書くのはプロキシのアドレスと除外の一覧だけ（認証情報は書かない）
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct SavedRoute {
+    pub origin: String,
+    /// プロキシ（None なら直接）
+    pub proxy: Option<String>,
+    pub bypass: String,
+    /// どう決めたか（ログ用）
+    pub how: String,
+}
+
+static ROUTE_FILE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// 経路を覚えるファイルの場所を変える（テストでユーザーのデータフォルダに書かないため）
+pub fn use_route_file(p: std::path::PathBuf) {
+    let _ = ROUTE_FILE.set(p);
+}
+
+fn route_file() -> std::path::PathBuf {
+    ROUTE_FILE.get().cloned().unwrap_or_else(|| crate::paths::data_dir().join("gitlab-route.json"))
+}
+
+/// 覚えておく接続先の数（GitLab の URL を変えたときのため、少しだけ）
+const SAVED_ROUTES_MAX: usize = 5;
+static ROUTE_FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn read_routes() -> Vec<SavedRoute> {
+    std::fs::read_to_string(route_file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+pub fn load_saved_route(origin: &str) -> Option<SavedRoute> {
+    let _g = ROUTE_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    read_routes().into_iter().find(|r| r.origin == origin)
+}
+
+pub fn save_route(r: &SavedRoute) {
+    let _g = ROUTE_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut list = read_routes();
+    if list.first() == Some(r) {
+        return;
+    }
+    list.retain(|x| x.origin != r.origin);
+    list.insert(0, r.clone());
+    list.truncate(SAVED_ROUTES_MAX);
+    if let Ok(s) = serde_json::to_string_pretty(&list) {
+        let _ = std::fs::write(route_file(), s);
+    }
+}
+
+/// 覚えた経路（前回の経路・この起動で決めた経路）で失敗したとき、プロキシを探し直して 1 回だけ送り直すか。
+/// 名前が引けない・接続できない・応答がない・切れた、のときだけ（経路が変わった可能性がある）
+pub fn should_redetect(method: &str, code: u32, from_memory: bool, retried: bool) -> bool {
+    method == "GET" && from_memory && !retried && matches!(code, 12002 | 12007 | 12029 | 12030 | 12152)
+}
+
+/// 1 回の要求の内訳（遅いときにログへ書く）
+#[derive(Debug, Clone, Default)]
+pub struct Timing {
+    /// プロキシの判定・接続・送信にかかった時間
+    pub send: Duration,
+    /// サーバーの応答を待った時間
+    pub wait: Duration,
+    /// 本文の受信にかかった時間
+    pub body: Duration,
+    /// 使い回した接続で送ったか（false なら新しい接続）
+    pub reused: bool,
+    /// 新しい接続でやり直したか
+    pub retried: bool,
+    /// 社内プロキシの認証で送り直したか
+    pub proxy_auth: bool,
+    /// この要求でプロキシを探したときの時間（起動して最初の 1 回だけ。2 回目からは覚えた結果を使う）
+    pub proxy_detect: Option<Duration>,
+    /// 通信の経路（直接・どのプロキシ経由か・どう決めたか）
+    pub route: String,
+}
+
+impl Timing {
+    pub fn describe(&self) -> String {
+        let s = |d: Duration| format!("{:.1} 秒", d.as_secs_f64());
+        let mut t = String::new();
+        if let Some(d) = self.proxy_detect {
+            t.push_str(&format!("プロキシの判定 {}・", s(d)));
+        }
+        t.push_str(&format!("接続・送信 {}・応答待ち {}・本文 {}・{}", s(self.send), s(self.wait), s(self.body), if self.reused { "接続を使い回し" } else { "新しい接続" }));
+        if self.retried {
+            t.push_str("・切れた接続のため新しい接続でやり直し");
+        }
+        if self.proxy_auth {
+            t.push_str("・プロキシの認証で送り直し");
+        }
+        if !self.route.is_empty() {
+            t.push_str(&format!("・経路：{}", self.route));
+        }
+        t
+    }
+}
 
 
 #[derive(Debug, Clone)]
@@ -15,6 +160,7 @@ pub struct Response {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    pub timing: Timing,
 }
 
 impl Response {
@@ -53,6 +199,7 @@ mod platform {
     use super::Response;
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
+    use std::time::Instant;
     use tauri::Url;
 
     type H = *mut c_void;
@@ -72,14 +219,242 @@ mod platform {
         fn WinHttpQueryAuthSchemes(h: H, supported: *mut u32, first: *mut u32, target: *mut u32) -> i32;
         fn WinHttpSetCredentials(h: H, target: u32, scheme: u32, user: *const u16, pass: *const u16, params: *mut c_void) -> i32;
         fn WinHttpCloseHandle(h: H) -> i32;
+        fn WinHttpGetIEProxyConfigForCurrentUser(cfg: *mut IeProxyConfig) -> i32;
+        fn WinHttpGetProxyForUrl(s: H, url: *const u16, opts: *mut AutoProxyOptions, info: *mut ProxyInfo) -> i32;
+        fn WinHttpGetDefaultProxyConfiguration(info: *mut ProxyInfo) -> i32;
     }
     #[link(name = "kernel32")]
     extern "system" {
         fn GetLastError() -> u32;
+        fn GlobalFree(p: *mut c_void) -> *mut c_void;
     }
 
-    const ACCESS_TYPE_AUTOMATIC_PROXY: u32 = 4;
-    const ACCESS_TYPE_DEFAULT_PROXY: u32 = 0;
+    /// Windows の「プロキシ」の設定（ユーザーごと）
+    #[repr(C)]
+    struct IeProxyConfig {
+        auto_detect: i32,
+        auto_config_url: *mut u16,
+        proxy: *mut u16,
+        bypass: *mut u16,
+    }
+    #[repr(C)]
+    struct AutoProxyOptions {
+        flags: u32,
+        auto_detect_flags: u32,
+        auto_config_url: *const u16,
+        reserved1: *mut c_void,
+        reserved2: u32,
+        auto_logon: i32,
+    }
+    #[repr(C)]
+    struct ProxyInfo {
+        access_type: u32,
+        proxy: *mut u16,
+        bypass: *mut u16,
+    }
+    const ACCESS_TYPE_NO_PROXY: u32 = 1;
+    const ACCESS_TYPE_NAMED_PROXY: u32 = 3;
+    const OPTION_PROXY: u32 = 38;
+    const AUTOPROXY_AUTO_DETECT: u32 = 1;
+    const AUTOPROXY_CONFIG_URL: u32 = 2;
+    const AUTO_DETECT_TYPE_DHCP: u32 = 1;
+    const AUTO_DETECT_TYPE_DNS_A: u32 = 2;
+
+    /// Windows が確保した文字列を受け取って解放する（空なら None）
+    unsafe fn take(p: *mut u16) -> Option<String> {
+        if p.is_null() {
+            return None;
+        }
+        let mut n = 0;
+        while *p.add(n) != 0 {
+            n += 1;
+        }
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
+        GlobalFree(p as *mut c_void);
+        Some(s.trim().to_string()).filter(|s| !s.is_empty())
+    }
+
+    /// 通信の経路：プロキシ（と除外の一覧）か直接か、とその決め方
+    #[derive(Clone)]
+    struct Route {
+        proxy: Option<(String, String)>,
+        how: String,
+        /// 設定・自動構成スクリプト・自動検出で決まった経路か（false なら、探しきれずに選んだ仮の経路）
+        certain: bool,
+    }
+
+    /// 決めた経路（接続先ごと）。プロキシを探すのは起動して最初の 1 回だけ
+    static ROUTE: std::sync::Mutex<Vec<(String, Route)>> = std::sync::Mutex::new(Vec::new());
+    /// 裏で探した結果・上限までに探し終わらなかった結果（次の通信から使う）
+    static LATE: std::sync::Mutex<Vec<(String, Route)>> = std::sync::Mutex::new(Vec::new());
+
+    fn put(list: &mut Vec<(String, Route)>, origin: String, r: Route) {
+        list.retain(|(o, _)| *o != origin);
+        list.push((origin, r));
+    }
+
+    fn origin_of(url: &Url) -> String {
+        format!("{}://{}:{}", url.scheme(), url.host_str().unwrap_or(""), url.port_or_known_default().unwrap_or(0))
+    }
+
+    /// プロキシを裏で探し、結果を LATE に置く（次の通信から使う）
+    fn detect_in_background(url: &Url) {
+        let (u, o) = (url.clone(), origin_of(url));
+        std::thread::spawn(move || {
+            let r = unsafe { detect_route(&u) };
+            put(&mut LATE.lock().unwrap_or_else(|e| e.into_inner()), o, r);
+        });
+    }
+
+    /// この要求の経路。2 つ目の値は、覚えた経路（前回の経路・この起動で決めた経路）かどうか。
+    /// redetect なら、覚えた経路を使わずに探し直す
+    fn route_for(url: &Url, timing: &mut super::Timing, redetect: bool) -> (Route, bool) {
+        let origin = origin_of(url);
+        let mut g = ROUTE.lock().unwrap_or_else(|e| e.into_inner());
+        if !redetect {
+            let late = {
+                let mut l = LATE.lock().unwrap_or_else(|e| e.into_inner());
+                let i = l.iter().position(|(o, _)| *o == origin);
+                i.map(|i| l.remove(i).1)
+            };
+            // 探しきれなかった仮の経路で、いま使えている経路を置き換えない
+            if let Some(r) = late.filter(|r| r.certain) {
+                put(&mut g, origin.clone(), Route { how: format!("{}（裏で判定）", r.how), ..r });
+            }
+            if let Some((_, r)) = g.iter().find(|(o, _)| *o == origin) {
+                timing.route = r.how.clone();
+                return (r.clone(), true);
+            }
+            // 起動して最初の通信：前回つながった経路があれば、探さずにすぐ使う（新しい結果は裏で探しておく）
+            if let Some(s) = super::load_saved_route(&origin) {
+                let r = Route { proxy: s.proxy.map(|p| (p, s.bypass)), how: format!("前回の経路（{}）", s.how), certain: true };
+                timing.route = r.how.clone();
+                put(&mut g, origin, r.clone());
+                detect_in_background(url);
+                return (r, true);
+            }
+        }
+        let t = Instant::now();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (u, o) = (url.clone(), origin.clone());
+        std::thread::spawn(move || {
+            let r = unsafe { detect_route(&u) };
+            if let Err(e) = tx.send(r) {
+                put(&mut LATE.lock().unwrap_or_else(|e| e.into_inner()), o, e.0);
+            }
+        });
+        let got = rx.recv_timeout(super::PROXY_DETECT_LIMIT);
+        drop(rx);
+        let r = got.unwrap_or_else(|_| Route {
+            certain: false,
+            proxy: None,
+            how: format!("プロキシの判定が {} 秒で終わらないため直接接続", super::PROXY_DETECT_LIMIT.as_secs()),
+        });
+        timing.proxy_detect = Some(t.elapsed());
+        timing.route = r.how.clone();
+        put(&mut g, origin, r.clone());
+        (r, false)
+    }
+
+    /// つながった経路を覚えておく（次に起動したとき、探さずにすぐ使う）
+    fn remember(url: &Url, r: &Route) {
+        let how = r.how.trim_start_matches("前回の経路（").trim_end_matches('）').to_string();
+        let (proxy, bypass) = match &r.proxy {
+            Some((p, b)) => (Some(p.clone()), b.clone()),
+            None => (None, String::new()),
+        };
+        super::save_route(&super::SavedRoute { origin: origin_of(url), proxy, bypass, how });
+    }
+
+    /// Windows のプロキシの設定から経路を決める（ブラウザーと同じ順）。
+    /// 自動構成スクリプト・自動検出は待ち時間を短くして探し、見つからなければ手動設定・直接にする
+    unsafe fn detect_route(url: &Url) -> Route {
+        let mut cfg = IeProxyConfig { auto_detect: 0, auto_config_url: null_mut(), proxy: null_mut(), bypass: null_mut() };
+        let have = WinHttpGetIEProxyConfigForCurrentUser(&mut cfg) != 0;
+        let (auto, pac, manual, bypass) = if have {
+            (cfg.auto_detect != 0, take(cfg.auto_config_url), take(cfg.proxy), take(cfg.bypass))
+        } else {
+            (false, None, None, None)
+        };
+        let manual_route = |how: &str| manual.clone().map(|m| Route { how: format!("{}：{} 経由", how, m), proxy: Some((m, bypass.clone().unwrap_or_default())), certain: true });
+        match super::proxy_plan(auto, pac.is_some(), manual.is_some()) {
+            super::ProxyPlan::Auto => {
+                let mut tried = Vec::new();
+                if let Some(p) = &pac {
+                    match ask_proxy(url, AUTOPROXY_CONFIG_URL, Some(p)) {
+                        Ok(r) => return Route { how: format!("自動構成スクリプト（{}）で{}", p, r.how), ..r },
+                        Err(code) => tried.push(format!("自動構成スクリプトで見つからず（コード {}）", code)),
+                    }
+                }
+                if auto {
+                    match ask_proxy(url, AUTOPROXY_AUTO_DETECT, None) {
+                        Ok(r) => return Route { how: format!("自動検出で{}", r.how), ..r },
+                        Err(code) => tried.push(format!("自動検出で見つからず（コード {}）", code)),
+                    }
+                }
+                let note = tried.join("・");
+                let r = manual_route(&format!("{}、手動設定", note)).unwrap_or(Route { proxy: None, how: format!("{}、直接接続", note), certain: false });
+                Route { certain: false, ..r }
+            }
+            super::ProxyPlan::Manual => manual_route("手動設定").unwrap_or(Route { proxy: None, how: "直接接続".into(), certain: true }),
+            super::ProxyPlan::Direct => {
+                // netsh winhttp set proxy で設定したプロキシ
+                let mut info = ProxyInfo { access_type: 0, proxy: null_mut(), bypass: null_mut() };
+                if WinHttpGetDefaultProxyConfiguration(&mut info) != 0 {
+                    let (p, b) = (take(info.proxy), take(info.bypass));
+                    if let (ACCESS_TYPE_NAMED_PROXY, Some(p)) = (info.access_type, p) {
+                        return Route { how: format!("WinHTTP の設定：{} 経由", p), proxy: Some((p, b.unwrap_or_default())), certain: true };
+                    }
+                }
+                Route { proxy: None, how: "直接接続（プロキシの設定なし）".into(), certain: true }
+            }
+        }
+    }
+
+    /// 自動構成スクリプト・自動検出でプロキシを探す（待ち時間を短くした専用のセッションで）
+    unsafe fn ask_proxy(url: &Url, flags: u32, pac: Option<&str>) -> Result<Route, u32> {
+        let agent = w("EasyMarkdownReview");
+        let ds = Handle(WinHttpOpen(agent.as_ptr(), ACCESS_TYPE_NO_PROXY, null(), null(), 0));
+        if ds.0.is_null() {
+            return Err(GetLastError());
+        }
+        let [a, b, c, d] = super::PROXY_DETECT_TIMEOUTS;
+        WinHttpSetTimeouts(ds.0, a, b, c, d);
+        let wpac = pac.map(w);
+        let mut opts = AutoProxyOptions {
+            flags,
+            auto_detect_flags: if flags & AUTOPROXY_AUTO_DETECT != 0 { AUTO_DETECT_TYPE_DHCP | AUTO_DETECT_TYPE_DNS_A } else { 0 },
+            auto_config_url: wpac.as_ref().map_or(null(), |v| v.as_ptr()),
+            reserved1: null_mut(),
+            reserved2: 0,
+            auto_logon: 1,
+        };
+        let mut info = ProxyInfo { access_type: 0, proxy: null_mut(), bypass: null_mut() };
+        let wurl = w(url.as_str());
+        if WinHttpGetProxyForUrl(ds.0, wurl.as_ptr(), &mut opts, &mut info) == 0 {
+            return Err(GetLastError());
+        }
+        let (p, b) = (take(info.proxy), take(info.bypass));
+        Ok(match (info.access_type, p) {
+            (ACCESS_TYPE_NAMED_PROXY, Some(p)) => Route { how: format!("{} 経由", p), proxy: Some((p, b.unwrap_or_default())), certain: true },
+            _ => Route { proxy: None, how: "直接接続".into(), certain: true },
+        })
+    }
+
+    /// 要求に経路を設定する
+    unsafe fn apply_route(req: H, r: &Route) {
+        let (wp, wb) = match &r.proxy {
+            Some((p, b)) => (Some(w(p)), Some(w(b))),
+            None => (None, None),
+        };
+        let info = ProxyInfo {
+            access_type: if wp.is_some() { ACCESS_TYPE_NAMED_PROXY } else { ACCESS_TYPE_NO_PROXY },
+            proxy: wp.as_ref().map_or(null_mut(), |v| v.as_ptr() as *mut u16),
+            bypass: wb.as_ref().filter(|v| v.len() > 1).map_or(null_mut(), |v| v.as_ptr() as *mut u16),
+        };
+        WinHttpSetOption(req, OPTION_PROXY, &info as *const ProxyInfo as *const c_void, std::mem::size_of::<ProxyInfo>() as u32);
+    }
+
     const FLAG_SECURE: u32 = 0x0080_0000;
     const FLAG_ESCAPE_DISABLE: u32 = 0x40;
     const FLAG_ESCAPE_DISABLE_QUERY: u32 = 0x80;
@@ -113,7 +488,10 @@ mod platform {
     }
 
     fn last_error(what: &str) -> String {
-        let code = unsafe { GetLastError() };
+        describe(unsafe { GetLastError() }, what)
+    }
+
+    fn describe(code: u32, what: &str) -> String {
         let msg = match code {
             12002 => "応答がありません（タイムアウト）",
             12007 => "サーバー名を解決できません（URL・ネットワーク接続を確認してください）",
@@ -133,21 +511,50 @@ mod platform {
         unsafe { WinHttpSetOption(h, opt, &v as *const u32 as *const c_void, 4) != 0 }
     }
 
-    /// アプリ全体で 1 つの通信セッション（アプリを閉じるまで使い回す）。
-    /// プロキシの判定と、サーバーとの接続（TLS を含む）を要求ごとにやり直さないので、サーバーにも負担が少ない
-    static SESSION: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+    /// アプリ全体で 1 つの通信セッション。
+    /// プロキシの判定と、サーバーとの接続（TLS を含む）を要求ごとにやり直さないので、サーバーにも負担が少ない。
+    /// ただし前の通信から IDLE_RENEW 以上あいたら、切れているかもしれない接続を捨てて新しくする
+    struct Sess {
+        h: usize,
+        last: Option<Instant>,
+        /// 通信中の要求の数（0 になるまで、捨てたセッションを閉じない）
+        busy: usize,
+        retired: Vec<usize>,
+    }
+    static SESSION: std::sync::Mutex<Sess> = std::sync::Mutex::new(Sess { h: 0, last: None, busy: 0, retired: Vec::new() });
 
-    unsafe fn session() -> Result<H, String> {
+    /// 要求に使うセッションを借りる。2 つ目の値は、使い回しかどうか
+    unsafe fn acquire(force_new: bool) -> Result<(H, bool), String> {
         let mut s = SESSION.lock().unwrap_or_else(|e| e.into_inner());
-        if *s != 0 {
-            return Ok(*s as H);
+        if s.h != 0 && super::should_renew(s.last, Instant::now(), force_new) {
+            let old = s.h;
+            s.retired.push(old);
+            s.h = 0;
         }
+        let reused = s.h != 0;
+        if s.h == 0 {
+            s.h = open_session()? as usize;
+        }
+        s.busy += 1;
+        Ok((s.h as H, reused))
+    }
+
+    /// 借りたセッションを返す。通信中の要求が無くなったら、捨てたセッションを閉じる
+    fn release() {
+        let mut s = SESSION.lock().unwrap_or_else(|e| e.into_inner());
+        s.busy = s.busy.saturating_sub(1);
+        s.last = Some(Instant::now());
+        if s.busy == 0 {
+            for h in s.retired.drain(..) {
+                unsafe { WinHttpCloseHandle(h as H) };
+            }
+        }
+    }
+
+    unsafe fn open_session() -> Result<H, String> {
         let agent = w("EasyMarkdownReview");
-        // Windows 8.1 以降は自動プロキシ（WPAD / 自動構成スクリプト / 手動設定）を使う
-        let mut h = WinHttpOpen(agent.as_ptr(), ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0);
-        if h.is_null() {
-            h = WinHttpOpen(agent.as_ptr(), ACCESS_TYPE_DEFAULT_PROXY, null(), null(), 0);
-        }
+        // プロキシは要求ごとに route_for で決めて設定する（Windows の自動検出に任せると、起動して最初の要求で長く待つことがある）
+        let h = WinHttpOpen(agent.as_ptr(), ACCESS_TYPE_NO_PROXY, null(), null(), 0);
         if h.is_null() {
             return Err(last_error("初期化"));
         }
@@ -155,12 +562,65 @@ mod platform {
         if !set_u32(h, OPTION_SECURE_PROTOCOLS, PROTOCOL_TLS1_2 | PROTOCOL_TLS1_3) {
             set_u32(h, OPTION_SECURE_PROTOCOLS, PROTOCOL_TLS1_2);
         }
-        *s = h as usize;
         Ok(h)
     }
 
+    /// 失敗の内容（画面に出す文）と、Windows のエラーコード
+    struct Fail {
+        message: String,
+        code: u32,
+    }
+
+    fn fail(what: &str) -> Fail {
+        let code = unsafe { GetLastError() };
+        Fail { message: describe(code, what), code }
+    }
+
     pub fn send(method: &str, url: &Url, headers: &[(&str, String)], body: Option<&[u8]>) -> Result<Response, String> {
-        let host = url.host_str().ok_or("ホスト名がありません")?;
+        let t0 = Instant::now();
+        let mut timing = super::Timing::default();
+        let mut retried = false;
+        let mut redetect = false;
+        loop {
+            let (route, from_memory) = route_for(url, &mut timing, redetect);
+            let (session, reused) = unsafe { acquire(retried)? };
+            timing.reused = reused;
+            timing.retried = retried;
+            let r = unsafe { send_once(session, method, url, headers, body, &route, &mut timing) };
+            release();
+            match r {
+                Ok(mut resp) => {
+                    // 返事が来た経路を覚える。遅かったときは、呼び出し側（api.rs）がこの内訳つきで記録する
+                    remember(url, &route);
+                    resp.timing = timing;
+                    return Ok(resp);
+                }
+                Err(f) if super::should_redetect(method, f.code, from_memory, retried) => {
+                    log_failure(method, url, t0, &timing, &f.message);
+                    retried = true;
+                    redetect = true;
+                }
+                Err(f) if super::should_retry(method, f.code, reused, retried) => {
+                    log_failure(method, url, t0, &timing, &f.message);
+                    retried = true;
+                }
+                Err(f) => {
+                    log_failure(method, url, t0, &timing, &f.message);
+                    return Err(f.message);
+                }
+            }
+        }
+    }
+
+    /// 失敗した通信は、どこで待ったかを記録する（遅い原因がサーバー・プロキシ・回線のどこかを調べるため）
+    fn log_failure(method: &str, url: &Url, t0: Instant, t: &super::Timing, err: &str) {
+        let total = t0.elapsed().as_secs_f64();
+        crate::applog::error("GitLab 通信の内訳", &format!("{} {} → {:.1} 秒で失敗：{}（{}）", method, url.path(), total, err, t.describe()));
+    }
+
+    unsafe fn send_once(session: H, method: &str, url: &Url, headers: &[(&str, String)], body: Option<&[u8]>, route: &Route, timing: &mut super::Timing) -> Result<Response, Fail> {
+        let failed = |m: &str| Fail { message: m.to_string(), code: 0 };
+        let host = url.host_str().ok_or_else(|| failed("ホスト名がありません"))?;
         let https = url.scheme() == "https";
         let port = url.port_or_known_default().unwrap_or(if https { 443 } else { 80 });
         let mut object = url.path().to_string();
@@ -168,12 +628,11 @@ mod platform {
             object.push('?');
             object.push_str(q);
         }
-        unsafe {
-            let session = session()?;
+        {
             let whost = w(host);
             let conn = Handle(WinHttpConnect(session, whost.as_ptr(), port, 0));
             if conn.0.is_null() {
-                return Err(last_error("接続"));
+                return Err(fail("接続"));
             }
             let verb = w(method);
             let wobj = w(&object);
@@ -183,8 +642,10 @@ mod platform {
             }
             let req = Handle(WinHttpOpenRequest(conn.0, verb.as_ptr(), wobj.as_ptr(), null(), null(), null(), flags));
             if req.0.is_null() {
-                return Err(last_error("要求の作成"));
+                return Err(fail("要求の作成"));
             }
+            // 経路（プロキシか直接か）。Windows の設定から決め、2 回目からは覚えた結果を使う
+            apply_route(req.0, route);
             // 転送には従わない・Cookie を保存しない・社内プロキシにはログオン資格情報で認証
             set_u32(req.0, OPTION_REDIRECT_POLICY, REDIRECT_POLICY_NEVER);
             set_u32(req.0, OPTION_DISABLE_FEATURE, DISABLE_COOKIES);
@@ -193,7 +654,7 @@ mod platform {
             let mut hdr = String::new();
             for (k, v) in headers {
                 if k.contains(['\r', '\n', ':']) || v.contains(['\r', '\n']) {
-                    return Err("ヘッダーが不正です".into());
+                    return Err(failed("ヘッダーが不正です"));
                 }
                 hdr.push_str(&format!("{}: {}\r\n", k, v));
             }
@@ -205,19 +666,26 @@ mod platform {
             let mut proxy_auth_tried = false;
             loop {
                 let hp = if whdr.is_empty() { null() } else { whdr.as_ptr() };
-                if WinHttpSendRequest(req.0, hp, whdr.len() as u32, bptr, blen, blen, 0) == 0 {
-                    return Err(last_error("送信"));
+                let t = Instant::now();
+                let sent = WinHttpSendRequest(req.0, hp, whdr.len() as u32, bptr, blen, blen, 0);
+                timing.send += t.elapsed();
+                if sent == 0 {
+                    return Err(fail("送信"));
                 }
-                if WinHttpReceiveResponse(req.0, null_mut()) == 0 {
-                    return Err(last_error("受信"));
+                let t = Instant::now();
+                let got = WinHttpReceiveResponse(req.0, null_mut());
+                timing.wait += t.elapsed();
+                if got == 0 {
+                    return Err(fail("受信"));
                 }
                 let mut status: u32 = 0;
                 let mut len: u32 = 4;
                 if WinHttpQueryHeaders(req.0, QUERY_STATUS_CODE | QUERY_FLAG_NUMBER, null(), &mut status as *mut u32 as *mut c_void, &mut len, null_mut()) == 0 {
-                    return Err(last_error("応答の解析"));
+                    return Err(fail("応答の解析"));
                 }
                 if status == 407 && !proxy_auth_tried {
                     proxy_auth_tried = true;
+                    timing.proxy_auth = true;
                     let (mut sup, mut first, mut target) = (0u32, 0u32, 0u32);
                     if WinHttpQueryAuthSchemes(req.0, &mut sup, &mut first, &mut target) != 0 {
                         let scheme = if sup & AUTH_SCHEME_NEGOTIATE != 0 {
@@ -234,8 +702,10 @@ mod platform {
                     }
                 }
                 let headers = raw_headers(req.0);
-                let body = read_body(req.0)?;
-                return Ok(Response { status: status as u16, headers, body });
+                let t = Instant::now();
+                let body = read_body(req.0);
+                timing.body += t.elapsed();
+                return Ok(Response { status: status as u16, headers, body: body?, timing: super::Timing::default() });
             }
         }
     }
@@ -261,25 +731,25 @@ mod platform {
             .collect()
     }
 
-    unsafe fn read_body(h: H) -> Result<Vec<u8>, String> {
+    unsafe fn read_body(h: H) -> Result<Vec<u8>, Fail> {
         let mut out = Vec::new();
         loop {
             let mut avail: u32 = 0;
             if WinHttpQueryDataAvailable(h, &mut avail) == 0 {
-                return Err(last_error("受信"));
+                return Err(fail("受信"));
             }
             if avail == 0 {
                 break;
             }
             let max = crate::limits::max_body_bytes();
             if out.len() + avail as usize > max {
-                return Err(format!("応答が大きすぎます（{}MB 超）", max / 1024 / 1024));
+                return Err(Fail { message: format!("応答が大きすぎます（{}MB 超）", max / 1024 / 1024), code: 0 });
             }
             let start = out.len();
             out.resize(start + avail as usize, 0);
             let mut read: u32 = 0;
             if WinHttpReadData(h, out[start..].as_mut_ptr() as *mut c_void, avail, &mut read) == 0 {
-                return Err(last_error("受信"));
+                return Err(fail("受信"));
             }
             out.truncate(start + read as usize);
             if read == 0 {
@@ -296,5 +766,82 @@ mod platform {
     use tauri::Url;
     pub fn send(_: &str, _: &Url, _: &[(&str, String)], _: Option<&[u8]>) -> Result<Response, String> {
         Err("GitLab 連携は Windows でのみ利用できます".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renew_after_idle() {
+        let now = Instant::now();
+        // 初めての通信・続けての通信は使い回す
+        assert!(!should_renew(None, now, false));
+        assert!(!should_renew(Some(now), now + Duration::from_secs(59), false));
+        // 1 分以上あいたら新しくつなぐ。やり直しのときはいつも新しく
+        assert!(should_renew(Some(now), now + IDLE_RENEW, false));
+        assert!(should_renew(Some(now), now, true));
+    }
+
+    #[test]
+    fn retry_only_stale_get_once() {
+        // 使い回した接続での「応答なし」「切断」は、新しい接続で 1 回だけやり直す
+        for code in [12002, 12030, 12152] {
+            assert!(should_retry("GET", code, true, false), "{code}");
+        }
+        assert!(!should_retry("GET", 12002, true, true), "2 回目はやり直さない");
+        assert!(!should_retry("GET", 12002, false, false), "新しい接続での失敗は、やり直しても同じ");
+        assert!(!should_retry("POST", 12002, true, false), "ログイン（POST）は送り直さない");
+        assert!(!should_retry("GET", 12007, true, false), "名前が引けないのは接続の切れではない");
+        assert!(!should_retry("GET", 12175, true, false), "証明書のエラーはやり直さない");
+    }
+
+    #[test]
+    fn redetect_only_when_remembered_route_fails() {
+        // 覚えた経路で、名前が引けない・接続できない・応答がない・切れたときは、探し直して 1 回だけ送り直す
+        for code in [12002, 12007, 12029, 12030, 12152] {
+            assert!(should_redetect("GET", code, true, false), "{code}");
+        }
+        assert!(!should_redetect("GET", 12029, false, false), "いま探した経路なら、探し直しても同じ");
+        assert!(!should_redetect("GET", 12029, true, true), "送り直しは 1 回だけ");
+        assert!(!should_redetect("POST", 12029, true, false), "ログインは送り直さない");
+        assert!(!should_redetect("GET", 12175, true, false), "証明書のエラーは経路の問題ではない");
+    }
+
+    #[test]
+    fn saved_route_round_trip() {
+        let dir = std::env::temp_dir().join(format!("emr-route-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        use_route_file(dir.join("gitlab-route.json"));
+        let r = SavedRoute { origin: "https://gitlab.example.test:443".into(), proxy: Some("proxy.example.test:8080".into()), bypass: "<local>".into(), how: "自動検出で proxy.example.test:8080 経由".into() };
+        save_route(&r);
+        assert_eq!(load_saved_route("https://gitlab.example.test:443"), Some(r));
+        assert_eq!(load_saved_route("https://other.example.test:443"), None, "別の接続先には使わない");
+        let s = std::fs::read_to_string(dir.join("gitlab-route.json")).unwrap();
+        assert!(!s.to_lowercase().contains("token") && !s.to_lowercase().contains("password"), "認証情報は書かない");
+    }
+
+    #[test]
+    fn proxy_is_chosen_like_browsers() {
+        // 自動構成スクリプト・自動検出が先、次に手動設定、何もなければ直接
+        assert_eq!(proxy_plan(true, false, false), ProxyPlan::Auto);
+        assert_eq!(proxy_plan(false, true, true), ProxyPlan::Auto);
+        assert_eq!(proxy_plan(false, false, true), ProxyPlan::Manual);
+        assert_eq!(proxy_plan(false, false, false), ProxyPlan::Direct);
+        // 探すときの待ち時間は、通常の上限（60 秒）よりずっと短い
+        assert!(PROXY_DETECT_TIMEOUTS.iter().all(|&ms| ms <= 5_000));
+        assert!(PROXY_DETECT_LIMIT <= Duration::from_secs(60), "探すのを待つのは、通常の応答待ちの上限まで");
+    }
+
+    #[test]
+    fn timing_is_described_in_japanese() {
+        let t = Timing { send: Duration::from_millis(100), wait: Duration::from_secs(60), body: Duration::ZERO, reused: true, retried: true, proxy_auth: false, ..Default::default() };
+        let s = t.describe();
+        assert!(s.contains("接続・送信 0.1 秒") && s.contains("応答待ち 60.0 秒") && s.contains("接続を使い回し") && s.contains("新しい接続でやり直し"), "{s}");
+        assert!(Timing::default().describe().contains("新しい接続"));
+        let first = Timing { proxy_detect: Some(Duration::from_millis(3200)), route: "自動検出で見つからず（コード 12180）、直接接続".into(), ..Default::default() };
+        let s = first.describe();
+        assert!(s.starts_with("プロキシの判定 3.2 秒・") && s.ends_with("経路：自動検出で見つからず（コード 12180）、直接接続"), "{s}");
     }
 }

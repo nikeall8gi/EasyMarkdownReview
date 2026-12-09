@@ -23,6 +23,8 @@ const PROJECT: &str = "grp/sub/docs";
 struct Seen {
     method: String,
     target: String,
+    /// プロキシとして受けた要求（GET http://ホスト/パス の形）だったか
+    proxied: bool,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
 }
@@ -560,7 +562,10 @@ fn read_request(s: &mut TcpStream) -> Option<Seen> {
     rd.read_line(&mut line).ok()?;
     let mut parts = line.split_whitespace();
     let method = parts.next()?.to_string();
-    let target = parts.next()?.to_string();
+    let raw = parts.next()?.to_string();
+    // プロキシとして受けたときは、URL の先頭（http://ホスト:ポート）を外してパスだけにする
+    let proxied = raw.starts_with("http://");
+    let target = if proxied { raw.splitn(4, '/').nth(3).map(|p| format!("/{p}")).unwrap_or_else(|| "/".into()) } else { raw };
     let mut headers = Vec::new();
     loop {
         let mut h = String::new();
@@ -576,7 +581,7 @@ fn read_request(s: &mut TcpStream) -> Option<Seen> {
     let len: usize = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-length")).and_then(|(_, v)| v.parse().ok()).unwrap_or(0);
     let mut body = vec![0u8; len];
     rd.read_exact(&mut body).ok()?;
-    Some(Seen { method, target, headers, body })
+    Some(Seen { method, target, proxied, headers, body })
 }
 
 /// 手動確認用：フォルダの一覧の応答を遅らせる（ミリ秒。遅い GitLab で［中止］の効き方を見る）
@@ -644,6 +649,11 @@ fn approved(port: u16) -> Approved {
 }
 
 fn client(port: u16) -> Client {
+    // ログと覚えた経路は、ユーザーのデータフォルダではなく一時フォルダへ
+    let tmp = std::env::temp_dir().join(format!("emr-gitlab-mock-log-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&tmp);
+    emr_lib::applog::use_dir(tmp.clone());
+    http::use_route_file(tmp.join("gitlab-route.json"));
     Client::new(approved(port), Auth::Token(TOKEN.into()))
 }
 
@@ -1159,4 +1169,131 @@ fn over_ten_thousand_changes_on_old_gitlab() {
     let reqs = srv.seen.lock().unwrap().clone();
     assert!(reqs.iter().any(|s| s.target.contains("repository/tree") && s.target.contains("&page=2")), "ページ番号に切り替えていない");
     assert!(reqs.iter().all(|s| !s.target.contains("page_token")));
+}
+
+/// 使い回した接続が知らないうちに切れていた（返事が来ない）とき、新しい接続で 1 回だけやり直して取れる。
+/// 応答待ちの上限（60 秒）まで待つので、手動で実行する：cargo test --release --test gitlab_mock stale -- --ignored
+#[test]
+#[ignore]
+fn stale_connection_is_retried_on_new_connection() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let conns = Arc::new(AtomicUsize::new(0));
+    let c2 = conns.clone();
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            c2.fetch_add(1, Ordering::SeqCst);
+            std::thread::spawn(move || {
+                let mut s = s;
+                // 1 つ目の要求には答え、同じ接続の 2 つ目には黙る（ファイアウォールに切られた接続のふり）
+                if read_request(&mut s).is_some() {
+                    let body = br#"{"version":"16.0.0"}"#;
+                    let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n", body.len());
+                    let _ = s.write_all(body);
+                    let _ = s.flush();
+                }
+                let _ = read_request(&mut s);
+                std::thread::sleep(std::time::Duration::from_secs(600));
+            });
+        }
+    });
+    let c = client(port);
+    assert_eq!(c.version().unwrap().version, "16.0.0");
+    let t = std::time::Instant::now();
+    let v = c.version();
+    let secs = t.elapsed().as_secs();
+    assert_eq!(v.unwrap().version, "16.0.0", "新しい接続でやり直して取れる");
+    assert!((55..100).contains(&secs), "応答待ちの上限 1 回分だけ待つ: {secs} 秒");
+    assert_eq!(conns.load(Ordering::SeqCst), 2, "やり直しは 1 回だけ");
+}
+
+/// しばらく（1 分以上）通信しなかったあとは、切れているかもしれない接続を使わず新しくつなぐので、待たずに取れる。
+/// 1 分待つので、手動で実行する：cargo test --release --test gitlab_mock idle -- --ignored
+#[test]
+#[ignore]
+fn idle_connection_is_renewed_without_waiting() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let conns = Arc::new(AtomicUsize::new(0));
+    let c2 = conns.clone();
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            c2.fetch_add(1, Ordering::SeqCst);
+            std::thread::spawn(move || {
+                let mut s = s;
+                if read_request(&mut s).is_some() {
+                    let body = br#"{"version":"16.0.0"}"#;
+                    let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n", body.len());
+                    let _ = s.write_all(body);
+                    let _ = s.flush();
+                }
+                // 同じ接続の 2 つ目には黙る（しばらく放っておいた接続が切られたふり）
+                let _ = read_request(&mut s);
+                std::thread::sleep(std::time::Duration::from_secs(600));
+            });
+        }
+    });
+    let c = client(port);
+    c.version().unwrap();
+    std::thread::sleep(emr_lib::gitlab::http::IDLE_RENEW + std::time::Duration::from_secs(1));
+    let t = std::time::Instant::now();
+    assert_eq!(c.version().unwrap().version, "16.0.0");
+    assert!(t.elapsed().as_secs() < 5, "新しい接続ですぐ取れる: {:?}", t.elapsed());
+    assert_eq!(conns.load(Ordering::SeqCst), 2);
+}
+
+/// この PC のプロキシの設定で、どの経路に決まり、探すのに何秒かかったかを表示する（手動で実行）：
+/// cargo test --release --test gitlab_mock route -- --ignored --nocapture
+#[test]
+#[ignore]
+fn show_route_and_first_request_timing() {
+    let srv = start(false, 0);
+    let c = client(srv.port);
+    let first = c.get("/api/v4/version").unwrap().timing;
+    let second = c.get("/api/v4/version").unwrap().timing;
+    println!("1 回目: {}", first.describe());
+    println!("2 回目: {}", second.describe());
+    assert!(first.proxy_detect.is_some(), "起動して最初の要求で経路を決める");
+    assert!(second.proxy_detect.is_none(), "2 回目からは覚えた経路を使う");
+    assert!(first.proxy_detect.unwrap().as_secs() <= 20, "探す時間は短く抑える");
+}
+
+/// 社内の GitLab（プロキシ経由でしかつながらない名前）に、前回の経路のプロキシで送る
+fn proxied_client(gitlab_port: u16) -> (Client, String) {
+    let _ = client(gitlab_port);
+    let base = format!("http://gitlab.invalid:{gitlab_port}");
+    (Client::new(approve_with(&base, |_| true).unwrap().unwrap(), Auth::Token(TOKEN.into())), base)
+}
+
+/// 前回つながった経路（プロキシ）を、次の起動ではプロキシを探さずにすぐ使う
+#[test]
+fn saved_proxy_route_is_used_without_detecting() {
+    let srv = start(false, 0);
+    let (c, origin) = proxied_client(srv.port);
+    http::save_route(&http::SavedRoute { origin: origin.clone(), proxy: Some(format!("127.0.0.1:{}", srv.port)), bypass: String::new(), how: "テスト".into() });
+    let r = c.get("/api/v4/version").unwrap();
+    assert!(r.timing.proxy_detect.is_none() && !r.timing.retried, "探さずに送る: {}", r.timing.describe());
+    assert!(r.timing.route.starts_with("前回の経路"), "{}", r.timing.describe());
+    assert!(srv.seen.lock().unwrap().iter().any(|s| s.proxied && s.target == "/api/v4/version"), "プロキシ経由で届く");
+    // 裏で探した結果（この PC ではプロキシが見つからない＝仮の経路）で、使えているプロキシを置き換えない
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let r2 = c.get("/api/v4/version").unwrap();
+    assert!(r2.timing.route.starts_with("前回の経路"), "{}", r2.timing.describe());
+    assert_eq!(http::load_saved_route(&origin).unwrap().proxy, Some(format!("127.0.0.1:{}", srv.port)));
+}
+
+/// 前回の経路のプロキシが止まっていたら、探し直した経路で 1 回だけ送り直す（この PC は直接になり、名前が引けずに失敗する）
+#[test]
+fn dead_saved_proxy_is_redetected_once() {
+    let srv = start(false, 0);
+    let (c, origin) = proxied_client(srv.port);
+    let dead = TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_port = dead.local_addr().unwrap().port();
+    drop(dead);
+    http::save_route(&http::SavedRoute { origin: origin.clone(), proxy: Some(format!("127.0.0.1:{dead_port}")), bypass: String::new(), how: "テスト".into() });
+    let e = c.get("/api/v4/version").unwrap_err();
+    assert!(e.message.contains("サーバー名を解決できません"), "探し直して直接つなぎ、名前が引けない: {}", e.message);
+    let log = std::fs::read_to_string(emr_lib::applog::log_file()).unwrap_or_default();
+    assert!(log.contains("経路：前回の経路（テスト）"), "1 回目は前回の経路");
+    assert!(srv.seen.lock().unwrap().iter().all(|s| !s.target.contains("version") || !s.proxied), "止まったプロキシには届かない");
 }

@@ -1,7 +1,7 @@
 {
   "name": "easy-markdown-review",
   "private": true,
-  "version": "1.6.0",
+  "version": "1.6.1",
   "license": "MIT",
   "description": "Markdown をプレビューで比較・レビューし、コメントを Markdown で書き出す軽量デスクトップアプリ",
   "type": "module",
