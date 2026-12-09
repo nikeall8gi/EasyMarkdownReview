@@ -1,8 +1,8 @@
 /**
- * 履歴・ブランチの流れ：列の幅・絞り込み・「このファイル」の流れ・今のブランチを左端に・プロジェクト切り替え。
+ * 履歴・ブランチの流れ：列の幅・絞り込み・日時の新しい順・今のブランチを左端に・プロジェクト切り替え。
  */
 import { describe, it, expect } from 'vitest';
-import { layoutGraph, simplifyGraph } from '../src/lib/gitGraph';
+import { dateOrder, layoutGraph, simplifyGraph } from '../src/lib/gitGraph';
 import { emptyCommitFilter, fmtCommitDate, isFiltering, matchCommit } from '../src/lib/commitFilter';
 import { COL_MAX, COL_MIN, sanitizeColWidths } from '../src/lib/colWidths';
 import { defaultSettings, mergeSettings } from '../src/lib/settings';
@@ -126,29 +126,32 @@ describe('一部のコミットだけを図にする（線のつなぎ直し）'
   });
 });
 
-describe('ブランチの流れ：このファイル', () => {
-  const v = src('components/GitLabView.svelte');
-  it('「すべて」と「このファイル」を切り替えられる（今の全体の表示も残す）', () => {
-    expect(v).toContain("setGraphScope('all')");
-    expect(v).toContain("setGraphScope('file')");
-    expect(v).toContain('simplifyGraph(all, keep, heads)');
-    expect(v).toMatch(/layoutGraph\(s\.commits, s\.heads, app\.settings\.gitlabGraphPin \? tab\.ref : ''\)/);
+describe('ブランチの流れ：日時の新しい順', () => {
+  const T = (id: string, date: string, ...parentIds: string[]) => ({ id, parentIds, committedDate: date });
+  it('サーバーの順がばらばらでも、日時の新しい順に並べ直す', () => {
+    // 同じ日の中で時刻が古い順に返ってきた
+    const list = [T('a', '2026-12-08T09:00:00+09:00'), T('b', '2026-12-08T12:00:00+09:00'), T('c', '2026-12-07T18:00:00+09:00'), T('d', '2026-12-08T15:00:00+09:00')];
+    expect(dateOrder(list).map((c) => c.id)).toEqual(['d', 'b', 'a', 'c']);
   });
-  it('サーバーに優しく：読み込んだ範囲の日時だけを、順番に・5 ページまで問い合わせる', () => {
-    const f = v.slice(v.indexOf('async function loadGraphFile'), v.indexOf('function setHistView'));
-    expect(f).toMatch(/for \(let page = 1; page <= 5; page\+\+\)/);
-    expect(f).toContain('await run(');
-    expect(f).not.toContain('Promise.all');
-    // 取得済みの範囲なら問い合わせない
-    expect(f).toMatch(/Date\.parse\(prev\.since\) <= Date\.parse\(since\)\) return/);
-    // 待っている間に選び直したら古い結果は捨てる
-    expect(f).toMatch(/tab\.project !== project \|\| tab\.filePath\.trim\(\) !== path\) return/);
-    // サンプル画面は通信しない
-    expect(f).toContain('tab.demo');
+  it('子は必ず親より上（親の日時が新しくても）', () => {
+    const list = [T('p', '2026-12-08T12:00:00Z'), T('k', '2026-12-08T10:00:00Z', 'p'), T('x', '2026-12-08T11:00:00Z')];
+    const ids = dateOrder(list).map((c) => c.id);
+    expect(ids.indexOf('k')).toBeLessThan(ids.indexOf('p'));
+    expect(ids).toHaveLength(3);
   });
-  it('API：すべてのブランチ・パス・期間で問い合わせる', () => {
-    expect(src('lib/api.ts')).toContain("invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_file_commits_all', { project, path, since, until, page })");
-    expect(src('lib/devmock.ts')).toContain("'gitlab_file_commits_all'");
+  it('日時が同じものは元の順のまま・一覧の外の親は無視・元の一覧は書き換えない', () => {
+    const list = [T('a', '2026-12-08T10:00:00Z', 'zz'), T('b', '2026-12-08T10:00:00Z')];
+    expect(dateOrder(list).map((c) => c.id)).toEqual(['a', 'b']);
+    expect(list.map((c) => c.id)).toEqual(['a', 'b']);
+  });
+  it('ブランチの流れとファイルの履歴に使い、「このファイル」「すべて」の切り替えは無い', () => {
+    const v = src('components/GitLabView.svelte');
+    expect(v).toContain('tab.graph = dateOrder(g.list);');
+    expect(v).toContain('tab.commits = dateOrder(c.list);');
+    expect(v).not.toContain('setGraphScope');
+    expect(v).not.toContain('loadGraphFile');
+    expect(v).toContain("layoutGraph(s.commits, s.heads, app.settings.gitlabGraphPin ? tab.ref : '')");
+    expect(src('lib/api.ts')).not.toContain('gitlab_file_commits_all');
   });
 });
 
@@ -158,9 +161,9 @@ describe('左右を個別に指定：プロジェクトを開き直したとき'
     const op = v.slice(v.indexOf('async function openProject'), v.indexOf('/** 左右を個別に指定の画面'));
     expect(op).toContain("tab.free = { l: { ref: tab.ref, path: '', sha: '' }, r: { ref: tab.ref, path: '', sha: '' } };");
     expect(op).toContain('freeView?.reset();');
-    expect(op).toContain('tab.graphFile = undefined;');
+    expect(op).toContain('tab.graph = undefined;');
   });
-  it('フォルダー・ファイルの一覧はプロジェクトごとに分けて覚え、古い結果は捨てる', () => {
+  it('フォルダ・ファイルの一覧はプロジェクトごとに分けて覚え、古い結果は捨てる', () => {
     const f = src('components/GitLabFreeCompare.svelte');
     expect(f).toContain('const fkey = (ref: string) => `${tab.project}\\n${ref}`;');
     expect(f).toContain('const lkey = (ref: string, d: string) => `${tab.project}\\n${ref}\\n${d}`;');
@@ -183,24 +186,24 @@ describe('左右を個別に指定：ブランチを変えたとき', () => {
     // 新しいブランチの履歴を勝手に取りに行かない
     expect(pick).not.toContain('loadCommits');
   });
-  it('ファイルの一覧は、まだ選んでいなければ先頭のフォルダーから（反対側のフォルダーへは飛ばない）', () => {
+  it('ファイルの一覧は、まだ選んでいなければ先頭のフォルダから（反対側のフォルダへは飛ばない）', () => {
     const of = f.slice(f.indexOf('async function openFiles'), f.indexOf('function closeFiles'));
     expect(of).toContain('dir = parentFolder(side(k).path);');
     expect(of).not.toContain("side(k === 'l' ? 'r' : 'l').path");
   });
 });
 
-describe('フォルダーのアイコンはいつもの黄色', () => {
-  it('GitLab のツリー・左右を個別に指定の一覧・フォルダー比較で同じ色', () => {
+describe('フォルダのアイコンはいつもの黄色', () => {
+  it('GitLab のツリー・左右を個別に指定の一覧・フォルダ比較で同じ色', () => {
     expect(src('components/GitLabView.svelte')).toContain('<Icon name="folder" size={16} class="ic-folder" />');
     expect(src('components/GitLabFreeCompare.svelte')).toContain("class={o.kind === 'dir' ? 'ic-folder' : ''}");
     expect(src('components/FolderCompareView.svelte')).toContain("class={e.isDir ? 'ic-folder' : ''}");
   });
 });
 
-describe('GitLab のフォルダー比較：変わったフォルダーだけ読む', () => {
-  it('中身がすべて同じフォルダーは「フォルダー内はすべて同一」の 1 行', () => {
-    expect(src('lib/folderCsv.ts')).toContain("e.isDir && e.status === 'identical' ? 'フォルダー内はすべて同一' : STATUS_LABEL[e.status]");
+describe('GitLab のフォルダ比較：変わったフォルダだけ読む', () => {
+  it('中身がすべて同じフォルダは「フォルダ内はすべて同一」の 1 行', () => {
+    expect(src('lib/folderCsv.ts')).toContain("e.isDir && e.status === 'identical' ? 'フォルダ内はすべて同一' : STATUS_LABEL[e.status]");
     expect(src('components/FolderCompareView.svelte')).toContain('{statusLabel(e)}');
   });
 });

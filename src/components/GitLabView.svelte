@@ -2,8 +2,8 @@
   /**
    * GitLab 画面：リポジトリ上のファイルの版どうし、またはマージリクエストの変更前後を比較する。
    * - 接続先は設定の GitLab の URL だけ。初回の通信の前に Rust 側の承認ダイアログが出る
-   * - フォルダーツリーは開いたフォルダーの 1 階層ずつ取得する（clone しない・全体を読まない）
-   * - フォルダー比較は、比べるフォルダー以下の一覧だけを取得する（ファイルの中身は取得しない）
+   * - フォルダツリーは開いたフォルダの 1 階層ずつ取得する（clone しない・全体を読まない）
+   * - フォルダ比較は、比べるフォルダ以下の一覧だけを取得する（ファイルの中身は取得しない）
    * - 取得した内容はタブに保持し、タブを切り替えても再取得しない
    */
   import { onMount } from 'svelte';
@@ -15,7 +15,7 @@
   import { extMatches, filterTree, isMarkdownName, nameMatcher, type ExtFilter } from '../lib/fileFilter';
   import FileFilterBar from './FileFilterBar.svelte';
   import GraphCell from './GraphCell.svelte';
-  import { branchKind, graphColor, layoutGraph, simplifyGraph } from '../lib/gitGraph';
+  import { branchKind, dateOrder, graphColor, layoutGraph, simplifyGraph } from '../lib/gitGraph';
   import { emptyCommitFilter, fmtCommitDate, isFiltering, matchCommit, type CommitFilter } from '../lib/commitFilter';
   import { dragColumn } from '../lib/colWidths';
   import { changeKind, changeLabel, mrChangesCsv, mrCsvFileName } from '../lib/gitlabCsv';
@@ -209,7 +209,6 @@
     tab.mrs = null;
     tab.mr = null;
     tab.graph = undefined;
-    tab.graphFile = undefined;
     tab.heads = {};
     // 左右を個別に指定：前のプロジェクトのブランチ・ファイル・コミットは使えないので、新しいプロジェクトの既定のブランチから選び直す
     tab.free = { l: { ref: tab.ref, path: '', sha: '' }, r: { ref: tab.ref, path: '', sha: '' } };
@@ -237,10 +236,10 @@
     forgetBranches();
     await loadBranches();
     if (tab.mode === 'file') {
-      // 開いているフォルダーだけ読み直す（無くなったフォルダーは閉じる）
+      // 開いているフォルダだけ読み直す（無くなったフォルダは閉じる）
       const opened = ['', ...tab.expanded.filter((p) => tab.tree[p])];
       tab.tree = {};
-      busy = 'フォルダーを取得中';
+      busy = 'フォルダを取得中';
       try {
         for (const p of opened) {
           try {
@@ -258,10 +257,7 @@
         if (tab.commits.some((c) => c.id === keep[0])) tab.leftRef = keep[0];
         if (tab.commits.some((c) => c.id === keep[1])) tab.rightRef = keep[1];
       }
-      if (tab.histView === 'graph' && tab.graph) {
-        tab.graphFile = undefined;
-        await loadGraph();
-      }
+      if (tab.histView === 'graph' && tab.graph) await loadGraph();
     } else if (tab.mode === 'free') freeView?.reload();
     else {
       await loadMrs();
@@ -287,49 +283,15 @@
     if (!r) return;
     // 前のページと重なったコミットは入れない。新しいコミットが 1 件も無ければ、続きは無いとみなす
     const g = more ? appendNew(tab.graph ?? [], r.commits) : { list: r.commits, added: r.commits.length };
-    tab.graph = g.list;
+    // GitLab は日時の順に返さないことがあるので、新しい順（子は親より上）にそろえる
+    tab.graph = dateOrder(g.list);
     tab.graphMore = r.hasMore && g.added > 0;
     tab.graphPage = page;
-    if (!more) tab.graphFile = undefined;
-    if (tab.graphScope === 'file') await loadGraphFile();
-  }
-
-  /** 読み込んだブランチの流れの中で一番古いコミットの日時 */
-  const oldestDate = (list: { committedDate: string }[]) =>
-    list.reduce((m, c) => (m && Date.parse(m) <= Date.parse(c.committedDate) ? m : c.committedDate), '');
-
-  /**
-   * 「このファイル」の流れ：読み込んだブランチの流れの範囲（日時）で、選んだファイルを変更したコミットを取る。
-   * まだ取っていない古い範囲だけを問い合わせる（ふつうは 1 回。多いときも順番に 5 ページまで）
-   */
-  async function loadGraphFile() {
-    const path = tab.filePath.trim();
-    const all = tab.graph ?? [];
-    if (!path || !all.length || tab.demo) return;
-    const since = oldestDate(all);
-    const prev = tab.graphFile?.path === path ? tab.graphFile : undefined;
-    if (prev && prev.since && Date.parse(prev.since) <= Date.parse(since)) return;
-    const project = tab.project;
-    const ids = new Set(prev?.ids ?? []);
-    for (let page = 1; page <= 5; page++) {
-      const r = await run('このファイルのコミットを取得中', () => api.gitlabFileCommitsAll(project, path, since, prev?.since ?? '', page));
-      // 待っている間にプロジェクト・ファイルを選び直したら、古い結果は捨てる
-      if (!r || tab.project !== project || tab.filePath.trim() !== path) return;
-      for (const c of r.commits) ids.add(c.id);
-      if (!r.hasMore || !r.commits.length) break;
-    }
-    tab.graphFile = { path, ids: [...ids], since };
   }
 
   function setHistView(v: 'file' | 'graph') {
     tab.histView = v;
     if (v === 'graph' && !tab.graph && tab.project && tab.ref) loadGraph();
-    else if (v === 'graph' && tab.graphScope === 'file') loadGraphFile();
-  }
-
-  function setGraphScope(v: 'all' | 'file') {
-    tab.graphScope = v;
-    if (v === 'file' && tab.graph) loadGraphFile();
   }
 
   // ------------------------------------------------------------------ 絞り込み（読み込んだ分の中で。通信しない）
@@ -341,23 +303,14 @@
   }
   const histRows = $derived(filtering ? tab.commits.filter((c) => matchCommit(c, filter)) : tab.commits);
 
-  /** 選んだファイルを変更したコミット（すべてのブランチ。取れていなければ今のブランチの履歴） */
-  const fileCommitIds = $derived.by(() => {
-    const ids = new Set(tab.commits.map((c) => c.id));
-    if (tab.graphFile && tab.graphFile.path === tab.filePath.trim()) for (const id of tab.graphFile.ids) ids.add(id);
-    return ids;
-  });
-  /** 「このファイル」の流れ（ファイルを選んでいないときは何も出さない） */
-  const fileScope = $derived(tab.graphScope === 'file');
-  const fileReady = $derived(!!tab.filePath.trim() && (tab.demo || tab.graphFile?.path === tab.filePath.trim()));
+  /** 選択中のファイルを変更したコミット（今のブランチの履歴。● で示す） */
+  const fileCommitIds = $derived(new Set(tab.commits.map((c) => c.id)));
 
-  /** ブランチの流れ：出すコミット（このファイル・絞り込み）と図の配置。隠したコミットを飛ばして線をつなぎ直す */
+  /** ブランチの流れ：出すコミット（絞り込み）と図の配置。隠したコミットを飛ばして線をつなぎ直す */
   const graphView = $derived.by(() => {
     const all = tab.graph ?? [];
     const heads = tab.heads ?? {};
-    let keep: Set<string> | null = null;
-    if (fileScope) keep = fileReady ? fileCommitIds : new Set();
-    if (filtering) keep = new Set(all.filter((c) => (!keep || keep.has(c.id)) && matchCommit(c, filter, heads[c.id])).map((c) => c.id));
+    const keep = filtering ? new Set(all.filter((c) => matchCommit(c, filter, heads[c.id])).map((c) => c.id)) : null;
     const s = keep ? simplifyGraph(all, keep, heads) : { commits: all, heads };
     return { commits: s.commits, layout: layoutGraph(s.commits, s.heads, app.settings.gitlabGraphPin ? tab.ref : '') };
   });
@@ -393,9 +346,9 @@
   const graphCols = $derived([colW('graph.flow', flowW), colW('graph.text', 0), colW('graph.date', 150), colW('graph.author', 120)]);
 
 
-  // ------------------------------------------------------------------ フォルダーツリー
+  // ------------------------------------------------------------------ フォルダツリー
   async function loadTree(path: string) {
-    const r = await run('フォルダーを取得中', () => api.gitlabTree(tab.project, tab.ref, path));
+    const r = await run('フォルダを取得中', () => api.gitlabTree(tab.project, tab.ref, path));
     if (r) tab.tree[path] = r;
   }
 
@@ -482,7 +435,7 @@
   }
 
   async function toggle(item: GitLabTreeItem) {
-    // フォルダーには履歴が無いので、前に選んだファイルの履歴は消す
+    // フォルダには履歴が無いので、前に選んだファイルの履歴は消す
     if (tab.filePath) {
       tab.filePath = '';
       clearHistory();
@@ -495,7 +448,7 @@
     }
   }
 
-  /** 表示する行（開いているフォルダーの中身を並べる） */
+  /** 表示する行（開いているフォルダの中身を並べる） */
   const rows = $derived(
     filterTree(
       '',
@@ -515,14 +468,14 @@
   function treeMenu(e: MouseEvent, it: GitLabTreeItem) {
     if (it.kind === 'tree') {
       e.preventDefault();
-      app.openMenu(e.clientX, e.clientY, [{ label: 'このフォルダーを左右のコミットで比較', icon: 'folderCompare', action: () => compareFolderAt(it.path) }]);
+      app.openMenu(e.clientX, e.clientY, [{ label: 'フォルダ比較（左右のコミット）', icon: 'folderCompare', action: () => compareFolderAt(it.path) }]);
       return;
     }
     if (it.kind !== 'blob') return;
     e.preventDefault();
     app.openMenu(e.clientX, e.clientY, [
-      { label: '履歴を表示して比較', icon: 'compare', action: () => pickFile(it.path) },
-      { label: `${tab.ref} の内容をプレビュー`, icon: 'book', action: () => previewAt(tab.ref, it.path) },
+      { label: '履歴表示', icon: 'compare', action: () => pickFile(it.path) },
+      { label: `プレビュー（${tab.ref}）`, icon: 'book', action: () => previewAt(tab.ref, it.path) },
     ]);
   }
 
@@ -538,15 +491,14 @@
     // 待っている間にプロジェクト・ブランチ・ファイルを選び直したら、古い結果は捨てる
     if (!r || tab.project !== project || tab.ref !== ref || tab.filePath.trim() !== path) return;
     const c = more ? appendNew(tab.commits, r.commits) : { list: r.commits, added: r.commits.length };
-    tab.commits = c.list;
+    tab.commits = dateOrder(c.list);
     tab.commitsMore = r.hasMore && c.added > 0;
     tab.commitsPage = page;
-    if (!more && tab.histView === 'graph' && tab.graphScope === 'file') await loadGraphFile();
     if (!more) {
       // 既定：1 つ前の版 ⇔ 最新の版
       tab.rightRef = tab.commits[0]?.id ?? '';
       tab.leftRef = tab.commits[1]?.id ?? tab.commits[0]?.id ?? '';
-      if (tab.commits.length === 0) error = 'このブランチでは、このファイルの履歴が見つかりません（パスを確認してください）';
+      if (tab.commits.length === 0) error = '選択中のファイルの履歴が、このブランチにありません（パスを確認してください）';
     }
   }
 
@@ -589,7 +541,7 @@
     if (sha) await app.openPreview(gitlabDocPath(tab.project, sha, path));
   }
 
-  /** 左右の版で、フォルダーの中身（サブフォルダーも）を比べる。消えたフォルダー・増えたフォルダーも 1 行で分かる */
+  /** 左右の版で、フォルダの中身（サブフォルダも）を比べる。消えたフォルダ・増えたフォルダも 1 行で分かる */
   async function compareFolderAt(path: string) {
     if (demoOnly()) return;
     const [l, r] = [tab.leftRef.trim(), tab.rightRef.trim()];
@@ -675,7 +627,7 @@
     void back;
   }
 
-  /** マージ先と変更後の版で、変更のあったフォルダーを比べる（消えたフォルダー・増えたフォルダーも 1 行で分かる） */
+  /** マージ先と変更後の版で、変更のあったフォルダを比べる（消えたフォルダ・増えたフォルダも 1 行で分かる） */
   async function compareMrFolders() {
     if (demoOnly()) return;
     const mr = tab.mr;
@@ -810,7 +762,7 @@
         <p class="note muted">ID・パスワードは保存しません。ログインはアプリを閉じるまで有効です。2 要素認証を使っている場合などは、アクセストークンを使ってください。</p>
       {/if}
       <div class="row">
-        <button class="btn small" disabled={!urlInput.trim()} onclick={check}><Icon name="refresh" size={16} />接続を確認</button>
+        <button class="btn small" disabled={!urlInput.trim()} onclick={check}><Icon name="refresh" size={16} />接続確認</button>
         {#if checkMsg}<span class="okmsg"><Icon name="check" size={16} />{checkMsg}</span>{/if}
       </div>
       <p class="note muted sec"><Icon name="shield" size={16} /><span>最初に通信するときに承認ダイアログが出ます。承認はこの接続先だけに、アプリを閉じるまで有効です。送るのはプロジェクト名・パス・ハッシュ・ブランチ名と認証情報だけで、開いている文書の内容やコメントは送りません。社内プロキシと証明書は Windows の設定をそのまま使います。</span></p>
@@ -829,11 +781,11 @@
       data-tour="gitlab-project"
     />
     <button class="btn primary small" disabled={!ready || !tab.project.trim() || !!busy} onclick={openProject}>開く</button>
-    <button class="btn small" disabled={!ready || !tab.project.trim() || !!busy} title="画面に出ているブランチ・フォルダー・履歴・マージリクエストを GitLab から取り直します" data-tour="gitlab-reload" onclick={reloadAll}><Icon name="refresh" size={16} />更新</button>
+    <button class="btn small" disabled={!ready || !tab.project.trim() || !!busy} title="画面に出ているブランチ・フォルダ・履歴・マージリクエストを GitLab から取り直します" data-tour="gitlab-reload" onclick={reloadAll}><Icon name="refresh" size={16} />更新</button>
     <span class="sp"></span>
     <div class="seg" role="tablist" data-tour="gitlab-mode">
-      <button class="btn small" class:on={tab.mode === 'file'} role="tab" aria-selected={tab.mode === 'file'} onclick={() => ((tab.mode = 'file'), tab.project && tab.ref && !tab.tree[''] && loadTree(''))}><Icon name="compare" size={16} />ファイルを比較</button>
-      <button class="btn small" class:on={tab.mode === 'free'} role="tab" aria-selected={tab.mode === 'free'} title="左右で別々のブランチ・ファイル・コミットを選んで比べます" onclick={() => (tab.mode = 'free')}><Icon name="swap" size={16} />左右を個別に指定</button>
+      <button class="btn small" class:on={tab.mode === 'file'} role="tab" aria-selected={tab.mode === 'file'} onclick={() => ((tab.mode = 'file'), tab.project && tab.ref && !tab.tree[''] && loadTree(''))}><Icon name="compare" size={16} />ファイル比較</button>
+      <button class="btn small" class:on={tab.mode === 'free'} role="tab" aria-selected={tab.mode === 'free'} title="左右で別々のブランチ・ファイル・コミットを選んで比べます" onclick={() => (tab.mode = 'free')}><Icon name="swap" size={16} />左右個別指定</button>
       <button class="btn small" class:on={tab.mode === 'mr'} role="tab" aria-selected={tab.mode === 'mr'} onclick={() => ((tab.mode = 'mr'), tab.project && tab.ref && !tab.mrs && loadMrs())}><Icon name="merge" size={16} />マージリクエスト</button>
     </div>
   </section>
@@ -928,20 +880,16 @@
         <div class="row">
           <label for="gl-path">ファイル</label>
           <input id="gl-path" class="input grow" spellcheck="false" placeholder="docs/仕様書.md（左のツリーから選べます）" bind:value={tab.filePath} onkeydown={(e) => e.key === 'Enter' && loadHistory()} />
-          <button class="btn small" disabled={!tab.filePath.trim() || !!busy} onclick={() => loadHistory()}>履歴を表示</button>
+          <button class="btn small" disabled={!tab.filePath.trim() || !!busy} onclick={() => loadHistory()}>履歴表示</button>
         </div>
         <div class="row">
           <div class="seg" role="tablist" aria-label="一覧の表示">
-            <button class="btn small" class:on={(tab.histView ?? 'file') === 'file'} role="tab" aria-selected={(tab.histView ?? 'file') === 'file'} onclick={() => setHistView('file')}>このファイルの履歴</button>
+            <button class="btn small" class:on={(tab.histView ?? 'file') === 'file'} role="tab" aria-selected={(tab.histView ?? 'file') === 'file'} onclick={() => setHistView('file')}>選択中のファイルの履歴</button>
             <button class="btn small" class:on={tab.histView === 'graph'} role="tab" aria-selected={tab.histView === 'graph'} onclick={() => setHistView('graph')} data-tour="gitlab-graph"><Icon name="branch" size={16} />ブランチの流れ</button>
           </div>
           {#if tab.histView === 'graph'}
-            <div class="seg" role="radiogroup" aria-label="流れに出すコミット" data-tour="gitlab-graph-scope">
-              <button class="btn small" class:on={!fileScope} role="radio" aria-checked={!fileScope} title="すべてのブランチのコミット" onclick={() => setGraphScope('all')}>すべて</button>
-              <button class="btn small" class:on={fileScope} role="radio" aria-checked={fileScope} title="選んだファイルを変更したコミットだけ（すべてのブランチ）" onclick={() => setGraphScope('file')}>このファイル</button>
-            </div>
-            <label class="chk small" title="今のブランチの流れを一番左の 1 本にします"><input type="checkbox" checked={app.settings.gitlabGraphPin} onchange={(e) => app.update('gitlabGraphPin', e.currentTarget.checked)} />{tab.ref || '今のブランチ'} を左端に</label>
-            {#if !fileScope}<span class="muted small">● ＝ 選んだファイルを変更</span>{/if}
+            <label class="chk small" title="今のブランチの流れを一番左の 1 本にします"><input type="checkbox" checked={app.settings.gitlabGraphPin} onchange={(e) => app.update('gitlabGraphPin', e.currentTarget.checked)} />{tab.ref || '今のブランチ'} を左端に固定</label>
+            <span class="muted small">● 選択中のファイルを変更したコミット</span>
           {/if}
           {#if filtering}
             <span class="sp"></span>
@@ -968,10 +916,10 @@
               </thead>
               <tbody>
                 {#each graphView.commits as c, i (c.id)}
-                  <tr class:l={tab.leftRef === c.id} class:r={tab.rightRef === c.id} class:touch={!fileScope && fileCommitIds.has(c.id)}>
+                  <tr class:l={tab.leftRef === c.id} class:r={tab.rightRef === c.id} class:touch={fileCommitIds.has(c.id)}>
                     <td><input type="radio" name="gl-left-g" aria-label="左にする" checked={tab.leftRef === c.id} onchange={() => (tab.leftRef = c.id)} /></td>
                     <td><input type="radio" name="gl-right-g" aria-label="右にする" checked={tab.rightRef === c.id} onchange={() => (tab.rightRef = c.id)} /></td>
-                    <td class="gcell"><GraphCell row={graphView.layout.rows[i]} width={graphView.layout.maxWidth} mark={fileScope || fileCommitIds.has(c.id)} /></td>
+                    <td class="gcell"><GraphCell row={graphView.layout.rows[i]} width={graphView.layout.maxWidth} mark={fileCommitIds.has(c.id)} /></td>
                     <td class="title" title={c.title}>
                       {#each tab.heads?.[c.id] ?? [] as b}<span class="brl" class:cur={b === tab.ref} style="background:{graphColor(branchKind(b))}">{b}</span>{/each}
                       <code>{c.shortId || c.id.slice(0, 8)}</code>
@@ -981,7 +929,7 @@
                     <td class="cut" title={c.authorName}>{c.authorName}</td>
                   </tr>
                 {:else}
-                  <tr><td colspan="6" class="muted pad">{!tab.graph ? '読み込み中…' : fileScope && !tab.filePath.trim() ? '左のツリーでファイルを選ぶと、そのファイルを変更したコミットだけを出します' : fileScope && !fileReady ? '読み込み中…' : filtering ? '条件に合うコミットがありません（読み込んだ分の中）' : 'コミットがありません'}</td></tr>
+                  <tr><td colspan="6" class="muted pad">{!tab.graph ? '読み込み中…' : filtering ? '条件に合うコミットがありません（読み込んだ分の中）' : 'コミットがありません'}</td></tr>
                 {/each}
               </tbody>
             </table>
@@ -1032,8 +980,8 @@
         <div class="row acts">
           <button class="btn primary" disabled={!tab.filePath.trim() || !tab.leftRef.trim() || !tab.rightRef.trim() || !!busy} onclick={compareVersions}><Icon name="compare" size={16} />比較</button>
           <button class="btn" disabled={!tab.filePath.trim() || !tab.rightRef.trim() || !!busy} onclick={compareWithLocal}>手元のファイルと比較…</button>
-          <button class="btn subtle" disabled={!tab.filePath.trim() || !tab.rightRef.trim() || !!busy} onclick={() => previewAt(tab.rightRef, tab.filePath.trim())}><Icon name="book" size={16} />右のコミットをプレビュー</button>
-          <button class="btn" disabled={!tab.leftRef.trim() || !tab.rightRef.trim() || !!busy} title="左右のコミットで、選んだファイルのフォルダー（未選択ならリポジトリ全体）を比べます。消えたフォルダーも分かります" onclick={() => compareFolderAt(parentFolder(tab.filePath.trim()))}><Icon name="folderCompare" size={16} />フォルダー比較</button>
+          <button class="btn subtle" disabled={!tab.filePath.trim() || !tab.rightRef.trim() || !!busy} onclick={() => previewAt(tab.rightRef, tab.filePath.trim())}><Icon name="book" size={16} />右のプレビュー</button>
+          <button class="btn" disabled={!tab.leftRef.trim() || !tab.rightRef.trim() || !!busy} title="左右のコミットで、選んだファイルのフォルダ（未選択ならリポジトリ全体）を比べます。消えたフォルダも分かります" onclick={() => compareFolderAt(parentFolder(tab.filePath.trim()))}><Icon name="folderCompare" size={16} />フォルダ比較</button>
         </div>
       </div>
     </div>
@@ -1071,7 +1019,7 @@
             <strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong>
             {@render mrMeta(tab.mr.mr)}
             <span class="muted small">{tab.mr.mr.sourceBranch} → {tab.mr.mr.targetBranch}　比較：<code>{tab.mr.baseSha.slice(0, 8)}</code>（マージ先）⇔ <code>{tab.mr.headSha.slice(0, 8)}</code>（変更後）</span>
-            {#if mrOverLimit}<span class="muted small" title="GitLab の差分は {tab.mr.mr.changesCount} ファイルで打ち切られるため、内容の変わったフォルダーだけを調べて全件を求めました">GitLab の差分の上限（{tab.mr.mr.changesCount}）を超えたため、変わったフォルダーを調べて全件を求めました。中身が同じまま移動したファイルは名前変更として表示します</span>{/if}
+            {#if mrOverLimit}<span class="muted small" title="GitLab の差分は {tab.mr.mr.changesCount} ファイルで打ち切られるため、内容の変わったフォルダだけを調べて全件を求めました">GitLab の差分の上限（{tab.mr.mr.changesCount}）を超えたため、変わったフォルダを調べて全件を求めました。中身が同じまま移動したファイルは名前変更として表示します</span>{/if}
           </div>
           <FileFilterBar idPrefix="gl-mr" {ext} bind:name={mrName} onExt={setExt} />
           <div class="tablewrap">
@@ -1100,10 +1048,10 @@
             </table>
           </div>
           <div class="row acts">
-            <button class="btn primary" disabled={selectedChange < 0 || !!busy} onclick={() => changes[selectedChange] && openChange(changes[selectedChange])}><Icon name="compare" size={16} />選んだファイルを比較</button>
-            <button class="btn" disabled={!changes.some((c) => isMd(c.newPath) || isMd(c.oldPath)) || !!busy} onclick={openAllChanges}>Markdown をすべて開く</button>
-            <button class="btn" disabled={changes.length === 0 || !!busy} title="表示中の一覧（番号・変更ファイル・状態）を保存します" onclick={exportChangesCsv}><Icon name="export" size={16} />CSV に書き出す…</button>
-            <button class="btn" disabled={!!busy} title="マージ先と変更後で、変更のあったフォルダーを比べます。消えたフォルダー・増えたフォルダーも分かります" onclick={compareMrFolders}><Icon name="folderCompare" size={16} />フォルダー比較</button>
+            <button class="btn primary" disabled={selectedChange < 0 || !!busy} onclick={() => changes[selectedChange] && openChange(changes[selectedChange])}><Icon name="compare" size={16} />選択中のファイルを比較</button>
+            <button class="btn" disabled={!changes.some((c) => isMd(c.newPath) || isMd(c.oldPath)) || !!busy} onclick={openAllChanges}>Markdown を一括で開く</button>
+            <button class="btn" disabled={changes.length === 0 || !!busy} title="表示中の一覧（番号・変更ファイル・状態）を保存します" onclick={exportChangesCsv}><Icon name="export" size={16} />CSV 出力…</button>
+            <button class="btn" disabled={!!busy} title="マージ先と変更後で、変更のあったフォルダを比べます。消えたフォルダ・増えたフォルダも分かります" onclick={compareMrFolders}><Icon name="folderCompare" size={16} />フォルダ比較</button>
             <span class="muted small">ダブルクリックでも比較を開きます</span>
           </div>
         {:else}

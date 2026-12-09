@@ -26,9 +26,9 @@
   };
 
   async function compareFolders() {
-    const a = await api.pickPaths(true, false, '左側（旧）のフォルダーを選択');
+    const a = await api.pickPaths(true, false, '左側（旧）のフォルダを選択');
     if (!a[0]) return;
-    const b = await api.pickPaths(true, false, '右側（新）のフォルダーを選択');
+    const b = await api.pickPaths(true, false, '右側（新）のフォルダを選択');
     if (b[0]) app.openFolderCompare(a[0], b[0]);
   }
 
@@ -75,7 +75,7 @@
         </button>
         <button class="act" onclick={compareFolders}>
           <Icon name="folderCompare" size={26} />
-          <strong>2 つのフォルダーを比較</strong>
+          <strong>2 つのフォルダを比較</strong>
           <span class="muted">変わったファイルを一覧に</span>
         </button>
         <button class="act" onclick={() => app.openGitLab()}>

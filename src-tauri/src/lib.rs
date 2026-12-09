@@ -107,7 +107,6 @@ pub fn run() {
             gitlab::cmd::gitlab_resolve,
             gitlab::cmd::gitlab_file_commits,
             gitlab::cmd::gitlab_all_commits,
-            gitlab::cmd::gitlab_file_commits_all,
             gitlab::cmd::gitlab_folder_files,
             gitlab::cmd::gitlab_read_file,
             gitlab::cmd::gitlab_merge_requests,

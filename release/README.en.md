@@ -179,7 +179,7 @@ Read an exported file (`名前_レビュー_日付.md`, i.e. name_review_date.md
 
 ![Review cycle](images/review-cycle.svg)
 
-- Use the **import button** (↑ icon) below the comment list: pick one of the files found, or **［ファイルを選んで取り込む…］ (Choose a file…)** / **［フォルダーを選んで探す…］ (Search a folder…)**.
+- Use the **import button** (↑ icon) below the comment list: pick one of the files found, or **［ファイルを選んで取り込む…］ (Choose a file…)** / **［フォルダを選んで探す…］ (Search a folder…)**.
 - In a comparison, the same menu lets you choose whether the comments go on the **left (old) or right (new)**. Each quoted passage is searched for again in the new document; if it is not found, the comment goes on its original line number.
 - The same comment is never imported twice. Importing again updates **only the status and the response** from the file, so if someone edits the 状態 (Status) and 対応 (Response) columns of the table directly, those changes are picked up.
 - In Settings → ［過去の指摘］ (Earlier comments) you can choose to **search automatically when a file is opened**, the **folder to save to and search** (also where exports are saved), and **which side to attach to in a comparison**.
@@ -207,9 +207,13 @@ Read an exported file (`名前_レビュー_日付.md`, i.e. name_review_date.md
 
 ## 9. Comparing folders
 
-Choose two folders to list each file as **相違 (Different) / 左のみ (Left only) / 右のみ (Right only) / 同一 (Identical)**. Double-click a row to open the comparison for that file.
+Choose two folders to list each file as **差異 (Different) / 左のみ (Left only) / 右のみ (Right only) / 同一 (Identical)**. Double-click a row to open the comparison for that file.
 
-Type in the **［名前で絞り込み］ (Filter by name)** box at the top to show only items whose file name, or relative path including folders (for example `仕様/設計書.md`), contains the text. Case-insensitive. `*` matches any text and `?` any single character, as in `仕様*.md`. Separate words with spaces to show only items that contain all of them. It combines with the Different / Left only / Right only / Identical buttons, and `Esc` clears it.
+- **Folder levels**: when sorted by the ［フォルダ］ (Folder) column, folders are shown as headings with their contents **indented**. Click ▾ on a heading to collapse it and ▸ to expand it, or use `←` and `→`.
+- **Going into and up from folders**: double-click a folder row to compare inside it in the same tab. **［親フォルダ］ (Parent folder)** (or `Backspace`) goes back up one level. Local folders go up as far as the root folders (the folders you first chose); GitLab goes up to the top of the repository.
+- **Which results to show**: untick **［☑ 差異］［☑ 左のみ］［☑ 右のみ］［☑ 同一］** to hide those rows. Only the ticked results are shown.
+
+Type in the **［名前で絞り込み］ (Filter by name)** box at the top to show only items whose file name, or relative path including folders (for example `仕様/設計書.md`), contains the text. Case-insensitive. `*` matches any text and `?` any single character, as in `仕様*.md`. Separate words with spaces to show only items that contain all of them. It combines with the Different / Left only / Right only / Identical checkboxes, and `Esc` clears it.
 
 The **［拡張子］ (Extension)** box to its left chooses which files to compare: **Markdown only / All files / Specify extensions…**. For "Specify extensions…", type `md, txt, csv` separated by commas or spaces and press `Enter`. Changing the extensions re-compares only those files; other files are not read.
 
@@ -225,7 +229,7 @@ Compare files on your in-house GitLab **without cloning** (only the files you ne
 2. Choose how to sign in.
    - **Access token**: in GitLab, create a token with the `read_api` scope under User settings → Access tokens, paste it and click ［保存］ (Save). It is stored in Windows **Credential Manager**, so you don't need to enter it again.
    - **ID and password**: sign in with your GitLab user ID and password. **The ID and password are not saved**; you are signed out when the app closes. If you use two-factor authentication, or your administrator has disabled this method, use an access token.
-3. Click ［接続を確認］ (Test connection). When the GitLab version and your user name appear, you are ready.
+3. Click ［接続確認］ (Test connection). When the GitLab version and your user name appear, you are ready.
 
 **Before the first request, an approval dialog shows where the app will connect and what it will send.** Click ［許可して接続］ (Allow and connect) to allow that one server until the app closes. In-house proxies and certificates come from your Windows settings.
 
@@ -236,43 +240,42 @@ To keep the load on the GitLab server low, requests are sent one at a time, and 
 ### Comparing from a file's history
 
 1. Enter the project as `group/subgroup/repo` in ［プロジェクト］ (Project) and click ［開く］ (Open). Projects you have opened before are suggested.
-2. In ［ファイルを比較］ (Compare files), choose a file in the folder tree on the left. Each folder is fetched one level at a time when you open it, and opening a folder clears the history of the file chosen before. Changing ［ブランチ］ (Branch) switches to that branch's tree and history. The ［ブランチ］ button opens a list of all branches; narrow it with the box at the top of the list and pick one (no typing in). The boxes above the tree filter by extension (including "Specify extensions…") and by name.
-3. The commits that changed the file are listed on the right, newest first. **Choose the commits to compare in the 左 (Left) and 右 (Right) columns** and click ［比較］ (Compare). The default is "previous ⇔ latest".
-   - Switch to **［ブランチの流れ］ (Branch graph)** at the top right to see commits from all branches as a **graph of branches and merges** (main, develop, feature, release, hotfix and so on). Branch tips get a name label, and **commits that changed the chosen file are a filled ●**. You can choose 左 and 右 here too. It shows 100 commits at a time; ［さらに読み込む］ (Load more) shows the next ones.
-   - ［このファイル］ (This file) in the branch graph shows **only the commits that changed the chosen file**, from all branches, as a graph. Commits in between are skipped and the lines are joined, which also makes it easy to choose the two sides for a folder compare. ［すべて］ (All) goes back to the graph of the whole repository.
-   - With **"〇〇 を左端に" (Put 〇〇 on the left)** checked, the current branch (the one chosen in ［ブランチ］) becomes **the leftmost line**.
+2. In ［ファイル比較］ (Compare files), choose a file in the folder tree on the left. Each folder is fetched one level at a time when you open it, and opening a folder clears the history of the file chosen before. Changing ［ブランチ］ (Branch) switches to that branch's tree and history. The ［ブランチ］ button opens a list of all branches; narrow it with the box at the top of the list and pick one (no typing in). The boxes above the tree filter by extension (including "Specify extensions…") and by name.
+3. The commits that changed the file are listed on the right under ［選択中のファイルの履歴］ (History of the selected file), newest first. **Choose the commits to compare in the 左 (Left) and 右 (Right) columns** and click ［比較］ (Compare). The default is "previous ⇔ latest".
+   - Switch to **［ブランチの流れ］ (Branch graph)** at the top right to see commits from all branches as a **graph of branches and merges** (main, develop, feature, release, hotfix and so on). Commits are listed **newest first** (a child is always above its parent). Branch tips get a name label, and **commits that changed the selected file are a filled ●**. You can choose 左 and 右 here too. It shows 100 commits at a time; ［さらに読み込む］ (Load more) shows the next ones.
+   - With **"〇〇 を左端に固定" (Keep 〇〇 on the left)** checked, the current branch (the one chosen in ［ブランチ］) becomes **the leftmost line**.
    - **Drag the right edge of a column header** to change the column width. Double-click to reset it.
    - The **second row of the list** filters by date (for example `2024/05`), author and content (title, hash, branch name). It searches what is already loaded, so it does not talk to GitLab. ［解除］ (Clear) resets it.
    - You can also type a hash (short is fine), branch name or tag directly into ［左（旧）］ (Left, old) and ［右（新）］ (Right, new).
    - ［手元のファイルと比較…］ (Compare with a local file…) compares a file on your PC with the GitLab file.
-   - ［右のコミットをプレビュー］ (Preview the right commit) lets you read the document at that commit.
+   - ［右のプレビュー］ (Preview the right commit) lets you read the document at that commit.
 
 ### Comparing different branches, files or commits on each side
 
 You can compare things that **differ in branch, file and commit on each side**, such as `docs/仕様.md` in one commit of release/1.0 against `docs/新仕様.md` in another commit of feature/x.
 
-1. Switch to ［左右を個別に指定］ (Choose each side).
+1. Switch to ［左右個別指定］ (Choose each side).
 2. For left (old) and right (new), choose **［ブランチ］ (Branch) → ［ファイル］ (File) → ［コミット］ (Commit)** in that order from the lists. No typing in.
-   - Choose ［ファイル］ by browsing folders; only the folders you open are read. Narrow by name with the box at the top, or use ［サブフォルダーも探す］ (Search subfolders too) to search the whole branch. When you choose a file on the left and the right is empty, the same file is filled in on the right. On a side with no file chosen yet, the list opens at the top folder.
+   - Choose ［ファイル］ by browsing folders; only the folders you open are read. Narrow by name with the box at the top, or use ［サブフォルダも検索］ (Search subfolders too) to search the whole branch. When you choose a file on the left and the right is empty, the same file is filled in on the right. On a side with no file chosen yet, the list opens at the top folder.
    - **Changing ［ブランチ］ empties the file and commit on that side.** Nothing from the previous branch is kept, so choose the file again.
    - ［コミット］ lists the commits on that branch that changed the file, newest first. The default is the latest.
-3. Click ［比較］ (Compare). ［左右を入れ替え］ (Swap sides) swaps the two sides.
+3. Click ［比較］ (Compare). ［左右入れ替え］ (Swap sides) swaps the two sides.
 
 **Drag the border between the two sides** to change their widths. Double-click to reset it. The same works in ［マージリクエスト］ (Merge requests). If long branch names are cut off in a list, widen the left side.
 
 ### Viewing a merge request's changes
 
 1. Switch to ［マージリクエスト］ (Merge requests) to list open merge requests. You can switch to ［マージ済み］ (Merged) or ［すべて］ (All) and search by title. Each row shows the **author (name and @username), created date and updated date** (merged date for merged ones).
-2. Choose one to see the changed files (modified, added, deleted, renamed) **with numbers**, and the count in the list header. While filtered it shows "shown / total". **Double-click** to open the comparison "merge base ⇔ latest in the merge request". If GitLab fails to compute the diff for a large merge request, the changed files are worked out again from a comparison of the merge base and the latest commit. **There is no limit on the number of files.** GitLab stops its diff at 1,000 files ("1000+"); when that happens, only the folders whose contents changed are checked to find every file, and unchanged folders are not read. A notice appears above the list in that case. The list shows 2,000 at a time, with ［さらに表示］ (Show more) and ［すべて表示］ (Show all) for the rest. ［Markdown をすべて開く］ (Open all Markdown) opens every changed Markdown file in tabs.
-3. ［CSV に書き出す…］ (Export CSV…) asks where to save and writes the shown list (file number, changed file, status) as CSV. The numbers match the screen, and when filtered by extension or name only the shown files are written. It opens directly in Excel. File names starting with `=` and the like get a leading `'` so Excel does not treat them as formulas.
+2. Choose one to see the changed files (modified, added, deleted, renamed) **with numbers**, and the count in the list header. While filtered it shows "shown / total". **Double-click** to open the comparison "merge base ⇔ latest in the merge request". If GitLab fails to compute the diff for a large merge request, the changed files are worked out again from a comparison of the merge base and the latest commit. **There is no limit on the number of files.** GitLab stops its diff at 1,000 files ("1000+"); when that happens, only the folders whose contents changed are checked to find every file, and unchanged folders are not read. A notice appears above the list in that case. The list shows 2,000 at a time, with ［さらに表示］ (Show more) and ［すべて表示］ (Show all) for the rest. ［Markdown を一括で開く］ (Open all Markdown) opens every changed Markdown file in tabs.
+3. ［CSV 出力…］ (Export CSV…) asks where to save and writes the shown list (file number, changed file, status) as CSV. The numbers match the screen, and when filtered by extension or name only the shown files are written. It opens directly in Excel. File names starting with `=` and the like get a leading `'` so Excel does not treat them as formulas.
 
 ### Comparing GitLab folders
 
 Check whether **whole folders disappeared or appeared** between merge requests or commits.
 
-1. Choose a merge request in ［マージリクエスト］ (Merge requests) and click **［フォルダー比較］ (Folder compare)**. It compares the changed folder (one level above the folder shared by the changed files) at the merge base and at the latest commit.
-   - In ［ファイルを比較］ (Compare files), choose the ［左（旧）］ and ［右（新）］ commits and click ［フォルダー比較］. It compares the folder of the chosen file, or the whole repository if no file is chosen. You can also right-click a folder in the tree → ［このフォルダーを左右のコミットで比較］ (Compare this folder between the two commits).
-2. The result appears on the same screen as [9. Comparing folders](#9-comparing-folders), as Different / Left only / Right only / Identical. **A folder that exists on only one side is one row**, so "左側のみ" (Left only) means the folder was removed and "右側のみ" (Right only) means it was added. **Folders whose files are all identical are also one row** (フォルダー内はすべて同一, all identical). Double-click a folder row to look inside; double-click a file row to open the comparison of the two commits.
+1. Choose a merge request in ［マージリクエスト］ (Merge requests) and click **［フォルダ比較］ (Folder compare)**. It compares the changed folder (one level above the folder shared by the changed files) at the merge base and at the latest commit.
+   - In ［ファイル比較］ (Compare files), choose the ［左（旧）］ and ［右（新）］ commits and click ［フォルダ比較］. It compares the folder of the chosen file, or the whole repository if no file is chosen. You can also right-click a folder in the tree → ［フォルダ比較（左右のコミット）］ (Folder compare between the two commits).
+2. The result appears on the same screen as [9. Comparing folders](#9-comparing-folders), as Different / Left only / Right only / Identical. **A folder that exists on only one side is one row**, so "左のみ" (Left only) means the folder was removed and "右のみ" (Right only) means it was added. **Folders whose files are all identical are also one row** (フォルダ内はすべて同一, all identical). Double-click a folder row to go inside in the same tab (［親フォルダ］ goes back); double-click a file row to open the comparison of the two commits.
    - **Only folders whose contents changed are read.** GitLab gives every folder an ID derived from its contents, so folders with the same ID on both sides are not opened. Even with hundreds of thousands of files, it finishes quickly when little has changed.
    - To check the files of a removed folder, click **［ファイルを表示］ (Show files)** on its row. Its files are added to the list as "Left only". **［すべてのファイルを表示］ (Show all files)** at the top fetches every one-sided folder, one at a time. Files inside folders are fetched only when you click, so just comparing puts no load on the server.
    - The **CSV button** at the top right saves the shown list with number, relative path and result. Filters and sort order stay as on screen. It opens directly in Excel.
@@ -297,7 +300,7 @@ In ［設定］ (Settings) → ［Windows 連携］ (Windows integration) you ca
 | 左側として選択 (Select as left) | Remember this as the left (old) side of a comparison |
 | 比較 (Compare) | Compare with the remembered left side. With two files (or two folders) selected, compares those two |
 | プレビューで開く (Open in preview) | Open one document in the preview |
-| フォルダーツリーで開く (Open in folder tree) | Show it in the tree on the left |
+| フォルダツリーで開く (Open in folder tree) | Show it in the tree on the left |
 
 On Windows 11 these are under "Show more options" (`Shift+F10`).
 Windows does not let apps pin themselves to the taskbar. Right-click the Start menu icon and choose "Pin to taskbar".
@@ -326,7 +329,7 @@ Open with ［ツール］ (Tools) → ［設定］ (Settings) or `Ctrl+,` and ch
 | Mermaid 図 (Mermaid diagrams) | Automatic fixes on or off, diagram look |
 | Windows 連携 (Windows integration) | Right-click menu, Start menu and desktop shortcut |
 | セキュリティ (Security) | Network blocking status and the number of blocked requests |
-| バージョン情報 (About) | Versions of the app, the bundled Mermaid and WebView2, and where data is stored (［フォルダーを開く］ (Open folder) shows it in File Explorer) |
+| バージョン情報 (About) | Versions of the app, the bundled Mermaid and WebView2, and where data is stored (［フォルダを開く］ (Open folder) shows it in File Explorer) |
 
 You can also change text size with `Ctrl` + mouse wheel, or `Ctrl+=` / `Ctrl+-` / `Ctrl+0`.
 
@@ -352,6 +355,7 @@ You can also change text size with `Ctrl` + mouse wheel, or `Ctrl+=` / `Ctrl+-` 
 | `Ctrl+F` / `F3` / `Shift+F3` | Find / find next / find previous |
 | `Ctrl+H` | Replace (edit mode) |
 | `Ctrl+G` | Go to line |
+| `Backspace` | Up one folder (folder compare) |
 | `Ctrl+S` | Save (edit mode) |
 | `Ctrl+Shift+P` | Open the preview in a separate window |
 | `Ctrl+B` / `Ctrl+Shift+M` | Show or hide the folder tree / comment list |
@@ -387,7 +391,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | A diagram is not shown | The error and the original text are shown above the diagram. Check that automatic fixes are on in ［設定］ (Settings) → ［Mermaid 図］ (Mermaid diagrams) |
 | Cannot connect to GitLab | Check the URL in ［接続設定］ (Connection settings), the address you open in a browser. For "証明書を確認できません" (Cannot verify the certificate), check with your IT department that the in-house certificate is registered in Windows; for "サーバーに接続できません" (Cannot connect to the server), check the proxy settings |
 | GitLab history says the file is not in this commit | The file was deleted or renamed in that commit, or the commit is on another branch without the file. Choose a commit marked ● |
-| GitLab says "多すぎて取得できません" (Too many to fetch) | There are more than 300,000 files and folders (2,000,000 in large memory mode). Enter the folder to compare (for example `docs/仕様`) in the ［フォルダー］ (Folder) box at the top and press `Enter`. On a PC with 16 GB or more, setting Settings → メモリ (Memory) to 大容量 (Large) raises the limit |
+| GitLab says "多すぎて取得できません" (Too many to fetch) | There are more than 300,000 files and folders (2,000,000 in large memory mode). Enter the folder to compare (for example `docs/仕様`) in the ［フォルダ］ (Folder) box at the top and press `Enter`. On a PC with 16 GB or more, setting Settings → メモリ (Memory) to 大容量 (Large) raises the limit |
 | A GitLab fetch takes long | The progress bar shows the count and time left. Click ［中止］ (Cancel) to stop it |
 | I want the error details | ［設定］ (Settings) → ［バージョン情報］ (About) → エラーログ (Error log) → ［ファイルを開く］ (Open file). GitLab responses (HTTP status and body) are recorded too |
 | GitLab says "認証に失敗しました" (Authentication failed) | Check the access token's expiry and scope (`read_api`), or sign in again in ［接続設定］ (Connection settings) |
@@ -423,7 +427,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 - Added a ［更新］ (Refresh) button to the GitLab screen. Click it to fetch again after new commits land on a branch
 - Fewer and faster requests to GitLab. Connections are reused and lists are paged through once each in a lighter way
-- In Choose each side, files are now chosen by browsing folders. The list for the whole branch is fetched only when ［サブフォルダーも探す］ (Search subfolders too) is clicked
+- In Choose each side, files are now chosen by browsing folders. The list for the whole branch is fetched only when ［サブフォルダも探す］ (Search subfolders too) is clicked
 - For merge requests with more than 1,000 changes, only folders whose contents changed are read to find every file
 - ［中止］ (Cancel) now works at once. A cancelled fetch no longer starts running in the background when another fetch begins
 - Reworded the term 版 (version) to コミット (commit) and similar

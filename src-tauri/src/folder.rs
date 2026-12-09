@@ -83,7 +83,7 @@ pub struct FolderCompareResult {
     pub elapsed_ms: u64,
 }
 
-/// 片側の項目（フォルダーかどうかと、サイズ・更新日時）
+/// 片側の項目（フォルダかどうかと、サイズ・更新日時）
 #[derive(Clone, Debug)]
 pub(crate) struct Item {
     pub is_dir: bool,
@@ -231,8 +231,8 @@ pub fn compare_folders(left: &Path, right: &Path, opts: &FolderCompareOptions) -
     })
 }
 
-/// 両側の一覧を相対パスで突き合わせて結果の行を作る（ローカル・GitLab のフォルダー比較で共通）。
-/// 両側にあるフォルダーは行を出さずに中を比べ、片側にしか無いフォルダーはその 1 行だけ出す（WinMerge と同じ）。
+/// 両側の一覧を相対パスで突き合わせて結果の行を作る（ローカル・GitLab のフォルダ比較で共通）。
+/// 両側にあるフォルダは行を出さずに中を比べ、片側にしか無いフォルダはその 1 行だけ出す（WinMerge と同じ）。
 /// same: 両側にあるファイルの中身が同じか
 pub(crate) fn merge_entries(lmap: &BTreeMap<String, Item>, rmap: &BTreeMap<String, Item>, mut same: impl FnMut(&str) -> Result<bool, String>) -> (Vec<FolderEntry>, Summary) {
     let mut keys: Vec<&String> = lmap.keys().chain(rmap.keys()).collect();
@@ -374,7 +374,7 @@ mod tests {
         assert_eq!(status_of(&res, "image.png"), Some(&EntryStatus::LeftOnly));
         assert_eq!(status_of(&res, "arc.tar.gz"), Some(&EntryStatus::LeftOnly));
         assert_eq!(status_of(&res, "same.md"), None, "指定外の拡張子は比較しない");
-        assert_eq!(status_of(&res, "only_left"), Some(&EntryStatus::LeftOnly), "フォルダーは表示する");
+        assert_eq!(status_of(&res, "only_left"), Some(&EntryStatus::LeftOnly), "フォルダは表示する");
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! 使う API:
 //! - ファイル（特定コミット）: `GET /projects/:id/repository/files/:path/raw?ref=:sha`
 //! - ファイルの履歴: `GET /projects/:id/repository/commits?ref_name=&path=`
-//! - フォルダーの中身: `GET /projects/:id/repository/tree?ref=&path=`（開いたフォルダーの 1 階層だけ。フォルダー比較のときだけ `recursive=true` でサブフォルダーまで）
+//! - フォルダの中身: `GET /projects/:id/repository/tree?ref=&path=`（開いたフォルダの 1 階層だけ。フォルダ比較のときだけ `recursive=true` でサブフォルダまで）
 //! - マージリクエスト: `GET /projects/:id/merge_requests`・`/merge_requests/:iid`・`/merge_requests/:iid/diffs`（失敗時は `/changes`・`/repository/compare`）
 //! - ログイン（ID・パスワード）: `POST /oauth/token`（grant_type=password）
 
@@ -16,7 +16,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tauri::Url;
 
-/// 1 回の一覧取得でたどるページ数の上限（巨大なフォルダーでも際限なく取得しない）
+/// 1 回の一覧取得でたどるページ数の上限（巨大なフォルダでも際限なく取得しない）
 pub const MAX_PAGES: u32 = 50;
 /// 「なし」を表すハッシュ（追加・削除されたファイルの反対側）
 pub const NULL_SHA: &str = "0000000000000000000000000000000000000000";
@@ -355,8 +355,8 @@ fn next_page_token(r: &Response) -> Option<String> {
     None
 }
 
-/// コミットのハッシュで指定したフォルダーの一覧は変わらないので覚えておき、同じ要求を GitLab に二度送らない
-/// （キー：接続先・プロジェクト・ハッシュ・フォルダー・サブフォルダーまでか）
+/// コミットのハッシュで指定したフォルダの一覧は変わらないので覚えておき、同じ要求を GitLab に二度送らない
+/// （キー：接続先・プロジェクト・ハッシュ・フォルダ・サブフォルダまでか）
 static TREE_CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<Vec<TreeItem>>>>> = std::sync::Mutex::new(None);
 /// 覚えておく項目数の上限（超えたら忘れる）
 const TREE_CACHE_MAX: usize = 400_000;
@@ -448,7 +448,7 @@ impl Client {
         serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))
     }
 
-    /// ページ分割された一覧をすべて（上限 MAX_PAGES ページ）取得する（ブランチ・フォルダーの 1 階層など、小さな一覧用）
+    /// ページ分割された一覧をすべて（上限 MAX_PAGES ページ）取得する（ブランチ・フォルダの 1 階層など、小さな一覧用）
     fn get_all<T: DeserializeOwned>(&self, path_and_query: &str) -> Result<Vec<T>, ApiError> {
         let p = Pages { per_page: 100, max_pages: Some(MAX_PAGES), max_items: usize::MAX, stage: None, hint: None, keyset: false };
         self.get_pages(path_and_query, &p).map(|(items, _)| items)
@@ -586,7 +586,7 @@ impl Client {
         Ok(list)
     }
 
-    /// 覚えておいたフォルダーの一覧のキー（ハッシュで指定したときだけ。ブランチ名は中身が変わるので覚えない）
+    /// 覚えておいたフォルダの一覧のキー（ハッシュで指定したときだけ。ブランチ名は中身が変わるので覚えない）
     fn cache_key(&self, project: &str, git_ref: &str, path: &str, recursive: bool) -> Option<String> {
         is_full_sha(git_ref).then(|| format!("{}|{}|{}|{}|{}", self.approved.base().as_str(), project, git_ref.to_lowercase(), path, recursive))
     }
@@ -610,7 +610,7 @@ impl Client {
         }
     }
 
-    /// フォルダーの 1 階層だけを、GitLab の返したまま取得する（その版に無いフォルダーは 404）
+    /// フォルダの 1 階層だけを、GitLab の返したまま取得する（その版に無いフォルダは 404）
     fn tree_level(&self, project: &str, git_ref: &str, path: &str) -> Result<Vec<TreeItem>, ApiError> {
         let path = check_path(path)?;
         let key = self.cache_key(project, git_ref, &path, false);
@@ -627,7 +627,7 @@ impl Client {
         Ok(items)
     }
 
-    /// フォルダーの 1 階層だけを取得（フォルダーが先、名前順）
+    /// フォルダの 1 階層だけを取得（フォルダが先、名前順）
     pub fn tree(&self, project: &str, git_ref: &str, path: &str) -> Result<Vec<TreeItem>, ApiError> {
         let mut items = self.tree_level(project, git_ref, path)?;
         items.retain(|i| i.kind == "tree" || i.kind == "blob");
@@ -640,8 +640,8 @@ impl Client {
         self.get_json(&format!("/api/v4/projects/{}/repository/commits/{}", Self::proj(project)?, encode_component(check_ref(git_ref)?)))
     }
 
-    /// フォルダー以下をサブフォルダーまですべて取得する（フォルダー比較用）。
-    /// 取り切れないほど多いときは、途中までの一覧で比べない（消えたと誤って出さない）ようエラーにする。その版に無いフォルダーは空
+    /// フォルダ以下をサブフォルダまですべて取得する（フォルダ比較用）。
+    /// 取り切れないほど多いときは、途中までの一覧で比べない（消えたと誤って出さない）ようエラーにする。その版に無いフォルダは空
     pub fn tree_all(&self, project: &str, git_ref: &str, path: &str, stage: &str) -> Result<Vec<TreeItem>, ApiError> {
         self.tree_all_hint(project, git_ref, path, Some(stage), None)
     }
@@ -662,7 +662,7 @@ impl Client {
         let pages = Pages { per_page: 100, max_pages: None, max_items: max, stage, hint, keyset: true };
         match self.get_pages::<TreeItem>(&q, &pages) {
             Ok((_, true)) => Err(ApiError::from(format!(
-                "ファイルとフォルダーが多すぎて取得できません。取得できるのは {} 件までです{}。比べるフォルダーを絞ってください",
+                "ファイルとフォルダが多すぎて取得できません。取得できるのは {} 件までです{}。比べるフォルダを絞ってください",
                 max,
                 if crate::limits::large() || !crate::limits::large_available() { "" } else { "。設定の「メモリ」を大容量にすると増やせます" }
             ))),
@@ -675,7 +675,7 @@ impl Client {
         }
     }
 
-    /// 2 つの版（ブランチ・タグ・ハッシュ）の同じフォルダーを比べる。ファイルの中身は blob の ID で比べる（中身は取得しない）
+    /// 2 つの版（ブランチ・タグ・ハッシュ）の同じフォルダを比べる。ファイルの中身は blob の ID で比べる（中身は取得しない）
     pub fn compare_folders(&self, project: &str, left_ref: &str, right_ref: &str, path: &str, opts: &FolderCompareOptions) -> Result<FolderCompareResult, ApiError> {
         let start = std::time::Instant::now();
         let path = check_path(path)?;
@@ -686,43 +686,43 @@ impl Client {
         let (l, r) = (sha(left_ref)?, sha(right_ref)?);
         let (lt, rt, same) = self.folders_changed(project, &l, &r, &path)?;
         if lt.is_empty() && rt.is_empty() {
-            return Err(ApiError::from(if path.is_empty() { "左右どちらにもファイルがありません".to_string() } else { format!("左右どちらにもフォルダー「{}」がありません", path) }));
+            return Err(ApiError::from(if path.is_empty() { "左右どちらにもファイルがありません".to_string() } else { format!("左右どちらにもフォルダ「{}」がありません", path) }));
         }
         let project = check_project(project)?;
         let roots = (doc_path(project, &l, &path), doc_path(project, &r, &path));
         Ok(super::compare::compare_trees(&lt, &rt, &same, &path, opts, roots, start.elapsed().as_millis() as u64))
     }
 
-    /// フォルダー比較で片側にしか無いフォルダーの中のファイル（押したときだけ取る）。
-    /// そのフォルダー以下だけをまとめて取る（要求はおおよそ「中のファイル数 ÷ 100」回。読んだ一覧はコミットごとに覚える）。
-    /// base：比べているフォルダー、rel：その中の、片側にしか無いフォルダー。left：左（旧）にだけあるか
+    /// フォルダ比較で片側にしか無いフォルダの中のファイル（押したときだけ取る）。
+    /// そのフォルダ以下だけをまとめて取る（要求はおおよそ「中のファイル数 ÷ 100」回。読んだ一覧はコミットごとに覚える）。
+    /// base：比べているフォルダ、rel：その中の、片側にしか無いフォルダ。left：左（旧）にだけあるか
     pub fn folder_files(&self, project: &str, sha: &str, base: &str, rel: &str, left: bool, opts: &FolderCompareOptions) -> Result<Vec<crate::folder::FolderEntry>, ApiError> {
         let base = check_path(base)?;
         let rel = check_path(rel)?;
         if rel.is_empty() {
-            return Err(ApiError::from("フォルダーを指定してください".to_string()));
+            return Err(ApiError::from("フォルダを指定してください".to_string()));
         }
         let full = if base.is_empty() { rel.clone() } else { format!("{}/{}", base, rel) };
-        let items = self.tree_all_hint(project, sha, &full, Some("フォルダー内のファイルを取得中"), None)?;
+        let items = self.tree_all_hint(project, sha, &full, Some("フォルダ内のファイルを取得中"), None)?;
         let under = |i: &TreeItem| i.path.len() > full.len() + 1 && i.path.starts_with(&full) && i.path.as_bytes()[full.len()] == b'/';
         let items: Vec<TreeItem> = items.into_iter().filter(under).collect();
         Ok(super::compare::one_side_files(&items, &base, opts, left))
     }
 
-    /// フォルダー比較のための、左右のフォルダーの突き合わせ（サブフォルダーまで全部は読まない）。
-    /// GitLab はフォルダーにも中身から決まる ID を付けるので、左右で ID が同じフォルダーは中身もすべて同じ。
-    /// そのフォルダーは中を読まずに「同じフォルダー」として返し、ID が違うフォルダーだけ中へ進む。
-    /// 要求は「変わったフォルダーの数」くらいで済む（1 つずつ順番に送る。読んだ一覧はコミットごとに覚える）。
-    /// 返すもの：読んだフォルダーの直下の項目（左・右）と、中身が同じフォルダーのパス
+    /// フォルダ比較のための、左右のフォルダの突き合わせ（サブフォルダまで全部は読まない）。
+    /// GitLab はフォルダにも中身から決まる ID を付けるので、左右で ID が同じフォルダは中身もすべて同じ。
+    /// そのフォルダは中を読まずに「同じフォルダ」として返し、ID が違うフォルダだけ中へ進む。
+    /// 要求は「変わったフォルダの数」くらいで済む（1 つずつ順番に送る。読んだ一覧はコミットごとに覚える）。
+    /// 返すもの：読んだフォルダの直下の項目（左・右）と、中身が同じフォルダのパス
     fn folders_changed(&self, project: &str, left: &str, right: &str, base: &str) -> Result<(Vec<TreeItem>, Vec<TreeItem>, Vec<String>), ApiError> {
-        const STAGE: &str = "変わったフォルダーを調べています";
+        const STAGE: &str = "変わったフォルダを調べています";
         let level = |r: &str, dir: &str| match self.tree_level(project, r, dir) {
             Err(e) if e.status == Some(404) => Ok(Vec::new()),
             x => x,
         };
         let (mut lt, mut rt, mut same) = (Vec::new(), Vec::new(), Vec::new());
         let mut todo = vec![base.to_string()];
-        // 調べたフォルダー。同じフォルダーを二度調べない（GitLab がフォルダーの指定を無視して同じ一覧を返しても、終わらなくなることはない）
+        // 調べたフォルダ。同じフォルダを二度調べない（GitLab がフォルダの指定を無視して同じ一覧を返しても、終わらなくなることはない）
         let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut done = 0u64;
         self.report(STAGE, 0, None);
@@ -733,20 +733,20 @@ impl Client {
             if !visited.insert(dir.clone()) {
                 continue;
             }
-            // そのフォルダーの直下の項目だけを見る（パスが合わない項目は GitLab の誤り）
+            // そのフォルダの直下の項目だけを見る（パスが合わない項目は GitLab の誤り）
             let inside = |i: &TreeItem| i.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("") == dir;
             let l: Vec<TreeItem> = level(left, &dir)?.into_iter().filter(inside).collect();
             let r: Vec<TreeItem> = level(right, &dir)?.into_iter().filter(inside).collect();
             let rm: std::collections::HashMap<&str, &TreeItem> = r.iter().map(|i| (i.name.as_str(), i)).collect();
             for li in l.iter().filter(|i| i.kind == "tree") {
-                // 比べないフォルダー（node_modules など）は中を読まない
+                // 比べないフォルダ（node_modules など）は中を読まない
                 if crate::docio::SKIP_DIRS.contains(&li.name.as_str()) {
                     continue;
                 }
                 match rm.get(li.name.as_str()) {
                     Some(o) if o.kind == "tree" && !li.id.is_empty() && o.id == li.id => same.push(li.path.clone()),
                     Some(o) if o.kind == "tree" => todo.push(li.path.clone()),
-                    // 片側にしか無いフォルダーは 1 行で出すので、中は読まない
+                    // 片側にしか無いフォルダは 1 行で出すので、中は読まない
                     _ => {}
                 }
             }
@@ -756,7 +756,7 @@ impl Client {
             let max = crate::limits::max_list_items();
             if lt.len().max(rt.len()) > max {
                 return Err(ApiError::from(format!(
-                    "変わったファイルとフォルダーが多すぎて比べられません。比べられるのは {} 件までです{}。比べるフォルダーを絞ってください",
+                    "変わったファイルとフォルダが多すぎて比べられません。比べられるのは {} 件までです{}。比べるフォルダを絞ってください",
                     max,
                     if crate::limits::large() || !crate::limits::large_available() { "" } else { "。設定の「メモリ」を大容量にすると増やせます" }
                 )));
@@ -793,35 +793,6 @@ impl Client {
         Ok(CommitPage { commits, has_more })
     }
 
-    /// すべてのブランチのうち、ファイルを変更したコミット（新しい順・1 ページ 100 件）。
-    /// ブランチの流れを「このファイル」だけにするときに使う。since・until（コミットの日時）で、読み込んだ範囲だけを取る
-    pub fn file_commits_all(&self, project: &str, path: &str, since: &str, until: &str, page: u32) -> Result<CommitPage, ApiError> {
-        let path = check_path(path)?;
-        if path.is_empty() {
-            return Err(ApiError::from("ファイルのパスを指定してください".to_string()));
-        }
-        let mut q = format!(
-            "/api/v4/projects/{}/repository/commits?all=true&path={}&per_page=100&page={}",
-            Self::proj(project)?,
-            encode_component(&path),
-            page.max(1)
-        );
-        for (k, v) in [("since", since), ("until", until)] {
-            let v = v.trim();
-            if v.is_empty() {
-                continue;
-            }
-            if v.len() > 40 || !v.chars().all(|c| c.is_ascii_digit() || "-:+.TZ".contains(c)) {
-                return Err(ApiError::from("日時の形式が正しくありません".to_string()));
-            }
-            q.push_str(&format!("&{}={}", k, encode_component(v)));
-        }
-        let r = self.get(&q)?;
-        let commits: Vec<Commit> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;
-        let has_more = r.header("x-next-page").map(|s| !s.trim().is_empty()).unwrap_or(false);
-        Ok(CommitPage { commits, has_more })
-    }
-
     /// 特定コミットのファイルを取得して文字コードを判定する
     pub fn read_file(&self, project: &str, sha: &str, file_path: &str) -> Result<TextDoc, ApiError> {
         let project = check_project(project)?;
@@ -845,11 +816,11 @@ impl Client {
         let api_path = gitlab_raw_file_api_path(project, &file_path, sha)?;
         let r = match self.get(&api_path) {
             Ok(r) => r,
-            // 見つからない・サーバーエラーのときは、パスを URL に入れない方法（フォルダーの一覧 → blob）で取り直す。
+            // 見つからない・サーバーエラーのときは、パスを URL に入れない方法（フォルダの一覧 → blob）で取り直す。
             // 社内のプロキシが %2F を解釈してしまう環境や、ファイル取得 API だけが失敗する GitLab でも開けるようにする
             Err(e) if matches!(e.status, Some(404) | Some(500..=599)) => match self.read_blob(project, sha, &file_path)? {
                 Some(r) => r,
-                // フォルダーの一覧で確かめても無い＝その版にファイルが無い
+                // フォルダの一覧で確かめても無い＝その版にファイルが無い
                 None => return Err(ApiError { status: Some(404), message: not_in_version(sha, &file_path) }),
             },
             Err(e) => return Err(e),
@@ -866,7 +837,7 @@ impl Client {
         Ok(TextDoc { size: r.body.len() as u64, text: d.text, encoding: d.encoding.into(), bom: d.bom, eol, ..base })
     }
 
-    /// フォルダーの一覧から blob の ID を探して取得する。フォルダーやファイルがその版に無ければ None
+    /// フォルダの一覧から blob の ID を探して取得する。フォルダやファイルがその版に無ければ None
     fn read_blob(&self, project: &str, sha: &str, file_path: &str) -> Result<Option<Response>, ApiError> {
         let (dir, name) = match file_path.rsplit_once('/') {
             Some((d, n)) => (d, n),
@@ -936,18 +907,18 @@ impl Client {
         Ok(MergeRequestDetail { mr, base_sha: base, head_sha: head, changes })
     }
 
-    /// 2 つのコミットのフォルダーを突き合わせて、変わったファイルを求める（GitLab の差分の上限を受けない）。
-    /// GitLab はフォルダーにも中身から決まる ID を付けるので、ID が同じフォルダー（中身が何も変わっていない）は中を読まない。
-    /// 読むのは中身の変わったフォルダーだけで、要求は 1 つずつ順番に送る（サーバーに負担をかけない）
+    /// 2 つのコミットのフォルダを突き合わせて、変わったファイルを求める（GitLab の差分の上限を受けない）。
+    /// GitLab はフォルダにも中身から決まる ID を付けるので、ID が同じフォルダ（中身が何も変わっていない）は中を読まない。
+    /// 読むのは中身の変わったフォルダだけで、要求は 1 つずつ順番に送る（サーバーに負担をかけない）
     pub fn changes_by_tree(&self, project: &str, from: &str, to: &str) -> Result<Vec<MrChange>, ApiError> {
-        const STAGE: &str = "変わったフォルダーを調べています（差分の上限を超えたため）";
+        const STAGE: &str = "変わったフォルダを調べています（差分の上限を超えたため）";
         let level = |r: &str, dir: &str| match self.tree_level(project, r, dir) {
             Err(e) if e.status == Some(404) => Ok(Vec::new()),
             x => x,
         };
         let (mut before, mut after): (Vec<TreeItem>, Vec<TreeItem>) = (Vec::new(), Vec::new());
         let mut todo = vec![String::new()];
-        // 調べたフォルダー。同じフォルダーを二度調べない（GitLab がフォルダーの指定を無視して同じ一覧を返しても、終わらなくなることはない）
+        // 調べたフォルダ。同じフォルダを二度調べない（GitLab がフォルダの指定を無視して同じ一覧を返しても、終わらなくなることはない）
         let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut done = 0u64;
         self.report(STAGE, 0, None);
@@ -958,7 +929,7 @@ impl Client {
             if !visited.insert(dir.clone()) {
                 continue;
             }
-            // そのフォルダーの直下の項目だけを見る（パスが合わない項目は GitLab の誤り）
+            // そのフォルダの直下の項目だけを見る（パスが合わない項目は GitLab の誤り）
             let inside = |i: &TreeItem| i.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("") == dir;
             let under = |d: &str, i: &TreeItem| i.path.len() > d.len() + 1 && i.path.starts_with(d) && i.path.as_bytes()[d.len()] == b'/';
             let (l, r): (Vec<TreeItem>, Vec<TreeItem>) = (level(from, &dir)?.into_iter().filter(inside).collect(), level(to, &dir)?.into_iter().filter(inside).collect());
@@ -968,10 +939,10 @@ impl Client {
                 let other = rm.get(&li.name);
                 match li.kind.as_str() {
                     "tree" => match other {
-                        // 中身が同じフォルダーは読まない
+                        // 中身が同じフォルダは読まない
                         Some(o) if o.kind == "tree" && !li.id.is_empty() && o.id == li.id => {}
                         Some(o) if o.kind == "tree" => todo.push(li.path.clone()),
-                        // 変更後には無いフォルダー：中のファイルはすべて消えた（または移動した）
+                        // 変更後には無いフォルダ：中のファイルはすべて消えた（または移動した）
                         _ => before.extend(self.tree_all_hint(project, from, &li.path, None, None)?.into_iter().filter(|i| under(&li.path, i))),
                     },
                     "blob" => {

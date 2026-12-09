@@ -74,18 +74,18 @@
       ...sideItems,
       ...(files.length
         ? files.slice(0, 8).map((f) => ({ label: f.name, icon: 'fileMd' as const, action: () => app.importReviewFile(t, f.path) }))
-        : [{ label: '保存先フォルダーに過去の指摘はありません', disabled: true }]),
+        : [{ label: '保存先フォルダに過去の指摘はありません', disabled: true }]),
       { separator: true },
       { label: 'ファイルを選んで取り込む…', icon: 'file', action: () => app.pickAndImportReview(t) },
-      { label: 'フォルダーを選んで探す…', icon: 'folderOpen', action: () => pickFolder(t, r) },
+      { label: 'フォルダを選んで探す…', icon: 'folderOpen', action: () => pickFolder(t, r) },
     ]);
   }
 
   async function pickFolder(t: DocTab, r: DOMRect) {
-    const [dir] = await api.pickPaths(true, false, '過去の指摘（レビュー md）を探すフォルダーを選択');
+    const [dir] = await api.pickPaths(true, false, '過去の指摘（レビュー md）を探すフォルダを選択');
     if (!dir) return;
     const files = await app.findReviewFiles(t, importSide, dir);
-    if (files.length === 0) return app.toast('このフォルダーにレビュー md（名前_レビュー_日付.md）はありません', 'info', 5000);
+    if (files.length === 0) return app.toast('このフォルダにレビュー md（名前_レビュー_日付.md）はありません', 'info', 5000);
     if (files.length === 1) return app.importReviewFile(t, files[0].path);
     app.openMenu(r.left, r.top, files.slice(0, 12).map((f) => ({ label: f.name, icon: 'fileMd' as const, action: () => app.importReviewFile(t, f.path) })));
   }

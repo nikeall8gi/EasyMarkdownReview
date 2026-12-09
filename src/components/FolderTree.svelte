@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * 左列：フォルダーツリー。
-   * 開いたフォルダーだけを読み込む遅延ツリーで、表示中の行だけを描画する（数千ファイルでも軽い）。
+   * 左列：フォルダツリー。
+   * 開いたフォルダだけを読み込む遅延ツリーで、表示中の行だけを描画する（数千ファイルでも軽い）。
    */
   import { untrack } from 'svelte';
   import { api, basename, dirname } from '../lib/api';
@@ -99,7 +99,7 @@
   }
 
   async function pickRoot() {
-    const p = await api.pickPaths(true, false, 'ツリーに表示するフォルダーを選択');
+    const p = await api.pickPaths(true, false, 'ツリーに表示するフォルダを選択');
     if (p[0]) app.update('treeRoot', p[0]);
   }
 
@@ -123,7 +123,7 @@
     const waiting = t?.kind === 'compare';
     const items = e.isDir
       ? [
-          { label: 'このフォルダーをツリーの最上位にする', icon: 'folderOpen' as const, action: () => app.update('treeRoot', e.path) },
+          { label: 'このフォルダをツリーの最上位にする', icon: 'folderOpen' as const, action: () => app.update('treeRoot', e.path) },
           { separator: true },
           { label: '左側として選択', icon: 'left' as const, action: () => app.selectLeft(e.path) },
           {
@@ -206,12 +206,12 @@
   }
 </script>
 
-<nav class="tree" data-tour="tree" aria-label="フォルダーツリー">
+<nav class="tree" data-tour="tree" aria-label="フォルダツリー">
   <header>
     <Icon name="folder" />
-    <h3>フォルダー</h3>
+    <h3>フォルダ</h3>
     <span class="sp"></span>
-    <button class="btn subtle icon small" title="フォルダーを開く" onclick={pickRoot}><Icon name="folderOpen" size={16} /></button>
+    <button class="btn subtle icon small" title="フォルダを開く" onclick={pickRoot}><Icon name="folderOpen" size={16} /></button>
     <button class="btn subtle icon small" title="最新の情報に更新" onclick={refreshAll} disabled={!root}><Icon name="refresh" size={16} /></button>
     <button class="btn subtle icon small" title="閉じる (Ctrl+B)" onclick={() => app.update('showLeftPanel', false)}><Icon name="close" size={16} /></button>
   </header>
@@ -220,13 +220,13 @@
   {#if !root}
     <div class="empty">
       <Icon name="folderOpen" size={32} />
-      <p class="muted">Markdown 資料のあるフォルダーを開くと、ここに一覧が表示されます。</p>
-      <button class="btn primary" onclick={pickRoot}><Icon name="folderOpen" size={16} />フォルダーを開く</button>
-      <p class="muted small">フォルダーをウィンドウへドラッグ＆ドロップしても開けます。</p>
+      <p class="muted">Markdown 資料のあるフォルダを開くと、ここに一覧が表示されます。</p>
+      <button class="btn primary" onclick={pickRoot}><Icon name="folderOpen" size={16} />フォルダを開く</button>
+      <p class="muted small">フォルダをウィンドウへドラッグ＆ドロップしても開けます。</p>
     </div>
   {:else}
     <div class="crumb" title={root}>
-      <button class="btn subtle icon small" title="親フォルダーへ" onclick={goUp}><Icon name="up" size={14} /></button>
+      <button class="btn subtle icon small" title="親フォルダへ" onclick={goUp}><Icon name="up" size={14} /></button>
       <span class="path">{basename(root) || root}</span>
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->

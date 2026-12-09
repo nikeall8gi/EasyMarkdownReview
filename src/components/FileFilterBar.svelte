@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * フォルダーツリーの絞り込み欄（PC のフォルダー・GitLab で共通）。
+   * フォルダツリーの絞り込み欄（PC のフォルダ・GitLab で共通）。
    * 拡張子（Markdown のみ／すべて／指定）と、名前（部分一致・* ? 可）で絞り込む。
    */
   import { describeExtFilter, parseExts, type ExtFilter, type ExtMode } from '../lib/fileFilter';
@@ -51,7 +51,7 @@
       type="search"
       spellcheck="false"
       placeholder="名前で絞り込み（* ? も可）"
-      title="ファイル名の一部で絞り込みます。大文字と小文字は区別しません。* は任意の文字列、? は任意の 1 文字です。空白で区切ると、すべてを含むものに絞ります。開いたことのあるフォルダーの中が対象です"
+      title="ファイル名の一部で絞り込みます。大文字と小文字は区別しません。* は任意の文字列、? は任意の 1 文字です。空白で区切ると、すべてを含むものに絞ります。開いたことのあるフォルダの中が対象です"
       aria-label="名前で絞り込み"
       bind:value={name}
       onkeydown={(e) => {

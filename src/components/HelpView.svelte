@@ -50,17 +50,18 @@
       ['F3 / Shift + F3', '次を検索 / 前を検索'],
       ['Ctrl + H / Ctrl + R', '置換（編集モード）'],
       ['Ctrl + G', '指定行へ移動'],
+      ['Backspace', '親フォルダ（フォルダ比較）'],
       ['Ctrl + S', '保存（編集モード）'],
     ],
     [
       ['Ctrl + ホイール', '文字サイズの拡大・縮小'],
       ['Ctrl + = / Ctrl + -', '文字サイズの拡大 / 縮小'],
       ['Ctrl + 0', '文字サイズを元に戻す'],
-      ['Ctrl + O / Ctrl + N', 'ファイルまたはフォルダーを選択して比較'],
+      ['Ctrl + O / Ctrl + N', 'ファイルまたはフォルダを選択して比較'],
       ['Ctrl + Shift + G', 'GitLab から開く（コミットの比較・マージリクエスト）'],
       ['Alt + F / E / V / T / H', 'メニュー（ファイル / 編集 / 表示 / ツール / ヘルプ）'],
       ['Ctrl + Shift + P', 'プレビューを別ウィンドウで開く'],
-      ['Ctrl + B / Ctrl + Shift + M', 'フォルダーツリー / コメント一覧の表示切替'],
+      ['Ctrl + B / Ctrl + Shift + M', 'フォルダツリー / コメント一覧の表示切替'],
       ['Ctrl + W / Ctrl + Tab', 'タブを閉じる / 次のタブ'],
       ['Ctrl + ,', '設定'],
       ['F1', 'この使い方'],
@@ -99,7 +100,7 @@
       cls: 'g1',
       items: [
         ['前回の指摘が直ったか確かめたい', '旧と新を比較し、一覧の取り込みボタンで前回の md を読み込む'],
-        ['書き出した md をどこに置くか決めたい', '設定 →「過去の指摘」で保存・検索するフォルダーを指定'],
+        ['書き出した md をどこに置くか決めたい', '設定 →「過去の指摘」で保存・検索するフォルダを指定'],
       ],
     },
     {
@@ -108,13 +109,14 @@
       cls: 'g2',
       items: [
         ['履歴で「このコミットに…ありません」と出る', '削除・名前変更されたか別ブランチのコミット、● の付いたものを選ぶ'],
-        ['選んだファイルのブランチの流れを見たい', '［ブランチの流れ］→［このファイル］、［すべて］で全体の図に戻る'],
+        ['ブランチの流れを見たい', '［ブランチの流れ］：全ブランチを新しい順に、● は選択中のファイルの変更'],
+        ['フォルダ比較で親フォルダへ戻りたい', '［親フォルダ］か Backspace、ダブルクリックで中へ'],
         ['自分のブランチを追いやすくしたい', '「〇〇 を左端に」で、今のブランチが一番左の線になる'],
         ['コミットを日時・作成者で探したい', '一覧の 2 行目の欄で絞り込む、読み込んだ分から探す'],
         ['変更ファイルが 1000 件で止まる？', '止まらない、打ち切られたときはファイル一覧から全件を求める'],
         ['取得に時間がかかる', '件数と残り時間がバーで出る、［中止］ですぐ止まる'],
-        ['フォルダー比較は遅くない？', '変わったフォルダーだけ読む、同じフォルダーは中を読まず 1 行'],
-        ['消えたフォルダーのファイルを見たい', '行の［ファイルを表示］で一覧に追加、CSV にも出せる'],
+        ['フォルダ比較は遅くない？', '変わったフォルダだけ読む、同じフォルダは中を読まず 1 行'],
+        ['消えたフォルダのファイルを見たい', '行の［ファイルを表示］で一覧に追加、CSV にも出せる'],
         ['新しいファイルに昔の履歴が出る', '同じパスに前にあったファイルの履歴、Git はパスで履歴をたどる'],
         ['もっと大きな一覧・ファイルを扱いたい', '16GB 以上の PC なら 設定 →「メモリ」を大容量に'],
       ],
@@ -197,7 +199,7 @@
 
         <h3 class="sub">画面の見方</h3>
         <div class="layout">
-          <div class="col l"><span class="ttl"><span class="dot">①</span>フォルダーツリー</span><span>ダブルクリックで開く</span></div>
+          <div class="col l"><span class="ttl"><span class="dot">①</span>フォルダツリー</span><span>ダブルクリックで開く</span></div>
           <div class="col c">
             <span class="ttl"><span class="dot">②</span>比較・プレビュー</span>
             <div class="cstack"><span class="cbox">上：テキスト比較</span><span class="cbox pv">下：プレビュー差分（Ctrl+J）</span></div>
@@ -210,7 +212,7 @@
             <Icon name="filter" size={20} />
             <div>
               <span class="ttl">絞り込み</span>
-              <span>ツリー・フォルダー比較・GitLab の一覧は、拡張子と名前（<code>仕様*.md</code>）で絞り込める</span>
+              <span>ツリー・フォルダ比較・GitLab の一覧は、拡張子と名前（<code>仕様*.md</code>）で絞り込める</span>
             </div>
           </div>
           <div class="tip card">
@@ -380,7 +382,7 @@
         <h3 class="sub">読み込むと、こう表示されます（サンプル）</h3>
         <div class="glshots">
           <figure class="shot card">
-            <figcaption><Icon name="compare" size={16} /><span class="ttl">ファイルを比較</span><span class="muted">ファイル → コミットを 2 つ →［比較］</span></figcaption>
+            <figcaption><Icon name="compare" size={16} /><span class="ttl">ファイル比較</span><span class="muted">ファイル → コミットを 2 つ →［比較］</span></figcaption>
             <div class="scr">
               <div class="stree">
                 <div class="mrow"><Icon name="folderOpen" size={14} class="ic-folder" />docs</div>
@@ -399,7 +401,7 @@
                 {/each}
               </div>
             </div>
-            <p class="cap">● は選んだファイルを変えたコミット、［このファイル］でそれだけに</p>
+            <p class="cap">新しい順に表示、● は選択中のファイルを変更したコミット</p>
           </figure>
           <figure class="shot card">
             <figcaption><Icon name="merge" size={16} /><span class="ttl">マージリクエスト</span><span class="muted">選ぶ → 変更ファイルをダブルクリック</span></figcaption>
@@ -419,20 +421,20 @@
             <p class="cap">ダブルクリックで「マージ先 ⇔ 変更後」を比較、CSV にも書き出せる</p>
           </figure>
           <figure class="shot card fshot">
-            <figcaption><Icon name="folderCompare" size={16} /><span class="ttl">フォルダー比較</span><span class="muted">コミットを 2 つ選んで［フォルダー比較］</span></figcaption>
+            <figcaption><Icon name="folderCompare" size={16} /><span class="ttl">フォルダ比較</span><span class="muted">コミットを 2 つ選んで［フォルダ比較］</span></figcaption>
             <div class="scr">
               <div class="schanges">
-                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />廃止<span class="kind fst k-削除">左側のみ</span><span class="kind fst">ファイルを表示</span></div>
-                <div class="mrow"><Icon name="fileMd" size={14} />旧資料.md<span class="kind fst k-削除">左側のみ</span></div>
-                <div class="mrow"><Icon name="fileMd" size={14} />追加資料.md<span class="kind fst k-追加">右側のみ</span></div>
-                <div class="mrow"><Icon name="fileMd" size={14} />要件定義書.md<span class="kind fst k-変更">テキストが異なる</span></div>
-                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />画像<span class="kind fst">フォルダー内はすべて同一</span></div>
+                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />廃止<span class="kind fst k-削除">左のみ</span><span class="kind fst">ファイルを表示</span></div>
+                <div class="mrow"><Icon name="fileMd" size={14} />旧資料.md<span class="kind fst k-削除">左のみ</span></div>
+                <div class="mrow"><Icon name="fileMd" size={14} />追加資料.md<span class="kind fst k-追加">右のみ</span></div>
+                <div class="mrow"><Icon name="fileMd" size={14} />要件定義書.md<span class="kind fst k-変更">差異あり</span></div>
+                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />画像<span class="kind fst">フォルダ内はすべて同一</span></div>
               </div>
             </div>
-            <p class="cap">消えた・増えたフォルダーは 1 行、［ファイルを表示］で中のファイルも一覧に、CSV にも</p>
+            <p class="cap">消えた・増えたフォルダは 1 行、［ファイルを表示］で中のファイルも一覧に、CSV にも</p>
           </figure>
           <figure class="shot card fshot">
-            <figcaption><Icon name="swap" size={16} /><span class="ttl">左右を個別に指定</span><span class="muted">左右それぞれ ブランチ → ファイル → コミット</span></figcaption>
+            <figcaption><Icon name="swap" size={16} /><span class="ttl">左右個別指定</span><span class="muted">左右それぞれ ブランチ → ファイル → コミット</span></figcaption>
             <div class="scr">
               <div class="schanges">
                 <div class="mrow"><span class="kind fst k-変更">左</span><Icon name="branch" size={14} />release/1.0<code>a1b2c3d4</code><Icon name="fileMd" size={14} />docs/仕様.md</div>
@@ -449,7 +451,7 @@
           <div class="tip card"><Icon name="filter" size={20} /><div><span class="ttl">履歴を絞り込む</span><span>2 行目の欄で日時・作成者・内容、通信しない</span></div></div>
           <div class="tip card"><Icon name="pin" size={20} /><div><span class="ttl">今のブランチを左端に</span><span>流れの一番左の線を、今のブランチにする</span></div></div>
           <div class="tip card"><Icon name="refresh" size={20} /><div><span class="ttl">［更新］で取り直す</span><span>新しいコミットを読む、自動では取り直さない</span></div></div>
-          <div class="tip card"><Icon name="branch" size={20} /><div><span class="ttl">サーバーに負担をかけない</span><span>要求は 1 つずつ、開いたフォルダーだけ読む</span></div></div>
+          <div class="tip card"><Icon name="branch" size={20} /><div><span class="ttl">サーバーに負担をかけない</span><span>要求は 1 つずつ、開いたフォルダだけ読む</span></div></div>
           <div class="tip card">
             <Icon name="eye" size={20} />
             <div>

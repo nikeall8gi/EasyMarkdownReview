@@ -13,10 +13,10 @@
   function openMenu(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     app.openMenu(r.left, r.bottom + 4, [
-      { label: 'ファイルまたはフォルダーを選んで比較…', icon: 'compare', shortcut: 'Ctrl+O', action: () => app.openSelect() },
+      { label: 'ファイルまたはフォルダを選んで比較…', icon: 'compare', shortcut: 'Ctrl+O', action: () => app.openSelect() },
       { label: 'プレビューで開く…', icon: 'book', action: openFiles },
       { separator: true },
-      { label: 'フォルダーをツリーに開く…', icon: 'folderOpen', action: openFolder },
+      { label: 'フォルダをツリーに開く…', icon: 'folderOpen', action: openFolder },
       { label: 'GitLab から開く（コミットの比較・マージリクエスト）…', icon: 'branch', shortcut: 'Ctrl+Shift+G', action: () => app.openGitLab() },
       { separator: true },
       {
@@ -49,14 +49,14 @@
   }
 
   async function compareFolders() {
-    const a = await api.pickPaths(true, false, '左側（旧）のフォルダーを選択');
+    const a = await api.pickPaths(true, false, '左側（旧）のフォルダを選択');
     if (!a[0]) return;
-    const b = await api.pickPaths(true, false, '右側（新）のフォルダーを選択');
+    const b = await api.pickPaths(true, false, '右側（新）のフォルダを選択');
     if (b[0]) await app.openFolderCompare(a[0], b[0]);
   }
 
   async function openFolder() {
-    const a = await api.pickPaths(true, false, 'ツリーに表示するフォルダーを選択');
+    const a = await api.pickPaths(true, false, 'ツリーに表示するフォルダを選択');
     if (a[0]) {
       app.update('treeRoot', a[0]);
       app.update('showLeftPanel', true);
@@ -111,7 +111,7 @@
 </script>
 
 <div class="cmdbar" role="toolbar" aria-label="コマンド">
-  <button class="btn subtle" onclick={openMenu} data-tour="open" title="開く（ファイル・比較・フォルダー） (Ctrl+O)">
+  <button class="btn subtle" onclick={openMenu} data-tour="open" title="開く（ファイル・比較・フォルダ） (Ctrl+O)">
     <Icon name="folderOpen" />開く<Icon name="chevronDown" size={12} />
   </button>
 
@@ -175,7 +175,7 @@
   <span class="mode" class:edit={app.settings.editMode} title={app.settings.editMode ? '編集モード（設定で切替）' : '閲覧専用（設定 → 編集モードで編集可能）'}>
     <Icon name={app.settings.editMode ? 'edit' : 'lock'} size={14} />{app.settings.editMode ? '編集モード' : '閲覧専用'}
   </span>
-  <button class="btn subtle icon" class:on={app.settings.showLeftPanel} title="フォルダーツリー (Ctrl+B)" onclick={() => app.update('showLeftPanel', !app.settings.showLeftPanel)}><Icon name="panelLeft" /></button>
+  <button class="btn subtle icon" class:on={app.settings.showLeftPanel} title="フォルダツリー (Ctrl+B)" onclick={() => app.update('showLeftPanel', !app.settings.showLeftPanel)}><Icon name="panelLeft" /></button>
   {#if t?.kind === 'compare'}
     <button class="btn subtle icon" class:on={t.view !== 'text'} aria-pressed={t.view !== 'text'} title="プレビュー差分（下に表示） (Ctrl+J)" onclick={() => app.toggleDiffPane(t)} data-tour="bottompane"><Icon name="panelBottom" /></button>
   {/if}

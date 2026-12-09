@@ -49,7 +49,7 @@
   const canEdit = $derived(app.settings.editMode && (isText || (t?.kind === 'preview' && t.pview !== 'preview')));
 
   async function openFolderInTree() {
-    const a = await api.pickPaths(true, false, 'ツリーに表示するフォルダーを選択');
+    const a = await api.pickPaths(true, false, 'ツリーに表示するフォルダを選択');
     if (a[0]) {
       app.update('treeRoot', a[0]);
       app.update('showLeftPanel', true);
@@ -89,9 +89,9 @@
         title: 'ファイル',
         key: 'F',
         items: [
-          { label: '開く（ファイルまたはフォルダーの選択）…', shortcut: 'Ctrl+O', action: () => app.openSelect() },
+          { label: '開く（ファイルまたはフォルダの選択）…', shortcut: 'Ctrl+O', action: () => app.openSelect() },
           { label: 'プレビューで開く…', action: actions.openPreviewFiles },
-          { label: 'フォルダーをツリーに表示…', action: openFolderInTree },
+          { label: 'フォルダをツリーに表示…', action: openFolderInTree },
           { label: 'GitLab から開く…', shortcut: 'Ctrl+Shift+G', action: () => app.openGitLab() },
           {
             label: '最近使ったファイル',
@@ -204,7 +204,7 @@
           { label: 'ステータス バー', checked: s.showStatusBar, action: () => toggle('showStatusBar') },
           { label: 'タブ バー', checked: s.showTabBar, action: () => toggle('showTabBar') },
           { label: 'ロケーション ペイン（差分の位置）', checked: s.showLocationPane, action: () => toggle('showLocationPane') },
-          { label: 'フォルダー ツリー', shortcut: 'Ctrl+B', checked: s.showLeftPanel, action: () => toggle('showLeftPanel') },
+          { label: 'フォルダ ツリー', shortcut: 'Ctrl+B', checked: s.showLeftPanel, action: () => toggle('showLeftPanel') },
           { label: 'コメント一覧', shortcut: 'Ctrl+Shift+M', checked: s.showRightPanel, action: () => toggle('showRightPanel') },
           { separator: true },
           { label: '最新の情報に更新', shortcut: 'F5', disabled: !t || t.kind === 'select', action: () => app.reloadActive() },

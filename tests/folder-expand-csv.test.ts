@@ -1,5 +1,5 @@
 /**
- * フォルダー比較：片側のみのフォルダーを押したときだけ展開・CSV 書き出し。
+ * フォルダ比較：片側のみのフォルダを押したときだけ展開・CSV 書き出し。
  * あわせて、履歴の取り違え（前のファイルの履歴が残る）を防ぐ仕組み。
  */
 import { describe, it, expect } from 'vitest';
@@ -18,10 +18,10 @@ const E = (relPath: string, status: FolderEntry['status'], isDir = false, messag
 
 describe('比較結果の文言', () => {
   it('画面と CSV で同じ', () => {
-    expect(statusLabel(E('a.md', 'different'))).toBe('テキストが異なる');
-    expect(statusLabel(E('img', 'identical', true))).toBe('フォルダー内はすべて同一');
-    expect(statusLabel(E('a.md', 'identical'))).toBe('テキストは同一');
-    expect(statusLabel(E('old', 'leftOnly', true))).toBe('左側のみ');
+    expect(statusLabel(E('a.md', 'different'))).toBe('差異あり');
+    expect(statusLabel(E('img', 'identical', true))).toBe('フォルダ内はすべて同一');
+    expect(statusLabel(E('a.md', 'identical'))).toBe('同一');
+    expect(statusLabel(E('old', 'leftOnly', true))).toBe('左のみ');
     expect(statusLabel(E('x.md', 'error', false, '読めません'))).toBe('エラー: 読めません');
     expect(src('components/FolderCompareView.svelte')).toContain('{statusLabel(e)}');
   });
@@ -30,14 +30,14 @@ describe('比較結果の文言', () => {
 describe('CSV 書き出し', () => {
   const csv = folderCompareCsv([E('docs/a.md', 'different'), E('docs/廃止', 'leftOnly', true), E('docs/廃止/=SUM(1).md', 'leftOnly'), E('新規, "資料".md', 'rightOnly')]);
   it('Excel で開けるよう BOM 付き・CRLF', () => {
-    expect(csv.startsWith('﻿番号,相対パス,名前,フォルダー,種類,比較結果,拡張子\r\n')).toBe(true);
+    expect(csv.startsWith('﻿番号,相対パス,名前,フォルダ,種類,比較結果,拡張子\r\n')).toBe(true);
     expect(csv.endsWith('\r\n')).toBe(true);
     expect(csv.split('\r\n')).toHaveLength(6);
   });
   it('表示の順に番号を付け、種類と比較結果を出す', () => {
     const rows = csv.slice(1).split('\r\n');
-    expect(rows[1]).toBe('1,docs/a.md,a.md,docs,ファイル,テキストが異なる,md');
-    expect(rows[2]).toBe('2,docs/廃止,廃止,docs,フォルダー,左側のみ,');
+    expect(rows[1]).toBe('1,docs/a.md,a.md,docs,ファイル,差異あり,md');
+    expect(rows[2]).toBe('2,docs/廃止,廃止,docs,フォルダ,左のみ,');
   });
   it('数式として動かない・カンマや引用符を含んでも崩れない', () => {
     expect(csv).toContain(",'=SUM(1).md,");
@@ -45,17 +45,17 @@ describe('CSV 書き出し', () => {
   });
   it('既定のファイル名', () => {
     const d = new Date(2026, 11, 8);
-    expect(folderCsvFileName(null, d)).toBe('フォルダー比較_20261208.csv');
-    expect(folderCsvFileName({ project: 'grp/docs', left: '1a2b3c4d5e6f', right: '9f8e7d6c5b4a' }, d)).toBe('docs_フォルダー比較_1a2b3c4d_9f8e7d6c_20261208.csv');
+    expect(folderCsvFileName(null, d)).toBe('フォルダ比較_20261208.csv');
+    expect(folderCsvFileName({ project: 'grp/docs', left: '1a2b3c4d5e6f', right: '9f8e7d6c5b4a' }, d)).toBe('docs_フォルダ比較_1a2b3c4d_9f8e7d6c_20261208.csv');
   });
   it('表示中の一覧（絞り込み・並べ替えのまま）を保存先を選んで書き出す', () => {
     const v = src('components/FolderCompareView.svelte');
-    expect(v).toContain('const rows = visible;');
-    expect(v).toContain('api.exportCsv(name, folderCompareCsv(rows))');
+    expect(v).toContain('const list = rows.filter((r) => !r.synth).map((r) => r.e);');
+    expect(v).toContain('api.exportCsv(name, folderCompareCsv(list))');
   });
 });
 
-describe('片側のみのフォルダーは押したときだけ展開', () => {
+describe('片側のみのフォルダは押したときだけ展開', () => {
   const st = src('lib/state/app.svelte.ts');
   const v = src('components/FolderCompareView.svelte');
   it('比べるときは中身を読まない（展開は押したときだけ）', () => {
@@ -80,7 +80,7 @@ describe('片側のみのフォルダーは押したときだけ展開', () => {
     const run = st.slice(st.indexOf('async runFolderCompare'));
     expect(run.slice(0, 600)).toContain('t.expanded = [];');
   });
-  it('ツアーで フォルダー比較・左右を個別に指定・マージリクエスト を案内する（どれも 60 文字以内）', () => {
+  it('ツアーで フォルダ比較・左右を個別に指定・マージリクエスト を案内する（どれも 60 文字以内）', () => {
     const tour = src('components/Tour.svelte');
     for (const sel of ['gitlab-free-area', 'gitlab-mr-area', 'folder-compare']) expect(tour).toContain(`sel: '[data-tour="${sel}"]'`);
     expect(tour).toMatch(/text: '[^']*［ファイルを表示］[^']*'/);

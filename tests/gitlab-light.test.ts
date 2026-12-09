@@ -19,18 +19,18 @@ const code = (s: string) =>
 describe('GitLab：サーバーに負担をかけない', () => {
   const free = src('components/GitLabFreeCompare.svelte');
 
-  it('左右を個別に指定：ファイルを選ぶときは、開いたフォルダーだけ読む', () => {
+  it('左右を個別に指定：ファイルを選ぶときは、開いたフォルダだけ読む', () => {
     const open = free.slice(free.indexOf('async function openFiles'), free.indexOf('function closeFiles'));
     expect(open).toContain('loadLevel(');
     expect(open).not.toContain('loadFiles(');
     expect(free).toContain('api.gitlabTree(');
   });
 
-  it('ブランチ全体のファイル一覧は［サブフォルダーも探す］を押したときだけ取る', () => {
+  it('ブランチ全体のファイル一覧は［サブフォルダも検索］を押したときだけ取る', () => {
     const calls = [...code(free).matchAll(/loadFiles\(/g)].length;
-    // 定義・［サブフォルダーも探す］・その一覧の［更新］の 3 か所だけ
+    // 定義・［サブフォルダも検索］・その一覧の［更新］の 3 か所だけ
     expect(calls).toBe(3);
-    expect(free).toContain('サブフォルダーも探す');
+    expect(free).toContain('サブフォルダも検索');
   });
 
   it('自動で取り直さない（タイマーで GitLab に問い合わせない）', () => {

@@ -42,11 +42,11 @@ export interface Settings {
   defaultCompareView: 'text' | 'side' | 'inline';
   folderMarkdownOnly: boolean;
   folderIgnoreEol: boolean;
-  /** 旧設定（フォルダーツリーですべてのファイルを表示）。treeFilter へ移行済み */
+  /** 旧設定（フォルダツリーですべてのファイルを表示）。treeFilter へ移行済み */
   treeShowAll: boolean;
-  /** フォルダーツリーの拡張子の絞り込み */
+  /** フォルダツリーの拡張子の絞り込み */
   treeFilter: ExtFilter;
-  /** GitLab のフォルダーツリー・変更ファイル一覧の拡張子の絞り込み */
+  /** GitLab のフォルダツリー・変更ファイル一覧の拡張子の絞り込み */
   gitlabFilter: ExtFilter;
   treeRoot: string;
   recent: RecentItem[];
@@ -100,7 +100,7 @@ export interface Settings {
   // ---- 過去の指摘（書き出したレビュー md）の取り込み
   /** 文書を開いたとき、過去のレビュー md を探して取り込みを提案する */
   reviewImportAuto: boolean;
-  /** レビュー md を保存・検索するフォルダー（空なら文書と同じフォルダー） */
+  /** レビュー md を保存・検索するフォルダ（空なら文書と同じフォルダ） */
   reviewFolder: string;
   /** 比較のとき、過去の指摘を付ける側（left＝旧、right＝新） */
   reviewImportSide: 'left' | 'right';

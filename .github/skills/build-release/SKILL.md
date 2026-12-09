@@ -1,6 +1,6 @@
 ---
 name: build-release
-description: EasyMarkdownReview の exe とインストーラーをビルドし、実際の exe で確認して release フォルダーへ配置する手順。変更のたび、PR を作る前に必ず使う。
+description: EasyMarkdownReview の exe とインストーラーをビルドし、実際の exe で確認して release フォルダへ配置する手順。変更のたび、PR を作る前に必ず使う。
 ---
 
 # exe のビルドと release への配置

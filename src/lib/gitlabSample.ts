@@ -85,7 +85,7 @@ export const SAMPLE_MR_DETAIL: GitLabMrDetail = {
   ],
 };
 
-/** ツアー用：GitLab のフォルダー比較の結果（release/1.0 ⇔ develop の docs。消えたフォルダー・増えたファイル・同一のフォルダー） */
+/** ツアー用：GitLab のフォルダ比較の結果（release/1.0 ⇔ develop の docs。消えたフォルダ・増えたファイル・同一のフォルダ） */
 export function sampleFolderResult(): FolderCompareResult {
   const meta = { size: 0, modified: 0 };
   const row = (relPath: string, status: EntryStatus, isDir = false): FolderEntry => {

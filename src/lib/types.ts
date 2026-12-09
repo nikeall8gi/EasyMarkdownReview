@@ -172,7 +172,7 @@ export interface GitLabBranch {
 export interface GitLabTreeItem {
   name: string;
   path: string;
-  /** tree = フォルダー / blob = ファイル */
+  /** tree = フォルダ / blob = ファイル */
   kind: 'tree' | 'blob';
   id?: string;
 }

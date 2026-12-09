@@ -38,7 +38,7 @@ pub fn max_body_bytes() -> usize {
     (max_text_bytes() + 8 * MB) as usize
 }
 
-/// GitLab の一覧（フォルダー以下のファイル・MR の変更ファイル）を取得する件数の上限。
+/// GitLab の一覧（フォルダ以下のファイル・MR の変更ファイル）を取得する件数の上限。
 /// 1 件はおよそ 200〜300 バイトなので、標準でも 100MB 程度に収まる
 pub fn max_list_items() -> usize {
     if large() { 2_000_000 } else { 300_000 }

@@ -206,13 +206,13 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
             let rf = q("ref").unwrap_or_default();
             let dir = if proj == BIG_NO_PATH_PROJECT { String::new() } else { q("path").unwrap_or_default() };
             let spec = if dir.is_empty() { rf.clone() } else { format!("{}:{}", rf, dir) };
-            // recursive=true はサブフォルダーまで（フォルダーの行も含める）
+            // recursive=true はサブフォルダまで（フォルダの行も含める）
             let mut args = vec!["ls-tree"];
             if q("recursive").as_deref() == Some("true") {
                 args.extend(["-r", "-t"]);
             }
             args.push(&spec);
-            // 無いフォルダーは本物の GitLab と同じく 404
+            // 無いフォルダは本物の GitLab と同じく 404
             let o = Command::new("git").args(&args).current_dir(&r.dir).output().unwrap();
             if !o.status.success() {
                 return status(404);
@@ -330,11 +330,11 @@ const BIG_DUP_PROJECT: &str = "grp/big-dup";
 const BIG_SAME_TOKEN_PROJECT: &str = "grp/big-same-token";
 /// keyset の位置の指定（page_token）を受け付けず 400 を返す GitLab
 const BIG_BAD_TOKEN_PROJECT: &str = "grp/big-bad-token";
-/// フォルダーの一覧でフォルダーの指定（path）を無視して、いつも先頭の一覧を返す GitLab
+/// フォルダの一覧でフォルダの指定（path）を無視して、いつも先頭の一覧を返す GitLab
 const BIG_NO_PATH_PROJECT: &str = "grp/big-no-path";
 /// ページ番号を無視して同じページを返す GitLab（ブランチの一覧）
 const IGNORE_PAGE_PROJECT: &str = "grp/ignore-page";
-/// 一度も変わらないフォルダー archive/ のファイル数（中身の変わらないフォルダーは読まないことを確かめる）
+/// 一度も変わらないフォルダ archive/ のファイル数（中身の変わらないフォルダは読まないことを確かめる）
 const BIG_ARCHIVE: usize = 20_000;
 /// 変更前のファイル数
 const BIG_FILES: usize = 12_000;
@@ -563,7 +563,7 @@ fn read_request(s: &mut TcpStream) -> Option<Seen> {
     Some(Seen { method, target, headers, body })
 }
 
-/// 手動確認用：フォルダーの一覧の応答を遅らせる（ミリ秒。遅い GitLab で［中止］の効き方を見る）
+/// 手動確認用：フォルダの一覧の応答を遅らせる（ミリ秒。遅い GitLab で［中止］の効き方を見る）
 static TREE_DELAY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn start(old_gitlab: bool, redirect_port: u16) -> Server {
@@ -575,7 +575,7 @@ fn start_on(port: u16, old_gitlab: bool) -> Server {
 }
 
 fn start_with(l: TcpListener, old_gitlab: bool, redirect_port: u16) -> Server {
-    // エラーログはテスト用の場所へ（ユーザーのデータフォルダーに書かない）
+    // エラーログはテスト用の場所へ（ユーザーのデータフォルダに書かない）
     emr_lib::applog::use_dir(std::env::temp_dir().join(format!("emr-gitlab-mock-log-{}", std::process::id())));
     let port = l.local_addr().unwrap().port();
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -708,17 +708,6 @@ fn file_at_commit_and_history() {
     let all = c.all_commits(PROJECT, 1).unwrap();
     assert_eq!(all.commits.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec![r.head.as_str(), r.base.as_str(), r.first.as_str()]);
     assert_eq!(all.commits[0].parent_ids, vec![r.base.clone()]);
-    // ブランチの流れ（このファイル）：すべてのブランチのうち、ファイルを変更したコミット
-    let fa = c.file_commits_all(PROJECT, "docs/a.md", "", "", 1).unwrap();
-    let fa_ids: Vec<_> = fa.commits.iter().map(|c| c.id.clone()).collect();
-    assert!(fa_ids.contains(&r.base) && fa_ids.contains(&r.first), "{:?}", fa_ids);
-    assert!(fa_ids.iter().all(|id| all.commits.iter().any(|c| &c.id == id)));
-    // 期間で絞る（先の日時からなら 0 件）
-    assert!(c.file_commits_all(PROJECT, "docs/a.md", "2090-01-01T00:00:00Z", "", 1).unwrap().commits.is_empty());
-    assert_eq!(c.file_commits_all(PROJECT, "docs/a.md", "2000-01-01T00:00:00+09:00", "2090-01-01T00:00:00.000+09:00", 1).unwrap().commits.len(), fa_ids.len());
-    // 日時に余計な文字は送らない・パスは必須
-    assert!(c.file_commits_all(PROJECT, "docs/a.md", "2024-01-01&private_token=x", "", 1).is_err());
-    assert!(c.file_commits_all(PROJECT, "", "", "", 1).is_err());
     // ブランチはすべてのページを取得し、既定のブランチを先頭に名前順
     let b = c.branches(PROJECT, "").unwrap();
     assert_eq!(b.len(), 7);
@@ -749,9 +738,9 @@ fn file_at_commit_and_history() {
     let e = c.read_file(PROJECT, &r.first, "docs/none.md").unwrap_err();
     assert_eq!(e.status, Some(404));
     assert!(e.message.contains("このコミット") && e.message.contains("docs/none.md"), "{}", e.message);
-    // フォルダーごと無いコミット
+    // フォルダごと無いコミット
     assert_eq!(c.read_file(PROJECT, &r.first, "docs/zz/none.md").unwrap_err().status, Some(404));
-    // ファイル取得 API が 500 を返しても、フォルダーの一覧 → blob で取得できる
+    // ファイル取得 API が 500 を返しても、フォルダの一覧 → blob で取得できる
     assert_eq!(c.read_file(PROJECT, &r.head, "docs/new.md").unwrap().text, "# 旧名\n\n内容\n");
     // そのコミットに無いファイル（名前変更前）は 500 ではなく「このコミットにありません」
     let e = c.read_file(PROJECT, &r.base, "docs/new.md").unwrap_err();
@@ -773,7 +762,7 @@ fn folder_tree_is_loaded_one_level_with_paging() {
     assert_eq!(names, vec![("tree", "docs"), ("blob", "README.md")]);
     let docs = c.tree(PROJECT, "main", "docs").unwrap();
     let names: Vec<_> = docs.iter().map(|i| i.path.as_str()).collect();
-    // 1 ページ 2 件なので 3 ページにまたがる。フォルダーが先
+    // 1 ページ 2 件なので 3 ページにまたがる。フォルダが先
     assert_eq!(names, vec!["docs/z", "docs/a.md", "docs/img.png", "docs/old.md", "docs/sjis.md"]);
     let pages: Vec<_> = srv.seen.lock().unwrap().iter().filter(|s| s.target.contains("path=docs&")).map(|s| s.target.clone()).collect();
     assert_eq!(pages.len(), 3, "{:?}", pages);
@@ -786,7 +775,7 @@ fn folder_compare_shows_removed_folder() {
     let c = client(srv.port);
     let opts = FolderCompareOptions::default();
     let rows = |res: &FolderCompareResult| res.entries.iter().map(|e| (e.rel_path.clone(), e.is_dir, e.status.clone())).collect::<Vec<_>>();
-    // main → feature/review：docs/z/b.md を消したので docs/z フォルダーごと無くなる
+    // main → feature/review：docs/z/b.md を消したので docs/z フォルダごと無くなる
     let res = c.compare_folders(PROJECT, "main", "feature/review", "docs", &opts).unwrap();
     assert_eq!(
         rows(&res),
@@ -799,12 +788,12 @@ fn folder_compare_shows_removed_folder() {
             ("z".to_string(), true, EntryStatus::LeftOnly),
         ]
     );
-    // 開くときのパス（gitlab:ハッシュ:プロジェクト:フォルダー）
+    // 開くときのパス（gitlab:ハッシュ:プロジェクト:フォルダ）
     assert_eq!(res.left_root, format!("gitlab:{}:{}:docs", r.base, PROJECT));
     assert_eq!(res.right_root, format!("gitlab:{}:{}:docs", r.head, PROJECT));
-    // サブフォルダーまで全部は読まない（フォルダーを 1 階層ずつ、中身の変わったフォルダーだけ読む）
+    // サブフォルダまで全部は読まない（フォルダを 1 階層ずつ、中身の変わったフォルダだけ読む）
     assert!(!srv.seen.lock().unwrap().iter().any(|s| s.target.contains("recursive=true")));
-    // 片側にしか無いフォルダーの中身を、押したときだけ 1 件ずつ取る（比べているフォルダーからの相対パス）
+    // 片側にしか無いフォルダの中身を、押したときだけ 1 件ずつ取る（比べているフォルダからの相対パス）
     let n = srv.seen.lock().unwrap().len();
     let files = c.folder_files(PROJECT, &r.base, "docs", "z", true, &opts).unwrap();
     assert_eq!(files.iter().map(|e| (e.rel_path.clone(), e.status.clone())).collect::<Vec<_>>(), vec![("z/b.md".to_string(), EntryStatus::LeftOnly)]);
@@ -812,10 +801,10 @@ fn folder_compare_shows_removed_folder() {
     assert!(more.iter().all(|t| t.contains("recursive=true") && t.contains("path=docs%2Fz")), "{:?}", more);
     assert!(c.folder_files(PROJECT, &r.base, "docs", "", true, &opts).is_err());
     assert!(c.folder_files(PROJECT, &r.base, "docs", "../x", true, &opts).is_err());
-    // 片側にしか無いフォルダーを比べると、中身は片側だけ
+    // 片側にしか無いフォルダを比べると、中身は片側だけ
     let z = c.compare_folders(PROJECT, &r.base, &r.head, "docs/z", &opts).unwrap();
     assert_eq!(rows(&z), vec![("b.md".to_string(), false, EntryStatus::LeftOnly)]);
-    // どちらにも無いフォルダー・不正な指定
+    // どちらにも無いフォルダ・不正な指定
     assert!(c.compare_folders(PROJECT, "main", "feature/review", "nothing", &opts).unwrap_err().message.contains("左右どちらにも"));
     assert!(c.compare_folders(PROJECT, "main", "feature/review", "../x", &opts).is_err());
 }
@@ -859,7 +848,7 @@ fn merge_request_changes() {
         let mut ch3: Vec<_> = d3.changes.iter().map(|c| (c.old_path.as_str(), c.new_path.as_str(), c.new_file, c.deleted_file, c.renamed_file)).collect();
         ch3.sort();
         assert_eq!(ch3, ch, "MR の差分 API が 500 のときの代わり");
-        // 差分の上限（1000+）で途中までしか返らないときは、変わったフォルダーを調べて全件を求める。進み具合も知らせる
+        // 差分の上限（1000+）で途中までしか返らないときは、変わったフォルダを調べて全件を求める。進み具合も知らせる
         let seen: Arc<Mutex<Vec<Progress>>> = Arc::default();
         let s2 = seen.clone();
         let c4 = client(srv.port).with_progress(Some(Arc::new(move |p| s2.lock().unwrap().push(p))));
@@ -868,7 +857,7 @@ fn merge_request_changes() {
         ch4.sort();
         assert_eq!(ch4, ch, "差分の上限を超えた MR でも全件（名前変更も分かる）");
         let seen = seen.lock().unwrap();
-        assert!(seen.iter().any(|p| p.stage.contains("変わったフォルダー") && p.done > 0), "{:?}", *seen);
+        assert!(seen.iter().any(|p| p.stage.contains("変わったフォルダ") && p.done > 0), "{:?}", *seen);
         assert!(seen.windows(2).all(|w| w[0].stage != w[1].stage || w[0].done <= w[1].done), "件数は増えていく");
     }
 }
@@ -950,7 +939,7 @@ fn parallel_requests() {
 }
 
 /// 1 万件を超える変更：GitLab の差分の上限（1000 件）で打ち切られても、すべての変更ファイルを取得できる。
-/// サーバーに負担をかけないよう、中身の変わったフォルダーだけを 1 つずつ読む（変わらない archive/ の 2 万件は読まない）
+/// サーバーに負担をかけないよう、中身の変わったフォルダだけを 1 つずつ読む（変わらない archive/ の 2 万件は読まない）
 #[test]
 fn over_ten_thousand_changes() {
     let b = big();
@@ -963,7 +952,7 @@ fn over_ten_thousand_changes() {
     let elapsed = t0.elapsed();
     let reqs = srv.seen.lock().unwrap().clone();
     let trees: Vec<_> = reqs.iter().filter(|s| s.target.contains("repository/tree")).collect();
-    println!("変更ファイル {} 件を {:.1} 秒で取得（フォルダーの要求 {} 回）", d.changes.len(), elapsed.as_secs_f64(), trees.len());
+    println!("変更ファイル {} 件を {:.1} 秒で取得（フォルダの要求 {} 回）", d.changes.len(), elapsed.as_secs_f64(), trees.len());
 
     // すべての変更ファイル（1000 件で止まらない）
     assert_eq!(d.changes.len(), BIG_MODIFIED + BIG_DELETED + BIG_RENAMED + BIG_ADDED);
@@ -978,28 +967,28 @@ fn over_ten_thousand_changes() {
     // 変更後の内容も読める
     assert!(c.read_file(BIG_PROJECT, &d.head_sha, &big_path(10_999)).unwrap().text.contains("第2版"));
 
-    // 中身の変わらないフォルダー（archive/ の 2 万件、docs/d23 の 500 件）は読まない
-    assert!(trees.iter().all(|s| !s.target.contains("path=archive") && !s.target.contains("path=docs%2Fd23")), "変わらないフォルダーを読んだ");
+    // 中身の変わらないフォルダ（archive/ の 2 万件、docs/d23 の 500 件）は読まない
+    assert!(trees.iter().all(|s| !s.target.contains("path=archive") && !s.target.contains("path=docs%2Fd23")), "変わらないフォルダを読んだ");
     // ページは位置で次を指す方式（keyset）。ページ番号で数え直させない
     assert!(trees.iter().all(|s| s.target.contains("pagination=keyset") && !s.target.contains("&page=")), "keyset で取っていない");
-    // リポジトリ全体（3 万 2 千件）を丸ごと取ると 2 × 320 回を超える。変わったフォルダーだけなら、その半分もかからない
-    assert!(trees.len() < 300, "フォルダーの要求が多すぎる：{} 回", trees.len());
+    // リポジトリ全体（3 万 2 千件）を丸ごと取ると 2 × 320 回を超える。変わったフォルダだけなら、その半分もかからない
+    assert!(trees.len() < 300, "フォルダの要求が多すぎる：{} 回", trees.len());
 
-    // 進み具合：調べたフォルダーの数が増えていく
+    // 進み具合：調べたフォルダの数が増えていく
     let seen = seen.lock().unwrap();
-    let dirs: Vec<_> = seen.iter().filter(|p| p.stage.contains("変わったフォルダー")).collect();
+    let dirs: Vec<_> = seen.iter().filter(|p| p.stage.contains("変わったフォルダ")).collect();
     assert!(dirs.last().unwrap().done >= 20, "{:?}", dirs.last());
     assert!(seen.windows(2).all(|w| w[0].stage != w[1].stage || w[0].done <= w[1].done), "件数は増えていく");
     drop(seen);
 
-    // もう一度開いても、コミットのハッシュで決まるフォルダーの一覧は覚えているので GitLab に取りに行かない
+    // もう一度開いても、コミットのハッシュで決まるフォルダの一覧は覚えているので GitLab に取りに行かない
     let n = srv.seen.lock().unwrap().len();
     let again = c.merge_request(BIG_PROJECT, 5).unwrap();
     assert_eq!(again.changes.len(), d.changes.len());
     let more = srv.seen.lock().unwrap()[n..].iter().filter(|s| s.target.contains("repository/tree")).count();
-    assert_eq!(more, 0, "2 回目もフォルダーを取りに行った");
+    assert_eq!(more, 0, "2 回目もフォルダを取りに行った");
 
-    // フォルダー比較も 1 万件を超えて比べられる（消えたフォルダー d22 は 1 行）
+    // フォルダ比較も 1 万件を超えて比べられる（消えたフォルダ d22 は 1 行）
     let res = c.compare_folders(BIG_PROJECT, &b.base, &b.head, "docs", &FolderCompareOptions::default()).unwrap();
     assert_eq!(res.summary.different, BIG_MODIFIED);
     assert!(res.entries.iter().any(|e| e.rel_path == "d22" && e.is_dir && e.status == EntryStatus::LeftOnly));
@@ -1008,7 +997,7 @@ fn over_ten_thousand_changes() {
     assert!(!res.entries.iter().any(|e| e.rel_path.starts_with("d23/")));
     assert_eq!(res.summary.identical, 1);
 
-    // リポジトリ全体のフォルダー比較：一度も変わらない archive/（2 万件）は中を読まず 1 行。サブフォルダーまで全部は読まない
+    // リポジトリ全体のフォルダ比較：一度も変わらない archive/（2 万件）は中を読まず 1 行。サブフォルダまで全部は読まない
     let srv2 = start(false, 0);
     let c2 = client(srv2.port);
     let all = c2.compare_folders(BIG_PROJECT, &b.base, &b.head, "", &FolderCompareOptions::default()).unwrap();
@@ -1018,8 +1007,8 @@ fn over_ten_thousand_changes() {
     assert_eq!(all.summary.different, BIG_MODIFIED);
     let seen = srv2.seen.lock().unwrap();
     let trees: Vec<_> = seen.iter().filter(|s| s.target.contains("repository/tree")).collect();
-    assert!(trees.iter().all(|s| !s.target.contains("recursive=true") && !s.target.contains("archive")), "読まなくてよいフォルダーを読んだ");
-    // 変わったフォルダー（先頭・docs・d00〜d21）を左右で 1 回ずつ。1 フォルダー 500 件なら 5 ページ
+    assert!(trees.iter().all(|s| !s.target.contains("recursive=true") && !s.target.contains("archive")), "読まなくてよいフォルダを読んだ");
+    // 変わったフォルダ（先頭・docs・d00〜d21）を左右で 1 回ずつ。1 フォルダ 500 件なら 5 ページ
     assert!(!trees.is_empty() && trees.len() < 300, "要求の回数：{} 回", trees.len());
     drop(seen);
 }
@@ -1027,7 +1016,7 @@ fn over_ten_thousand_changes() {
 /// 中止は取得ごとに分かれている：
 /// - 中止すると、次のページを取りに行かない
 /// - あとから別の取得を始めても、中止した取得は中止のまま（1.1 では別の取得を始めると中止が取り消され、裏で取得が続いた）
-/// - 番号のない小さな取得（フォルダーの 1 階層など）は中止の影響を受けない
+/// - 番号のない小さな取得（フォルダの 1 階層など）は中止の影響を受けない
 #[test]
 fn cancel_is_per_operation() {
     let b = big();
@@ -1110,11 +1099,11 @@ fn buggy_gitlab_never_loops() {
     assert_eq!(list.len(), 100);
     assert_eq!(srv.seen.lock().unwrap().iter().filter(|x| x.target.contains("branches")).count(), 2, "同じページを取り続けた");
 
-    // 4) フォルダーの指定を無視する：1000 件超の MR で、同じフォルダーを調べ続けない
+    // 4) フォルダの指定を無視する：1000 件超の MR で、同じフォルダを調べ続けない
     let srv = start(false, 0);
     let _ = client(srv.port).merge_request(BIG_NO_PATH_PROJECT, 5);
     let docs = trees(&srv).iter().filter(|t| t.contains("path=docs&") && !t.contains("recursive")).count();
-    assert!(docs <= 2, "同じフォルダーを調べ続けた：{} 回", docs);
+    assert!(docs <= 2, "同じフォルダを調べ続けた：{} 回", docs);
 }
 
 /// keyset に対応していない古い GitLab でも、ページ番号の方式に切り替えて同じ結果を取れる

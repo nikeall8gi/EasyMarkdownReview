@@ -20,6 +20,6 @@
 
 <div style="background:url(https://example.com/bg.png)">背景画像は読み込まれない</div>
 
-## ローカル画像（同じフォルダーの画像は表示される）
+## ローカル画像（同じフォルダの画像は表示される）
 
 ![アプリのアイコン](images/app-icon.svg)
