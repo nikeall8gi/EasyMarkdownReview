@@ -375,6 +375,7 @@ You can also change text size with `Ctrl` + mouse wheel, or `Ctrl+=` / `Ctrl+-` 
 | Remembered "Select as left" | `%LOCALAPPDATA%\EasyMarkdownReview\select_left.txt` |
 | Error log | `%LOCALAPPDATA%\EasyMarkdownReview\logs\error.log`. Written only when an error occurs, and moved to `error.old.log` when it exceeds 1 MB. Open it from ［設定］ (Settings) → ［バージョン情報］ (About) |
 | GitLab access token | Windows Credential Manager ("EasyMarkdownReview:gitlab:…") |
+| Proxy that reached GitLab | `%LOCALAPPDATA%EasyMarkdownReviewgitlab-route.json`. Only the proxy address, no credentials. Delete it to search again on the next request |
 
 Everything is stored only on your own PC. GitLab passwords are not saved. Tokens, passwords and document text are never written to the error log.
 
@@ -397,6 +398,8 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | GitLab history says the file is not in this commit | The file was deleted or renamed in that commit, or the commit is on another branch without the file. Choose a commit marked ● |
 | GitLab says "多すぎて取得できません" (Too many to fetch) | There are more than 300,000 files and folders (2,000,000 in large memory mode). Enter the folder to compare (for example `docs/仕様`) in the ［フォルダ］ (Folder) box at the top and press `Enter`. On a PC with 16 GB or more, setting Settings → メモリ (Memory) to 大容量 (Large) raises the limit |
 | A GitLab fetch takes long | The progress bar in the status bar shows the count and time left. Click ［中止］ (Cancel) to stop it |
+| GitLab sometimes takes 1–2 minutes to respond | Your company network may have dropped a connection that was idle. The app reconnects after one minute without traffic. If it is still slow, the error log (Settings → Version info) records how many seconds connecting and waiting for the response took |
+| Only the first GitLab request after starting is slow | Automatic proxy detection may be taking long. The app remembers the proxy that worked and uses it right away from the next start, without searching. If the proxy changes and the connection fails, it searches again on the spot. The error log records how long proxy detection took and which route was used |
 | I want the error details | ［設定］ (Settings) → ［バージョン情報］ (About) → エラーログ (Error log) → ［ファイルを開く］ (Open file). GitLab responses (HTTP status and body) are recorded too |
 | GitLab says "認証に失敗しました" (Authentication failed) | Check the access token's expiry and scope (`read_api`), or sign in again in ［接続設定］ (Connection settings) |
 | The preview at the bottom is missing | Press `Ctrl+J` (the middle of the three buttons at the right end of the toolbar) |
@@ -405,6 +408,12 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.6.1 (December 2026)
+
+- Fixed GitLab requests sometimes stalling for 1–2 minutes. Connections left idle are replaced, and a dropped connection is retried once
+- The proxy that worked is remembered and used right away from the next start, so the first request after starting is no longer slow
+- Slow or failed GitLab requests now record in the error log where the time was spent
 
 ### 1.6.0 (December 2026)
 
