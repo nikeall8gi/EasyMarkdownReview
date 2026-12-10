@@ -1055,6 +1055,11 @@
   .host :global(.cm-focused .cm-selectionBackground) {
     background: color-mix(in srgb, var(--brand-fg) 28%, transparent) !important;
   }
+  /* 選択範囲は文字の後ろに描かれ、差分の行の色（黄・赤）に隠れて見えなくなるので、半透明のまま前に重ねる */
+  .host :global(.cm-selectionLayer) {
+    z-index: 1 !important;
+    pointer-events: none;
+  }
   /* WinMerge 相当の配色：差分=黄、選択中の差分=赤 */
   .host :global(.cm-changedLine) {
     background: var(--diff-line) !important;

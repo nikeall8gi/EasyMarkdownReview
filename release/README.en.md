@@ -418,6 +418,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ### 1.7.0 (December 2026)
 
+- Fixed the selection being invisible on changed lines in the text compare
 - Lists of changed files and folders for merge requests you have opened are saved on your PC, so they open at once next time without asking GitLab. Damaged entries are fetched again automatically, and the cache can be cleared in ［設定］ (Settings) → ［一般］ (General)
 - The notice for merge requests over GitLab's diff limit now makes clear that the limit can be the number of lines or the size, not only the number of files
 - When choosing a merge request with many changes, the previous one no longer stays on screen until loading finishes. It is selected at once and the right side shows that it is loading
