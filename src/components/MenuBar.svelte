@@ -241,6 +241,16 @@
             ],
           },
           { label: '追加を緑で表示（削除は赤）', checked: s.diffColors === 'redgreen', action: () => app.update('diffColors', s.diffColors === 'redgreen' ? 'red' : 'redgreen') },
+          {
+            label: 'patch',
+            children: [
+              { label: '名前の変更を検出（β）', checked: s.patchBeta.renames, action: () => app.update('patchBeta', { ...s.patchBeta, renames: !s.patchBeta.renames }) },
+              { label: 'バイナリの中身も書く（β）', checked: s.patchBeta.binary, action: () => app.update('patchBeta', { ...s.patchBeta, binary: !s.patchBeta.binary }) },
+              { label: '改行コードの違いも書く（β）', checked: s.patchBeta.eol, action: () => app.update('patchBeta', { ...s.patchBeta, eol: !s.patchBeta.eol }) },
+              { separator: true },
+              { label: 'patch の設定…', action: () => actions.openSettings('patch') },
+            ],
+          },
           { separator: true },
           { label: '編集モード', checked: s.editMode, action: () => app.update('editMode', !s.editMode) },
           { label: 'エクスプローラー連携・スタートメニュー…', action: () => actions.openSettings('windows') },

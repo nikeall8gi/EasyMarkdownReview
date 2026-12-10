@@ -4,7 +4,7 @@
   import { app, isDocTab, tabDirty, type MenuItem } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
 
-  let { onFind, onPopup }: { onFind: (replace: boolean) => void; onPopup: () => void } = $props();
+  let { onFind, onPopup, onSettings }: { onFind: (replace: boolean) => void; onPopup: () => void; onSettings?: (section: string) => void } = $props();
 
   const t = $derived(app.active);
   const canNav = $derived(!!t && (t.kind === 'folder' || (t.kind === 'compare' && !!t.left && !!t.right)));
@@ -84,6 +84,28 @@
     ]);
   }
 
+  /** patch：比較（左右あり）と手元のフォルダ比較で書き出せる */
+  const canPatch = $derived((t?.kind === 'compare' && !!t.left && !!t.right) || (t?.kind === 'folder' && !!t.result && !t.gitlab));
+  function exportPatch() {
+    if (t?.kind === 'compare') app.exportPatch(t);
+    else if (t?.kind === 'folder') app.controller()?.exportPatch?.();
+  }
+  /** patch の ▾：書き出しと β の機能の切り替え */
+  function patchMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const b = app.settings.patchBeta;
+    const flip = (k: keyof typeof b) => app.update('patchBeta', { ...b, [k]: !b[k] });
+    app.openMenu(r.left, r.bottom + 4, [
+      { label: '差分を patch で出力…', icon: 'export', action: exportPatch },
+      { separator: true },
+      { label: '名前の変更を検出（β）', icon: b.renames ? 'check' : undefined, action: () => flip('renames') },
+      { label: 'バイナリの中身も書く（β）', icon: b.binary ? 'check' : undefined, action: () => flip('binary') },
+      { label: '改行コードの違いも書く（β）', icon: b.eol ? 'check' : undefined, action: () => flip('eol') },
+      { separator: true },
+      { label: 'patch の設定…', icon: 'settings', action: () => onSettings?.('patch') },
+    ]);
+  }
+
   /** ブックマークのメニュー：付ける・外す、次・前、付いている行の一覧（クリックで移動） */
   function bookmarkMenu(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -158,8 +180,13 @@
   {/if}
   {#if t?.kind === 'compare' && t.left && t.right}
     <button class="btn subtle icon" title="左右を入れ替え" onclick={() => app.swapSides(t)}><Icon name="swap" /></button>
-    <button class="btn subtle icon" title="差分を patch で出力（左が旧・右が新）" onclick={() => app.exportPatch(t)} data-tour="patch"><Icon name="export" /></button>
     <button class="btn subtle icon" title="比較オプション（無視する差分・点滅など）" onclick={optionsMenu}><Icon name="filter" /></button>
+  {/if}
+  {#if canPatch}
+    <div class="grp" data-tour="patch">
+      <button class="btn subtle" title="差分を patch で出力（左が旧・右が新）" onclick={exportPatch}><Icon name="export" />patch</button>
+      <button class="btn subtle icon narrow" title="patch のオプション（β の機能・設定）" aria-label="patch のオプション" onclick={patchMenu}><Icon name="chevronDown" size={12} /></button>
+    </div>
   {/if}
   {#if isDocTab(t)}
     <button class="btn subtle" title="プレビューを別ウィンドウで開く (Ctrl+Shift+P)" onclick={onPopup} data-tour="popup"><Icon name="popup" />ポップアップ</button>
@@ -215,6 +242,11 @@
     align-items: center;
     gap: 0;
     margin-left: 6px;
+  }
+  .btn.icon.narrow {
+    min-width: 20px;
+    width: 20px;
+    padding: 0;
   }
   .counter {
     min-width: 64px;

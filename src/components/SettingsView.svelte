@@ -417,19 +417,20 @@
       <!-- patch -->
       {#if current === 'patch'}
       <section id="set-patch">
-        <h3>patch（差分の書き出し）</h3>
-        <p class="desc">比較・フォルダ比較の差分を git diff と同じ形で書き出します（文字コード・改行コードはファイルのまま、パスは git のリポジトリのルートから）</p>
+        <h3>patch</h3>
+        <p class="desc">git apply でそのまま当てられる形で書き出します</p>
         {#each [
-          { k: 'renames', title: '名前の変更を検出', sub: '中身が 50% 以上似ている削除と追加を、名前の変更（rename）にまとめます（フォルダ比較）' },
-          { k: 'binary', title: 'バイナリの中身も書く', sub: '画像なども git apply で当てられる形（GIT binary patch）で書きます（patch は大きくなります）' },
-          { k: 'eol', title: '改行コードだけの違いも書く', sub: 'CRLF と LF の違いだけの行・ファイルも差分にします' },
+          { k: 'renames', art: 'patch-rename', title: '名前の変更を検出', sub: '似ているファイルの削除と追加を 1 つに' },
+          { k: 'binary', art: 'patch-binary', title: 'バイナリの中身も書く', sub: '画像なども当てられる形に' },
+          { k: 'eol', art: 'patch-eol', title: '改行コードの違いも書く', sub: 'CRLF と LF だけの違いも差分に' },
         ] as const as o}
           <div class="row">
+            <SettingsArt name={o.art} />
             <div class="lbl"><strong>{o.title}<span class="beta">β</span></strong><span>{o.sub}</span></div>
             <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.patchBeta[o.k]} onchange={save} /><span>{s.patchBeta[o.k] ? 'オン' : 'オフ'}</span></label></div>
           </div>
         {/each}
-        <p class="desc">β の機能は試用中で、既定はオフです（書き出した patch は当てる前に中身を確かめてください）</p>
+        <p class="desc"><span class="beta">β</span> 試用中の機能（既定はオフ）</p>
       </section>
       {/if}
       <!-- Mermaid -->

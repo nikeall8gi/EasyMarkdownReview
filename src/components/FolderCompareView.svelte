@@ -506,7 +506,6 @@
       </button>
     {/if}
     <button class="btn small icon" disabled={!tab.result} title="表示中の一覧を CSV に書き出す" onclick={exportCsv}><Icon name="export" size={16} /></button>
-    {#if !tab.gitlab}<button class="btn small" disabled={!tab.result || tab.loading} title="表示中のファイル（差異・左のみ・右のみ）の差分を、1 つの patch にまとめて書き出します" onclick={exportPatch}><Icon name="export" size={14} />patch 出力</button>{/if}
     <button class="btn small icon" title="再比較 (F5)" onclick={recompare}><Icon name="refresh" size={16} /></button>
   </div>
 

@@ -126,9 +126,13 @@ describe('フォルダの patch・画面', () => {
     expect(patchFileName('')).toBe('diff.patch');
   });
   it('比較のツール バー・ファイル メニュー・フォルダ比較（手元のみ）から書き出す', () => {
-    expect(src('components/Toolbar.svelte')).toContain('onclick={() => app.exportPatch(t)}');
+    expect(src('components/Toolbar.svelte')).toContain("if (t?.kind === 'compare') app.exportPatch(t);");
     expect(src('components/MenuBar.svelte')).toContain("label: '差分を patch で出力…'");
-    expect(src('components/FolderCompareView.svelte')).toContain('{#if !tab.gitlab}<button');
+    // ツール バーの［patch］：比較（左右あり）と手元のフォルダ比較。▾ で β の機能・設定
+    const tb = src('components/Toolbar.svelte');
+    expect(tb).toContain("(t?.kind === 'folder' && !!t.result && !t.gitlab)");
+    expect(tb).toContain("onSettings?.('patch')");
+    expect(src('components/MenuBar.svelte')).toContain("actions.openSettings('patch')");
     expect(src('lib/state/app.svelte.ts')).toMatch(/async exportFolderPatch[\s\S]*?if \(tab\.gitlab\) return/);
     expect(src('lib/api.ts')).toContain("invoke<string | null>('export_patch', { defaultName, parts })");
   });

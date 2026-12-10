@@ -509,7 +509,7 @@
 {#if app.ready}
   <div class="app">
     {#if app.settings.showMenuBar}<MenuBar bind:this={menubar} actions={menuActions} />{/if}
-    {#if app.settings.showToolbar}<Toolbar bind:this={toolbar} onFind={openFind} onPopup={openPopup} />{/if}
+    {#if app.settings.showToolbar}<Toolbar bind:this={toolbar} onFind={openFind} onPopup={openPopup} onSettings={(sec) => ((settingsSection = sec), (app.overlay = 'settings'))} />{/if}
     <div class="main">
       {#if app.settings.showLeftPanel}
         <div class="col left" style="width:{app.settings.leftPanelWidth}px"><FolderTree /></div>
