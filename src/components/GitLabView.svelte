@@ -6,7 +6,7 @@
    * - フォルダ比較は、比べるフォルダ以下の一覧だけを取得する（ファイルの中身は取得しない）
    * - 取得した内容はタブに保持し、タブを切り替えても再取得しない
    */
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { api, gitlabDocPath, NULL_SHA } from '../lib/api';
   import { createGitLabJob } from '../lib/gitlabJob';
   import { appendNew } from '../lib/gitlabPaging';
@@ -15,16 +15,17 @@
   import { extMatches, filterTree, isMarkdownName, nameMatcher, type ExtFilter } from '../lib/fileFilter';
   import FileFilterBar from './FileFilterBar.svelte';
   import GraphCell from './GraphCell.svelte';
-  import { branchCommits, branchKind, dateOrder, graphColor, layoutGraph, simplifyGraph } from '../lib/gitGraph';
+  import { branchCommits, dateOrder, graphColor, labelColor, layoutGraph, simplifyGraph } from '../lib/gitGraph';
   import { emptyCommitFilter, fmtCommitDate, isFiltering, matchCommit, type CommitFilter } from '../lib/commitFilter';
   import { dragColumn } from '../lib/colWidths';
   import { changeKind, changeLabel, mrChangesCsv, mrCsvFileName } from '../lib/gitlabCsv';
   import { mrCompareFolder, parentFolder } from '../lib/gitlabFolder';
-  import { defaultSides, forgetHistory, historyBase, noOwnCommits, recallHistory, rememberHistory } from '../lib/gitlabHistory';
+  import { baseFor, defaultSides, forgetHistory, historyBase, noOwnCommits, pathMissing, pruneBases, recallHistory, rememberHistory, saveBase } from '../lib/gitlabHistory';
   import { GITLAB_SPLIT_DEFAULT } from '../lib/settings';
   import { dragSplitX } from '../lib/splitDrag';
   import Icon from './Icon.svelte';
   import ComboInput from './ComboInput.svelte';
+  import GitLabProjectPicker from './GitLabProjectPicker.svelte';
   import GitLabFreeCompare from './GitLabFreeCompare.svelte';
   import GitLabRefPicker, { forgetBranches, rememberBranches } from './GitLabRefPicker.svelte';
   import type { LoadProgress as Progress } from '../lib/progress';
@@ -90,18 +91,26 @@
   /** 通信する処理の共通部分（実行中表示とエラー表示） */
   async function run<T>(label: string, f: () => Promise<T>): Promise<T | undefined> {
     if (demoOnly()) return undefined;
+    const my = epoch;
+    const n = ++runSeq;
     busy = label;
     error = '';
     try {
-      return await f();
+      const r = await f();
+      return my === epoch ? r : undefined;
     } catch (e) {
-      error = String(e).replace(/^Error: /, '');
+      if (my === epoch) error = String(e).replace(/^Error: /, '');
       return undefined;
     } finally {
-      busy = '';
+      // 取得が重なったときは、後から頼んだほうが終わるまで［中止］を出しておく（GitLab へは頼んだ順に 1 つずつ送る）
+      if (my === epoch && n === runSeq) busy = '';
       refreshStatus();
     }
   }
+  /** ［中止］を押すたびに増える。増えていたら、前に頼んだ取得の結果は使わない */
+  let epoch = 0;
+  /** 取得を頼んだ回数 */
+  let runSeq = 0;
 
   /** 件数の多い取得（中止できる）。新しく始めると前の取得は中止し、中止・置き換えられた取得の結果は捨てる */
   const job = createGitLabJob();
@@ -131,13 +140,14 @@
 
   // 進み具合はステータスバーに出す（ここに出すと下の一覧がずれる）
   $effect(() => {
-    app.setLoad(tab.id, big ? { label: big.label, p: big.p, cancel: cancelBig } : null);
+    app.setLoad(tab.id, busy ? { label: big?.label ?? busy, p: big?.p ?? null, cancel: cancelLoad } : null);
     return () => app.setLoad(tab.id, null);
   });
 
   /** ［中止］：画面はすぐ操作できるようにする（通信中の 1 回分は裏で終わり、その結果は捨てる） */
-  function cancelBig() {
-    if (!job.cancel()) return;
+  function cancelLoad() {
+    if (!job.cancel() && !busy) return;
+    epoch++;
     // MR の読み込みを止めたら、前に選んでいた MR の表示に戻す
     mrLoading = null;
     big = null;
@@ -175,7 +185,7 @@
   }
 
   async function deleteToken() {
-    if (!window.confirm('保存したアクセストークンを資格情報マネージャーから削除しますか？')) return;
+    if (!(await app.confirm('アクセストークンを削除しますか？', 'Windows の資格情報マネージャーから削除します', '削除'))) return;
     status = await api.gitlabDeleteToken();
   }
 
@@ -209,7 +219,7 @@
     if (!info) return;
     tab.project = info.pathWithNamespace || p;
     tab.ref = info.defaultBranch ?? 'main';
-    tab.base = app.settings.gitlabBases[tab.project] ?? tab.ref;
+    tab.base = tab.ref;
     tab.tree = {};
     tab.expanded = [];
     tab.commits = [];
@@ -227,13 +237,14 @@
     freeView?.reset();
     app.update('gitlabProjects', [tab.project, ...app.settings.gitlabProjects.filter((x) => x !== tab.project)].slice(0, 10));
     showConn = false;
-    await loadBranches();
-    if (tab.mode === 'file') {
-      await loadTree('');
-      if (tab.histView === 'graph') await loadGraph();
-    }
+    // 使い始められるものから順に取る（ブランチは多いと何回にも分かれるので後。途中で中止されたら続きは取らない）。
     // 左右を個別に指定の画面では MR の一覧は使わない（マージリクエストの画面を開いたときに取る）
+    const my = epoch;
+    if (tab.mode === 'file') await loadTree('');
     else if (tab.mode === 'mr') await loadMrs();
+    if (my !== epoch) return;
+    await loadBranches();
+    if (my === epoch && tab.mode === 'file' && tab.histView === 'graph') await loadGraph();
   }
 
   /** 左右を個別に指定の画面（［更新］で取り直してもらう） */
@@ -244,10 +255,12 @@
    * 自動では取り直さない。読み直すのは画面に出ているものだけ（サーバーに負担をかけない）
    */
   async function reloadAll() {
-    if (demoOnly() || !tab.project.trim() || !!busy) return;
+    if (demoOnly() || !ready || !tab.project.trim() || !!busy) return;
     forgetBranches();
     forgetHistory();
+    const my = epoch;
     await loadBranches();
+    if (my !== epoch) return;
     if (tab.mode === 'file') {
       // 開いているフォルダだけ読み直す（無くなったフォルダは閉じる）
       const opened = ['', ...tab.expanded.filter((p) => tab.tree[p])];
@@ -256,13 +269,16 @@
       try {
         for (const p of opened) {
           try {
-            tab.tree[p] = await api.gitlabTree(tab.project, tab.ref, p);
+            const r = await api.gitlabTree(tab.project, tab.ref, p);
+            if (my !== epoch) return;
+            tab.tree[p] = r;
           } catch {
+            if (my !== epoch) return;
             tab.expanded = tab.expanded.filter((x) => x !== p);
           }
         }
       } finally {
-        busy = '';
+        if (my === epoch) busy = '';
       }
       if (tab.filePath.trim()) {
         const keep = [tab.leftRef, tab.rightRef];
@@ -271,21 +287,33 @@
         if (tab.commits.some((c) => c.id === keep[1])) tab.rightRef = keep[1];
       }
       if (tab.histView === 'graph' && tab.graph) await loadGraph();
-    } else if (tab.mode === 'free') freeView?.reload();
-    else {
+    } else if (tab.mode === 'free') {
+      if (!(await freeView?.reload())) return;
+    } else {
       await loadMrs();
       if (tab.mr) await openMr(tab.mr.mr.iid);
     }
-    if (!error) app.toast('GitLab から取り直しました', 'success', 2000);
+    if (!error && my === epoch) app.toast('GitLab から取り直しました', 'success', 2000);
   }
+  // F5・ツール バーの［再読み込み］も、この画面の［更新］と同じ
+  let seenVersion = untrack(() => tab.version);
+  $effect(() => {
+    if (tab.version === seenVersion) return;
+    seenVersion = tab.version;
+    untrack(() => void reloadAll());
+  });
 
   async function loadBranches() {
     const r = await run('ブランチを取得中', () => api.gitlabBranches(tab.project, ''));
     if (!r) return;
     branches = r.map((b) => b.name);
     rememberBranches(tab.project, branches);
-    // 基準のブランチが無くなっていたら（覚えていたブランチが消された場合など）、既定のブランチに戻す
-    if (r.length < BRANCH_LIMIT && !branches.includes(tab.base ?? '')) tab.base = r.find((b) => b.default)?.name;
+    if (r.length < BRANCH_LIMIT) {
+      if (!branches.includes(tab.base ?? '')) tab.base = r.find((b) => b.default)?.name;
+      // 覚えていた基準のブランチが消されていたら、既定のブランチに戻す
+      const kept = pruneBases(app.settings.gitlabBases, tab.project, branches);
+      if (kept !== app.settings.gitlabBases) app.update('gitlabBases', kept);
+    }
     refSearch = null;
     const heads: Record<string, string[]> = {};
     for (const b of r) if (b.commit?.id) (heads[b.commit.id] ??= []).push(b.name);
@@ -367,8 +395,10 @@
 
   // ------------------------------------------------------------------ フォルダツリー
   async function loadTree(path: string) {
-    const r = await run('フォルダを取得中', () => api.gitlabTree(tab.project, tab.ref, path));
-    if (r) tab.tree[path] = r;
+    const { project, ref } = tab;
+    const r = await run('フォルダを取得中', () => api.gitlabTree(project, ref, path));
+    // 待っている間にプロジェクト・ブランチを選び直したら、古い結果は捨てる
+    if (r && tab.project === project && tab.ref === ref) tab.tree[path] = r;
   }
 
   // ------------------------------------------------------------------ ブランチの候補
@@ -450,6 +480,7 @@
     tab.commitsMore = false;
     tab.commitsPage = 1;
     tab.commitsBase = undefined;
+    missing = false;
     tab.leftRef = '';
     tab.rightRef = '';
   }
@@ -501,12 +532,13 @@
 
   // ------------------------------------------------------------------ 履歴と比較
   /** ［このブランチのみ］の基準（絞り込まないなら null） */
-  const histBase = $derived(historyBase(app.settings.gitlabOwnOnly, tab.ref, tab.base));
+  const baseName = $derived(baseFor(app.settings.gitlabBases, tab.project, tab.ref, tab.base));
+  const histBase = $derived(historyBase(app.settings.gitlabOwnOnly, tab.ref, baseName));
+  /** 選択中のファイルが、このブランチに無い */
+  let missing = $state(false);
 
   function setBase(name: string) {
-    tab.base = name;
-    const { [tab.project]: _, ...rest } = app.settings.gitlabBases;
-    app.update('gitlabBases', { ...rest, [tab.project]: name });
+    app.update('gitlabBases', saveBase(app.settings.gitlabBases, tab.project, tab.ref, name, false));
     void syncHistory();
   }
 
@@ -544,11 +576,20 @@
     tab.commitsBase = base;
     if (!more) {
       // 既定：1 つ前の版 ⇔ 最新の版
-      const d = defaultSides(tab.commits, base, ref);
+      const none = tab.commits.length === 0;
+      if (none && base !== null) {
+        // ［このブランチのみ］で 1 件も無い：変更が無いのか、ファイル自体が無いのか
+        const gone = await pathMissing(project, ref, path, tab.tree[parentFolder(path)]?.map((x) => x.path), async () => {
+          const r = await run('履歴を取得中', () => api.gitlabFileCommits(project, ref, path, 1, null));
+          return r && { commits: dateOrder(r.commits), more: r.hasMore, page: 1 };
+        });
+        if (tab.project !== project || tab.ref !== ref || tab.filePath.trim() !== path || histBase !== base) return;
+        missing = gone;
+      }
+      const d = missing ? { left: '', right: '' } : defaultSides(tab.commits, base, ref);
       tab.rightRef = d.right;
       tab.leftRef = d.left;
-      // ［このブランチのみ］で 1 件も無いのは誤りではない（一覧の中で案内する）
-      if (tab.commits.length === 0 && base === null) error = '選択中のファイルの履歴が、このブランチにありません（パスを確認してください）';
+      if (none && (base === null || missing)) error = '選択中のファイルの履歴が、このブランチにありません（パスを確認してください）';
     }
   }
 
@@ -566,11 +607,12 @@
     if (!path || !tab.leftRef.trim() || !tab.rightRef.trim()) return (error = 'ファイルと、左右のコミットを指定してください');
     const shas = await run('コミットを確認中', () => Promise.all([resolveSha(tab.leftRef), resolveSha(tab.rightRef)]));
     if (!shas) return;
+    const my = epoch;
     busy = 'ファイルを取得中';
     try {
-      await app.openCompare(gitlabDocPath(tab.project, shas[0], path), gitlabDocPath(tab.project, shas[1], path));
+      await app.openCompare(gitlabDocPath(tab.project, shas[0], path), gitlabDocPath(tab.project, shas[1], path), undefined, () => my === epoch);
     } finally {
-      busy = '';
+      if (my === epoch) busy = '';
     }
   }
 
@@ -704,13 +746,14 @@
     if (!mr) return;
     const left = gitlabDocPath(tab.project, c.newFile ? NULL_SHA : mr.baseSha, c.oldPath);
     const right = gitlabDocPath(tab.project, c.deletedFile ? NULL_SHA : mr.headSha, c.newPath);
+    const my = epoch;
     busy = 'ファイルを取得中';
     try {
-      await app.openCompare(left, right);
+      await app.openCompare(left, right, undefined, () => my === epoch);
       // 取得済みのコメントを、開いた比較の行に付ける（GitLab へ取りに行かない）
-      if (tab.mrThreads && tab.mr === mr) applyMrComments(tab.mrThreads);
+      if (my === epoch && tab.mrThreads && tab.mr === mr) applyMrComments(tab.mrThreads);
     } finally {
-      busy = '';
+      if (my === epoch) busy = '';
     }
   }
 
@@ -718,11 +761,13 @@
     if (demoOnly()) return;
     const list = changes.filter((c) => isMd(c.newPath) || isMd(c.oldPath));
     if (list.length === 0) return;
-    if (list.length > 10 && !window.confirm(`${list.length} 個のファイルをタブで開きます。よろしいですか？`)) return;
-    const back = tab.id;
-    for (const c of list) await openChange(c);
+    if (list.length > 10 && !(await app.confirm(`${list.length} 個のファイルを開きますか？`, '1 つずつ順に取得して、タブで開きます（途中で中止できます）', '開く'))) return;
+    const my = epoch;
+    for (const c of list) {
+      await openChange(c);
+      if (my !== epoch) return;
+    }
     app.toast(`${list.length} 個のファイルの比較を開きました`, 'success');
-    void back;
   }
 
   /** マージ先と変更後の版で、変更のあったフォルダを比べる（消えたフォルダ・増えたフォルダも 1 行で分かる） */
@@ -878,6 +923,16 @@
       onkeydown={(e) => e.key === 'Enter' && openProject()}
       data-tour="gitlab-project"
     />
+    <GitLabProjectPicker
+      owner="{status?.url ?? ''}|{status?.loginUser ?? ''}"
+      disabled={!ready || !!busy}
+      busy={!!busy}
+      fetchList={(q) => run('プロジェクトの一覧を取得中', () => api.gitlabProjects(q))}
+      onpick={(p) => {
+        tab.project = p;
+        void openProject();
+      }}
+    />
     <button class="btn primary small" disabled={!ready || !tab.project.trim() || !!busy} onclick={openProject}>開く</button>
     <button class="btn small" disabled={!ready || !tab.project.trim() || !!busy} title="画面に出ているブランチ・フォルダ・履歴・マージリクエストを GitLab から取り直します" data-tour="gitlab-reload" onclick={reloadAll}><Icon name="refresh" size={16} />更新</button>
     <span class="sp"></span>
@@ -893,7 +948,7 @@
   {#if !ready}
     <div class="empty muted">「接続設定」で GitLab の URL と認証（アクセストークン、または ID とパスワード）を設定してください。</div>
   {:else if !tab.ref}
-    <div class="empty muted">プロジェクト（例: <code>group/subgroup/repo</code>）を入力して［開く］を押してください。</div>
+    <div class="empty muted">プロジェクトを［一覧］から選ぶか、<code>group/subgroup/repo</code> の形で入力して［開く］を押してください。</div>
   {:else if tab.mode === 'file'}
     <div class="cols" data-tour="gitlab-file-area" style="--gs:{split}">
       <div class="tree card" data-tour="gitlab-tree">
@@ -976,7 +1031,7 @@
       <div class="hist card" data-tour="gitlab-history">
         <div class="row">
           <label for="gl-path">ファイル</label>
-          <input id="gl-path" class="input grow" spellcheck="false" placeholder="docs/仕様書.md（左のツリーから選べます）" bind:value={tab.filePath} onkeydown={(e) => e.key === 'Enter' && loadHistory()} />
+          <input id="gl-path" class="input grow" spellcheck="false" placeholder="docs/仕様書.md（ツリーから選べます）" bind:value={tab.filePath} onkeydown={(e) => e.key === 'Enter' && loadHistory()} />
           <button class="btn small" disabled={!tab.filePath.trim() || !!busy} onclick={() => loadHistory()}>履歴表示</button>
         </div>
         <div class="row">
@@ -990,10 +1045,12 @@
             <span class="muted small">● 選択中のファイルを変更したコミット{tab.commitsBase ? '（このブランチのみ）' : ''}</span>
           {:else}
             <label class="chk small" title="基準のブランチに入っていないコミットだけを出します（main を取り込んでいても、main の変更は出ません）"><input type="checkbox" checked={app.settings.gitlabOwnOnly} disabled={!!busy} onchange={(e) => (app.update('gitlabOwnOnly', e.currentTarget.checked), syncHistory())} />このブランチのみ</label>
-            {#if app.settings.gitlabOwnOnly && tab.base}
-              <label class="muted small" for="gl-hist-base">基準</label>
-              <GitLabRefPicker id="gl-hist-base" project={tab.project} value={tab.base} label="基準のブランチ" demo={!!tab.demo} onpick={setBase} />
-              {#if tab.ref === tab.base}<span class="muted small">基準と同じブランチのため、すべて表示</span>{/if}
+            {#if app.settings.gitlabOwnOnly && baseName}
+              <span class="basepick">
+                <label class="muted small" for="gl-hist-base">基準</label>
+                <GitLabRefPicker id="gl-hist-base" project={tab.project} value={baseName} label="基準のブランチ" demo={!!tab.demo} onpick={setBase} />
+              </span>
+              {#if tab.ref === baseName}<span class="muted small">基準と同じブランチのため、すべて表示</span>{/if}
             {/if}
           {/if}
           {#if filtering}
@@ -1024,9 +1081,9 @@
                   <tr class:l={tab.leftRef === c.id} class:r={tab.rightRef === c.id} class:touch={fileCommitIds.has(c.id)}>
                     <td><input type="radio" name="gl-left-g" aria-label="左にする" checked={tab.leftRef === c.id} onchange={() => (tab.leftRef = c.id)} /></td>
                     <td><input type="radio" name="gl-right-g" aria-label="右にする" checked={tab.rightRef === c.id} onchange={() => (tab.rightRef = c.id)} /></td>
-                    <td class="gcell"><GraphCell row={graphView.layout.rows[i]} width={graphView.layout.maxWidth} mark={fileCommitIds.has(c.id)} /></td>
+                    <td class="gcell" title={graphView.layout.rows[i].branch || undefined}><GraphCell row={graphView.layout.rows[i]} width={graphView.layout.maxWidth} mark={fileCommitIds.has(c.id)} /></td>
                     <td class="title" title={c.title}>
-                      {#each tab.heads?.[c.id] ?? [] as b}<span class="brl" class:cur={b === tab.ref} style="background:{graphColor(branchKind(b))}">{b}</span>{/each}
+                      {#each tab.heads?.[c.id] ?? [] as b}<span class="brl" class:cur={b === tab.ref} style="--c:{graphColor(labelColor(graphView.layout, i, b))}">{b}</span>{/each}
                       <code>{c.shortId || c.id.slice(0, 8)}</code>
                       {c.title}
                     </td>
@@ -1068,7 +1125,7 @@
                   <td class="title" title={c.title}>{c.title}</td>
                 </tr>
               {:else}
-                <tr><td colspan="6" class="muted pad">{filtering && tab.commits.length ? '条件に合うコミットがありません（読み込んだ分の中）' : busy === '履歴を取得中' ? '読み込み中…' : tab.commitsBase ? noOwnCommits(tab.commitsBase) : 'ファイルを選ぶと、そのファイルを変更したコミットが新しい順に表示されます。'}</td></tr>
+                <tr><td colspan="6" class="muted pad">{filtering && tab.commits.length ? '条件に合うコミットがありません（読み込んだ分の中）' : busy === '履歴を取得中' ? '読み込み中…' : missing ? 'このブランチに、選択中のファイルはありません' : tab.commitsBase ? noOwnCommits(tab.commitsBase) : 'ファイルを選ぶと、そのファイルを変更したコミットが新しい順に表示されます。'}</td></tr>
               {/each}
             </tbody>
           </table>
@@ -1193,7 +1250,7 @@
             <span class="muted small">ダブルクリックでも比較を開きます</span>
           </div>
         {:else}
-          <div class="empty muted">左の一覧からマージリクエストを選ぶと、変更されたファイルが表示されます。</div>
+          <div class="empty muted">一覧からマージリクエストを選ぶと、変更されたファイルが表示されます</div>
         {/if}
       </div>
     </div>
@@ -1220,6 +1277,10 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+  }
+  /* プロジェクト名が読める幅を残す（足りなければ右の切り替えを下の段へ） */
+  .proj :global(.cb) {
+    min-width: 240px;
   }
   .thead {
     flex-wrap: nowrap;
@@ -1527,17 +1588,6 @@
     overflow-x: clip;
     overflow-y: visible;
   }
-  /* 左右に選んだ版の印は、図ではなく「内容」の列に付ける */
-  .graphtbl tr.l td:nth-child(3),
-  .graphtbl tr.r td:nth-child(3) {
-    box-shadow: none;
-  }
-  .graphtbl tr.l td:nth-child(4) {
-    box-shadow: inset 3px 0 0 #d13438;
-  }
-  .graphtbl tr.r td:nth-child(4) {
-    box-shadow: inset 3px 0 0 #107c10;
-  }
   .graphtbl tr.touch .title {
     font-weight: 600;
   }
@@ -1548,8 +1598,10 @@
     border-radius: 9px;
     font-size: 11px;
     line-height: 18px;
-    color: #1b1b1b;
     font-weight: 600;
+    color: var(--fg1);
+    background: color-mix(in srgb, var(--c) 28%, var(--bg1));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 70%, transparent);
   }
   table.commits {
     width: 100%;
@@ -1618,11 +1670,17 @@
     padding: 4px 8px;
     border-bottom: 1px solid var(--stroke3);
   }
-  .commits tr.l td:nth-child(3) {
-    box-shadow: inset 3px 0 0 #d13438;
+  /* 左・右に選んだ行（どちらかは先頭の ○ で分かる） */
+  .commits tr.l td,
+  .commits tr.r td {
+    background: var(--bg-selected);
   }
-  .commits tr.r td:nth-child(3) {
-    box-shadow: inset -3px 0 0 #107c10;
+  /* 見出しの「基準」とブランチの欄を離さない */
+  .basepick {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
   }
   .commits tr.sel td {
     background: var(--bg-selected);
@@ -1754,11 +1812,13 @@
   code {
     font-size: 12px;
   }
-  /* 幅が狭いときはツリー（一覧）と履歴を縦に並べる（後に書いて上の指定より優先） */
+  /* 幅が狭いときはツリー（一覧）と履歴を縦に並べる（後に書いて上の指定より優先）。
+     高さが足りなければ画面全体をスクロールさせ、中身をカードからはみ出させない */
   @container (max-width: 760px) {
     .cols {
+      flex: 1 0 690px;
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(220px, 40%) auto;
+      grid-template-rows: minmax(220px, 2fr) minmax(460px, 3fr);
     }
     .gsplit {
       display: none;

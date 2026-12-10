@@ -71,8 +71,8 @@ describe('取得の中止（gitlabJob）', () => {
 
 describe('画面：中止したら古い結果を出さない', () => {
   const files: [string, string][] = [
-    ['components/GitLabView.svelte', 'cancel: cancelBig'],
-    ['components/GitLabFreeCompare.svelte', 'cancel: () => cancelFiles()'],
+    ['components/GitLabView.svelte', 'cancel: cancelLoad'],
+    ['components/GitLabFreeCompare.svelte', 'cancel: cancelLoad'],
     ['components/StatusBar.svelte', 'cancel: () => app.cancelFolderCompare(t.id)'],
   ];
   it.each(files)('%s：［中止］は取得ごとの中止を使う', (p, cancel) => {
@@ -81,6 +81,18 @@ describe('画面：中止したら古い結果を出さない', () => {
     expect(s).toContain(cancel);
     // 番号なしの中止（すべてを止める・次の取得で取り消される）は使わない
     expect(s).not.toMatch(/gitlabCancel\(\s*\)/);
+  });
+
+  it('小さな取得も中止でき、中止したあとに届いた結果は使わない', () => {
+    for (const p of ['components/GitLabView.svelte', 'components/GitLabFreeCompare.svelte']) {
+      const s = src(p);
+      // 件数の少ない取得のあいだも、ステータスバーに［中止］を出す
+      expect(s).toMatch(/app\.setLoad\([^,]+, busy \? \{/);
+      expect(s).toContain('return my === epoch ? r : undefined;');
+      expect(s).toMatch(/function cancelLoad\(\) \{[\s\S]{0,80}epoch\+\+;/);
+      // 中止したら、比較のタブも開かない
+      expect(s).toMatch(/app\.openCompare\([^\n]*\(\) => my === epoch\)/);
+    }
   });
 
   it('進み具合つきの取得はすべて番号を渡す', () => {

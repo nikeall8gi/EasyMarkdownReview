@@ -213,7 +213,7 @@
     <span class="sp"></span>
     <button class="btn subtle icon small" title="フォルダを開く" onclick={pickRoot}><Icon name="folderOpen" size={16} /></button>
     <button class="btn subtle icon small" title="最新の情報に更新" onclick={refreshAll} disabled={!root}><Icon name="refresh" size={16} /></button>
-    <button class="btn subtle icon small" title="閉じる (Ctrl+B)" onclick={() => app.update('showLeftPanel', false)}><Icon name="close" size={16} /></button>
+    <button class="btn subtle icon small" title="閉じる (Ctrl+B)" onclick={() => app.setPane('left', false)}><Icon name="close" size={16} /></button>
   </header>
   <div data-tour="tree-filter"><FileFilterBar idPrefix="tree" {ext} bind:name={nameQuery} onExt={(f: ExtFilter) => app.update('treeFilter', f)} /></div>
 

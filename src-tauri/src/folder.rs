@@ -7,9 +7,9 @@
 
 use crate::docio::{decode, is_markdown, SKIP_DIRS};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
-use std::io::{BufReader, Read};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, UNIX_EPOCH};
 
@@ -114,8 +114,17 @@ pub(crate) fn file_wanted(name: &str, rel: &Path, opts: &FolderCompareOptions) -
     !opts.markdown_only || is_markdown(rel)
 }
 
-fn walk(root: &Path, rel: &Path, opts: &FolderCompareOptions, out: &mut BTreeMap<String, Item>) {
-    let Ok(rd) = fs::read_dir(root.join(rel)) else { return };
+/// 進み具合の受け取り口：（何をしているか、済んだ数、全体の数）。false を返すと中止する
+pub type Watch<'a> = &'a mut dyn FnMut(&str, u64, Option<u64>) -> bool;
+
+const LISTING: &str = "ファイルの一覧を取得中";
+
+/// 中止されたら false
+fn walk(root: &Path, rel: &Path, opts: &FolderCompareOptions, out: &mut BTreeMap<String, Item>, watch: Watch) -> bool {
+    if !watch(LISTING, out.len() as u64, None) {
+        return false;
+    }
+    let Ok(rd) = fs::read_dir(root.join(rel)) else { return true };
     for entry in rd.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         let Ok(m) = entry.metadata() else { continue };
@@ -128,10 +137,11 @@ fn walk(root: &Path, rel: &Path, opts: &FolderCompareOptions, out: &mut BTreeMap
         }
         let key = rel_child.to_string_lossy().replace('\\', "/");
         out.insert(key, Item { is_dir: m.is_dir(), meta: meta_of(&m) });
-        if m.is_dir() && opts.recursive {
-            walk(root, &rel_child, opts, out);
+        if m.is_dir() && opts.recursive && !walk(root, &rel_child, opts, out, watch) {
+            return false;
         }
     }
+    true
 }
 
 fn normalize_text(bytes: &[u8], opts: &FolderCompareOptions) -> String {
@@ -149,8 +159,7 @@ fn normalize_text(bytes: &[u8], opts: &FolderCompareOptions) -> String {
 }
 
 fn files_equal_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
-    let mut ra = BufReader::with_capacity(64 * 1024, fs::File::open(a)?);
-    let mut rb = BufReader::with_capacity(64 * 1024, fs::File::open(b)?);
+    let (mut ra, mut rb) = (fs::File::open(a)?, fs::File::open(b)?);
     let mut ba = vec![0u8; 64 * 1024];
     let mut bb = vec![0u8; 64 * 1024];
     loop {
@@ -177,25 +186,19 @@ fn read_full<R: Read>(r: &mut R, buf: &mut [u8]) -> std::io::Result<usize> {
     Ok(n)
 }
 
-pub fn compare_files(a: &Path, b: &Path, opts: &FolderCompareOptions) -> std::io::Result<bool> {
+/// len_a・len_b：一覧で分かっている大きさ（ファイルごとに調べ直さない）
+pub fn compare_files(a: &Path, b: &Path, len_a: u64, len_b: u64, opts: &FolderCompareOptions) -> std::io::Result<bool> {
     let text_mode = opts.ignore_eol || opts.ignore_whitespace || opts.ignore_case;
-    if !text_mode {
-        let (ma, mb) = (fs::metadata(a)?, fs::metadata(b)?);
-        if ma.len() != mb.len() {
-            return Ok(false);
-        }
-        return files_equal_bytes(a, b);
+    if !text_mode && len_a != len_b {
+        return Ok(false);
     }
     // 大きなファイルはテキスト正規化せずバイト比較（メモリ節約）
-    let (ma, mb) = (fs::metadata(a)?, fs::metadata(b)?);
-    if ma.len() > 16 * 1024 * 1024 || mb.len() > 16 * 1024 * 1024 {
-        return Ok(ma.len() == mb.len() && files_equal_bytes(a, b)?);
+    if len_a.max(len_b) > 16 * 1024 * 1024 {
+        return Ok(len_a == len_b && files_equal_bytes(a, b)?);
     }
-    if ma.len() == mb.len() && files_equal_bytes(a, b)? {
-        return Ok(true);
-    }
+    // 1 つのファイルを開くのは 1 回だけ
     let (ba, bb) = (fs::read(a)?, fs::read(b)?);
-    Ok(normalize_text(&ba, opts) == normalize_text(&bb, opts))
+    Ok(ba == bb || (text_mode && normalize_text(&ba, opts) == normalize_text(&bb, opts)))
 }
 
 pub(crate) fn split_rel(rel: &str) -> (String, String, String) {
@@ -208,6 +211,11 @@ pub(crate) fn split_rel(rel: &str) -> (String, String, String) {
 }
 
 pub fn compare_folders(left: &Path, right: &Path, opts: &FolderCompareOptions) -> Result<FolderCompareResult, String> {
+    compare_folders_with(left, right, opts, &mut |_, _, _| true)
+}
+
+/// compare_folders と同じ。進み具合を watch に知らせ、watch が false を返したら中止する
+pub fn compare_folders_with(left: &Path, right: &Path, opts: &FolderCompareOptions, watch: Watch) -> Result<FolderCompareResult, String> {
     let start = Instant::now();
     if !left.is_dir() {
         return Err(format!("左側のフォルダが見つかりません: {}", left.display()));
@@ -217,9 +225,24 @@ pub fn compare_folders(left: &Path, right: &Path, opts: &FolderCompareOptions) -
     }
     let mut lmap = BTreeMap::new();
     let mut rmap = BTreeMap::new();
-    walk(left, Path::new(""), opts, &mut lmap);
-    walk(right, Path::new(""), opts, &mut rmap);
-    let (entries, summary) = merge_entries(&lmap, &rmap, |key| compare_files(&left.join(key), &right.join(key), opts).map_err(|e| e.to_string()));
+    let stopped = || crate::gitlab::api::CANCELLED.to_string();
+    if !walk(left, Path::new(""), opts, &mut lmap, watch) || !walk(right, Path::new(""), opts, &mut rmap, watch) {
+        return Err(stopped());
+    }
+    let total = lmap.iter().filter(|(k, i)| !i.is_dir && rmap.get(*k).is_some_and(|r| !r.is_dir)).count() as u64;
+    let (mut done, mut go) = (0u64, true);
+    let (entries, summary) = merge_entries(&lmap, &rmap, |key| {
+        go = go && watch("ファイルを比較中", done, Some(total));
+        if !go {
+            return Ok(false);
+        }
+        done += 1;
+        let len = |m: &BTreeMap<String, Item>| m.get(key).map_or(0, |i| i.meta.size);
+        compare_files(&left.join(key), &right.join(key), len(&lmap), len(&rmap), opts).map_err(|e| e.to_string())
+    });
+    if !go {
+        return Err(stopped());
+    }
 
     // markdown のみ表示時、空フォルダ（片側のみ）でも行は残す。WinMerge と同様に結果順に並べる
     Ok(FolderCompareResult {
@@ -241,11 +264,13 @@ pub(crate) fn merge_entries(lmap: &BTreeMap<String, Item>, rmap: &BTreeMap<Strin
 
     let mut entries = Vec::new();
     let mut summary = Summary::default();
-    let mut one_side_dirs: Vec<String> = Vec::new();
+    let mut one_side_dirs: HashSet<&str> = HashSet::new();
+    // 上のフォルダを 1 つずつたどって調べる（件数が多くても、片側だけのフォルダの数には左右されない）
+    let inside_one_side = |key: &str, dirs: &HashSet<&str>| !dirs.is_empty() && key.match_indices('/').any(|(i, _)| dirs.contains(&key[..i]));
 
     for key in keys {
         // 片側のみのフォルダの中身は表示しない
-        if one_side_dirs.iter().any(|d| key.starts_with(&format!("{}/", d))) {
+        if inside_one_side(key, &one_side_dirs) {
             continue;
         }
         let l = lmap.get(key);
@@ -269,13 +294,13 @@ pub(crate) fn merge_entries(lmap: &BTreeMap<String, Item>, rmap: &BTreeMap<Strin
             },
             (Some(_), None) => {
                 if is_dir {
-                    one_side_dirs.push(key.clone());
+                    one_side_dirs.insert(key);
                 }
                 EntryStatus::LeftOnly
             }
             (None, Some(_)) => {
                 if is_dir {
-                    one_side_dirs.push(key.clone());
+                    one_side_dirs.insert(key);
                 }
                 EntryStatus::RightOnly
             }
@@ -353,6 +378,50 @@ mod tests {
     }
 
     #[test]
+    fn progress_and_cancel() {
+        let (l, r) = setup("w");
+        let mut seen: Vec<(String, u64, Option<u64>)> = Vec::new();
+        compare_folders_with(&l, &r, &FolderCompareOptions::default(), &mut |s, d, t| {
+            seen.push((s.to_string(), d, t));
+            true
+        })
+        .unwrap();
+        assert!(seen.iter().any(|(s, _, _)| s == LISTING));
+        assert_eq!(seen.last().unwrap(), &("ファイルを比較中".to_string(), 2, Some(3)), "両側にあるファイルは 3 つ");
+        // 一覧の途中・比較の途中のどちらでも、すぐ止まる
+        for stage in [LISTING, "ファイルを比較中"] {
+            let mut after = 0;
+            let mut stop = false;
+            let e = compare_folders_with(&l, &r, &FolderCompareOptions::default(), &mut |s, _, _| {
+                after += stop as u32;
+                stop |= s == stage;
+                !stop
+            });
+            assert_eq!(e.unwrap_err(), crate::gitlab::api::CANCELLED);
+            assert_eq!(after, 0, "止めたあとも続いた");
+        }
+    }
+
+    /// 片側だけのフォルダが多くても遅くならない（以前は「件数 × 片側だけのフォルダの数」だけ時間がかかった）
+    #[test]
+    fn many_one_sided_folders_are_fast() {
+        let item = |is_dir| Item { is_dir, meta: EntryMeta { size: 0, modified: 0 } };
+        let mut l = BTreeMap::new();
+        for d in 0..5000 {
+            l.insert(format!("d{:04}", d), item(true));
+            for f in 0..10 {
+                l.insert(format!("d{:04}/f{}.md", d, f), item(false));
+            }
+        }
+        // 名前の先が同じだけの別のフォルダは、片側だけのフォルダの中とみなさない
+        l.insert("d0001-x.md".into(), item(false));
+        let t = Instant::now();
+        let (entries, _) = merge_entries(&l, &BTreeMap::new(), |_| Ok(true));
+        assert_eq!(entries.len(), 5001);
+        assert!(t.elapsed().as_secs() < 3, "{:?}", t.elapsed());
+    }
+
+    #[test]
     fn strict_eol_and_all_files() {
         let (l, r) = setup("b");
         let opts = FolderCompareOptions { markdown_only: false, ignore_eol: false, ..Default::default() };
@@ -391,9 +460,9 @@ mod tests {
         fs::write(base.join("a.md"), "Hello  World").unwrap();
         fs::write(base.join("b.md"), "hello world").unwrap();
         let mut o = FolderCompareOptions::default();
-        assert!(!compare_files(&base.join("a.md"), &base.join("b.md"), &o).unwrap());
+        assert!(!compare_files(&base.join("a.md"), &base.join("b.md"), 12, 11, &o).unwrap());
         o.ignore_whitespace = true;
         o.ignore_case = true;
-        assert!(compare_files(&base.join("a.md"), &base.join("b.md"), &o).unwrap());
+        assert!(compare_files(&base.join("a.md"), &base.join("b.md"), 12, 11, &o).unwrap());
     }
 }

@@ -3,7 +3,7 @@
 //! 接続先は設定の `gitlabUrl` だけ（画面側から任意の URL を渡せない）。
 //! 承認ダイアログ・トークンの読み出しは Rust 側で行い、トークンは画面側へ返さない。
 
-use super::api::{self, ApiError, Branch, Client, CommitPage, Commit, MergeRequest, MergeRequestDetail, MrThread, Progress, ProgressFn, Project, TreeItem};
+use super::api::{self, ApiError, Branch, Client, CommitPage, Commit, MergeRequest, MergeRequestDetail, MrThread, Progress, ProgressFn, Project, ProjectPage, TreeItem};
 use super::{approve_with, cred, parse_base_url, Approved, Auth};
 use crate::commands::AppState;
 use crate::docio::TextDoc;
@@ -219,6 +219,12 @@ pub async fn gitlab_check(app: AppHandle) -> Result<CheckResult, String> {
         Ok(CheckResult { version: v, username: u.username, name: u.name })
     })
     .await
+}
+
+/// 参加しているプロジェクトの一覧（［一覧］を押したときだけ）
+#[tauri::command]
+pub async fn gitlab_projects(app: AppHandle, search: String) -> Result<ProjectPage, String> {
+    run(app, "gitlab_projects", move |c| c.projects(&search)).await
 }
 
 #[tauri::command]

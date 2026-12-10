@@ -1,6 +1,7 @@
 //! GitLab REST API v4 の呼び出し（読み取りのみ。clone はしない）。
 //!
 //! 使う API:
+//! - プロジェクトの一覧: `GET /projects?membership=true`（参加しているものだけ。［一覧］を押したときに 1 回）
 //! - ファイル（特定コミット）: `GET /projects/:id/repository/files/:path/raw?ref=:sha`
 //! - ファイルの履歴: `GET /projects/:id/repository/commits?ref_name=&path=`（［このブランチのみ］は `ref_name=基準..ブランチ&first_parent=true`）
 //! - フォルダの中身: `GET /projects/:id/repository/tree?ref=&path=`（開いたフォルダの 1 階層だけ。フォルダ比較のときだけ `recursive=true` でサブフォルダまで）
@@ -108,6 +109,14 @@ pub struct Project {
     pub path_with_namespace: String,
     pub default_branch: Option<String>,
     pub web_url: String,
+}
+
+/// 参加しているプロジェクトの一覧（1 ページ分）
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectPage {
+    pub projects: Vec<Project>,
+    pub has_more: bool,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, Default)]
@@ -379,11 +388,56 @@ pub fn finish_op(op: u64) {
     CANCELLED_OPS.lock().unwrap_or_else(|e| e.into_inner()).retain(|&o| o != op);
 }
 
-fn is_cancelled(op: u64) -> bool {
+pub fn is_cancelled(op: u64) -> bool {
     CANCELLED_OPS.lock().unwrap_or_else(|e| e.into_inner()).contains(&op)
 }
 
 pub const CANCELLED: &str = "取得を中止しました";
+
+/// 順番待ち：同じ GitLab への要求は、アプリのどこから呼んでも 1 つずつ、頼んだ順に送る（サーバーに優しく）。
+/// 長い取得の途中でも、次の要求の前に、ほかの画面の要求が 1 つずつ割り込める
+#[derive(Default)]
+struct Line {
+    /// （次に配る番号、今の番号）
+    n: std::sync::Mutex<(u64, u64)>,
+    moved: std::sync::Condvar,
+}
+
+/// 自分の番。捨てると次の人の番になる（途中で失敗しても必ず進む）
+struct Turn(std::sync::Arc<Line>);
+
+impl Turn {
+    fn wait(base: &str) -> Turn {
+        static LINES: std::sync::Mutex<Vec<(String, std::sync::Arc<Line>)>> = std::sync::Mutex::new(Vec::new());
+        let line = {
+            let mut v = LINES.lock().unwrap_or_else(|e| e.into_inner());
+            match v.iter().find(|(b, _)| b == base) {
+                Some((_, l)) => l.clone(),
+                None => {
+                    let l = std::sync::Arc::new(Line::default());
+                    v.push((base.to_string(), l.clone()));
+                    l
+                }
+            }
+        };
+        {
+            let mut n = line.n.lock().unwrap_or_else(|e| e.into_inner());
+            let mine = n.0;
+            n.0 += 1;
+            while n.1 != mine {
+                n = line.moved.wait(n).unwrap_or_else(|e| e.into_inner());
+            }
+        }
+        Turn(line)
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        self.0.n.lock().unwrap_or_else(|e| e.into_inner()).1 += 1;
+        self.0.moved.notify_all();
+    }
+}
 
 /// ページ分割された一覧の取り方
 struct Pages<'a> {
@@ -486,6 +540,11 @@ impl Client {
     pub fn get(&self, path_and_query: &str) -> Result<Response, ApiError> {
         let url = self.url(path_and_query)?;
         let headers = [self.auth_header(), ("Accept", "application/json".to_string())];
+        let _turn = Turn::wait(self.approved.base().as_str());
+        // 待っている間に中止された
+        if self.cancelled() {
+            return Err(ApiError::from(CANCELLED.to_string()));
+        }
         let t0 = std::time::Instant::now();
         let sent = http::send(&self.approved, "GET", &url, &headers, None);
         let secs = t0.elapsed().as_secs_f64();
@@ -643,6 +702,18 @@ impl Client {
         self.get_json(&format!("/api/v4/projects/{}", Self::proj(project)?))
     }
 
+    /// 参加しているプロジェクト（最近動きのあった順に 100 件まで。要求は 1 回だけ）。search を指定すると名前で絞り込む
+    pub fn projects(&self, search: &str) -> Result<ProjectPage, ApiError> {
+        let mut q = "/api/v4/projects?membership=true&archived=false&simple=true&order_by=last_activity_at&sort=desc&per_page=100".to_string();
+        if !search.trim().is_empty() {
+            q.push_str(&format!("&search_namespaces=true&search={}", encode_component(search.trim())));
+        }
+        let r = self.get(&q)?;
+        let projects: Vec<Project> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;
+        let has_more = r.header("x-next-page").map(|s| !s.trim().is_empty()).unwrap_or(false);
+        Ok(ProjectPage { projects, has_more })
+    }
+
     /// ブランチの一覧（すべてのページ。上限 MAX_PAGES × 100 件）。search を指定すると名前で絞り込む
     pub fn branches(&self, project: &str, search: &str) -> Result<Vec<Branch>, ApiError> {
         let q = if search.trim().is_empty() { String::new() } else { format!("?search={}", encode_component(search.trim())) };
@@ -718,6 +789,29 @@ impl Client {
         let (items, _) = self.get_pages::<TreeItem>(&q, &p)?;
         Self::remember(key, &items);
         Ok(items)
+    }
+
+    /// 版 git_ref のフォルダ dir の直下の項目（その版に無いフォルダは空）。id：そのフォルダの ID（分からなければ空）。
+    /// フォルダの ID は中身から決まるので、ID が同じなら別のコミットで読んだ一覧をそのまま使う
+    /// （新しいコミットが入ったあとの比べ直しでも、変わっていないフォルダは取り直さない）
+    fn tree_by_id(&self, project: &str, git_ref: &str, dir: &str, id: &str) -> Result<Vec<TreeItem>, ApiError> {
+        let key = (!id.is_empty()).then(|| format!("{}|{}|id:{}", self.approved.base().as_str(), project, id));
+        if let Some(mut v) = Self::cached(&key) {
+            for i in v.iter_mut() {
+                i.path = if dir.is_empty() { i.name.clone() } else { format!("{}/{}", dir, i.name) };
+            }
+            return Ok(v);
+        }
+        let mut v = match self.tree_level(project, git_ref, dir) {
+            Err(e) if e.status == Some(404) => Vec::new(),
+            x => x?,
+        };
+        // そのフォルダの直下の項目だけを見る（パスが合わない項目は GitLab の誤り）
+        v.retain(|i| i.path.rsplit_once('/').map(|(p, _)| p).unwrap_or("") == dir);
+        if !v.is_empty() {
+            Self::remember(key, &v);
+        }
+        Ok(v)
     }
 
     /// フォルダの 1 階層だけを取得（フォルダが先、名前順）
@@ -819,36 +913,27 @@ impl Client {
     /// 返すもの：読んだフォルダの直下の項目（左・右）と、中身が同じフォルダ（lbase からの相対パス）
     fn folders_changed(&self, project: &str, left: &str, right: &str, lbase: &str, rbase: &str) -> Result<(Vec<TreeItem>, Vec<TreeItem>, Vec<String>), ApiError> {
         const STAGE: &str = "変わったフォルダを調べています";
-        let level = |r: &str, dir: &str| match self.tree_level(project, r, dir) {
-            Err(e) if e.status == Some(404) => Ok(Vec::new()),
-            x => x,
-        };
         let (mut lt, mut rt, mut same) = (Vec::new(), Vec::new(), Vec::new());
         let join = |b: &str, rel: &str| match (b.is_empty(), rel.is_empty()) {
             (true, _) => rel.to_string(),
             (_, true) => b.to_string(),
             _ => format!("{}/{}", b, rel),
         };
-        // lbase・rbase からの相対パスで、読むフォルダを順にたどる
-        let mut todo = vec![String::new()];
+        // lbase・rbase からの相対パスで、読むフォルダを順にたどる（左右のフォルダの ID も。一番上は分からない）
+        let mut todo = vec![(String::new(), String::new(), String::new())];
         // 調べたフォルダ。同じフォルダを二度調べない（GitLab がフォルダの指定を無視して同じ一覧を返しても、終わらなくなることはない）
         let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut done = 0u64;
         self.report(STAGE, 0, None);
-        while let Some(dir) = todo.pop() {
+        while let Some((dir, lid, rid)) = todo.pop() {
             if self.cancelled() {
                 return Err(ApiError::from(CANCELLED.to_string()));
             }
             if !visited.insert(dir.clone()) {
                 continue;
             }
-            // そのフォルダの直下の項目だけを見る（パスが合わない項目は GitLab の誤り）
-            let (ld, rd) = (join(lbase, &dir), join(rbase, &dir));
-            fn inside(d: &str) -> impl Fn(&TreeItem) -> bool + '_ {
-                move |i| i.path.rsplit_once('/').map(|(p, _)| p).unwrap_or("") == d
-            }
-            let l: Vec<TreeItem> = level(left, &ld)?.into_iter().filter(inside(&ld)).collect();
-            let r: Vec<TreeItem> = level(right, &rd)?.into_iter().filter(inside(&rd)).collect();
+            let l = self.tree_by_id(project, left, &join(lbase, &dir), &lid)?;
+            let r = self.tree_by_id(project, right, &join(rbase, &dir), &rid)?;
             let rm: std::collections::HashMap<&str, &TreeItem> = r.iter().map(|i| (i.name.as_str(), i)).collect();
             for li in l.iter().filter(|i| i.kind == "tree") {
                 // 比べないフォルダ（node_modules など）は中を読まない
@@ -858,7 +943,7 @@ impl Client {
                 let rel = join(&dir, &li.name);
                 match rm.get(li.name.as_str()) {
                     Some(o) if o.kind == "tree" && !li.id.is_empty() && o.id == li.id => same.push(rel),
-                    Some(o) if o.kind == "tree" => todo.push(rel),
+                    Some(o) if o.kind == "tree" => todo.push((rel, li.id.clone(), o.id.clone())),
                     // 片側にしか無いフォルダは 1 行で出すので、中は読まない
                     _ => {}
                 }
@@ -1062,28 +1147,22 @@ impl Client {
     /// フォルダごと増えた・消えたフォルダは、たどり終えてから中のファイルをまとめて読む
     pub fn changes_by_tree(&self, project: &str, from: &str, to: &str) -> Result<Vec<MrChange>, ApiError> {
         const STAGE: &str = "変わったフォルダを調べています（差分の上限を超えたため）";
-        let level = |r: &str, dir: &str| match self.tree_level(project, r, dir) {
-            Err(e) if e.status == Some(404) => Ok(Vec::new()),
-            x => x,
-        };
         let (mut before, mut after): (Vec<TreeItem>, Vec<TreeItem>) = (Vec::new(), Vec::new());
         // フォルダごと消えた・増えたフォルダ
         let (mut gone_dirs, mut new_dirs): (Vec<TreeItem>, Vec<TreeItem>) = (Vec::new(), Vec::new());
-        let mut todo = vec![String::new()];
+        let mut todo = vec![(String::new(), String::new(), String::new())];
         // 調べたフォルダ。同じフォルダを二度調べない（GitLab がフォルダの指定を無視して同じ一覧を返しても、終わらなくなることはない）
         let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut done = 0u64;
         self.report(STAGE, 0, None);
-        while let Some(dir) = todo.pop() {
+        while let Some((dir, lid, rid)) = todo.pop() {
             if self.cancelled() {
                 return Err(ApiError::from(CANCELLED.to_string()));
             }
             if !visited.insert(dir.clone()) {
                 continue;
             }
-            // そのフォルダの直下の項目だけを見る（パスが合わない項目は GitLab の誤り）
-            let inside = |i: &TreeItem| i.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("") == dir;
-            let (l, r): (Vec<TreeItem>, Vec<TreeItem>) = (level(from, &dir)?.into_iter().filter(inside).collect(), level(to, &dir)?.into_iter().filter(inside).collect());
+            let (l, r) = (self.tree_by_id(project, from, &dir, &lid)?, self.tree_by_id(project, to, &dir, &rid)?);
             let by_name = |list: &[TreeItem]| list.iter().map(|i| (i.name.clone(), i.clone())).collect::<std::collections::HashMap<String, TreeItem>>();
             let (lm, rm) = (by_name(&l), by_name(&r));
             for li in &l {
@@ -1092,7 +1171,7 @@ impl Client {
                     "tree" => match other {
                         // 中身が同じフォルダは読まない
                         Some(o) if o.kind == "tree" && !li.id.is_empty() && o.id == li.id => {}
-                        Some(o) if o.kind == "tree" => todo.push(li.path.clone()),
+                        Some(o) if o.kind == "tree" => todo.push((li.path.clone(), li.id.clone(), o.id.clone())),
                         // 変更後には無いフォルダ：中のファイルはすべて消えた（または移動した）
                         _ => gone_dirs.push(li.clone()),
                     },

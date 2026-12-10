@@ -156,21 +156,70 @@ function glText(sha: string, path: string): string {
   if (sha === SHA.v2) return NEW;
   return NEW.replace('3営業日', '2営業日');
 }
+/**
+ * 模擬の遅さ：実際の環境（拠点間の距離・VPN・10GB のリポジトリ）に合わせ、1 回の要求に約 3 秒かける。
+ * 画面だけを急いで確かめるときは、http://localhost:1420/?gl=0.1 のように秒数を付けて開く
+ */
+const GL_SEC = Number(new URLSearchParams(globalThis.location?.search ?? '').get('gl') ?? 3);
+let glConnected = false;
+/** Rust がコミットごとに覚えているもの（2 回目からは通信しない） */
+const glKnown = new Set<string>();
+/** 要求 n 回分だけ待つ。op：中止できる取得の番号、step：1 回終わるたびに呼ぶ */
+async function glRequests(n: number, op?: number, step?: (i: number) => void) {
+  for (let i = 1; i <= n; i++) {
+    // 最初の 1 回は、接続の確立（VPN・証明書）にもう 1 回分の半分
+    const end = Date.now() + GL_SEC * 1000 * (0.8 + Math.random() * 0.4 + (glConnected ? 0 : 0.5));
+    glConnected = true;
+    while (Date.now() < end) {
+      await new Promise((r) => setTimeout(r, Math.min(100, Math.max(1, end - Date.now()))));
+      if (op !== undefined && glCancelled.has(op)) {
+        glCancelled.delete(op);
+        throw new Error('取得を中止しました');
+      }
+    }
+    step?.(i);
+  }
+}
+/** 1 つの操作で GitLab へ送る要求の回数（進み具合を出すものは、それぞれの中で待つ） */
+function glCount(cmd: string, a: Record<string, unknown>): number {
+  const full = (r: unknown) => /^[0-9a-f]{40}$/.test(String(r));
+  const once = (key: string) => {
+    if (glKnown.has(key)) return 0;
+    glKnown.add(key);
+    return 1;
+  };
+  switch (cmd) {
+    case 'gitlab_check':
+      return 2;
+    case 'gitlab_branches':
+      return a.search ? 1 : 2;
+    case 'gitlab_tree':
+      return full(a.gitRef) ? once(`tree|${a.gitRef}|${a.path}`) : 1;
+    case 'gitlab_read_file':
+      return once(`file|${a.sha}|${a.path}`);
+    case 'gitlab_merge_request':
+      return 2;
+    case 'gitlab_open_mr':
+    case 'gitlab_files':
+    case 'gitlab_compare_folders':
+    case 'gitlab_folder_files':
+      return 0;
+  }
+  return 1;
+}
 /** 中止された取得の番号（Rust と同じく取得ごとに分ける） */
 const glCancelled = new Set<number>();
-/** 大量取得の模擬：少しずつ進み具合を知らせる（［中止］で止まる） */
-async function glProgress(a: Record<string, unknown>, stage: string, total: number, ms = 2500) {
-  const op = Number(a.op);
-  const ch = a.onProgress as { onmessage?: (p: { stage: string; done: number; total: number | null }) => void } | undefined;
-  const steps = 20;
-  for (let i = 1; i <= steps; i++) {
-    await new Promise((r) => setTimeout(r, ms / steps));
-    if (glCancelled.has(op)) {
-      glCancelled.delete(op);
-      throw new Error('取得を中止しました');
-    }
-    ch?.onmessage?.({ stage, done: Math.round((total * i) / steps), total });
-  }
+type GlChannel = { onmessage?: (p: { stage: string; done: number; total: number | null }) => void } | undefined;
+/** 一覧の取得の模擬：100 件ごとに要求 1 回（［中止］で止まる） */
+async function glPages(a: Record<string, unknown>, stage: string, total: number) {
+  const ch = a.onProgress as GlChannel;
+  await glRequests(Math.ceil(total / 100), Number(a.op), (i) => ch?.onmessage?.({ stage, done: Math.min(total, i * 100), total }));
+}
+/** 変わったフォルダを調べる取得の模擬：1 フォルダごとに左右で要求 2 回 */
+async function glFolders(a: Record<string, unknown>, stage: string, folders: number) {
+  const ch = a.onProgress as GlChannel;
+  ch?.onmessage?.({ stage, done: 0, total: null });
+  await glRequests(folders * 2, Number(a.op), (i) => i % 2 === 0 && ch?.onmessage?.({ stage, done: i / 2, total: null }));
 }
 /** 大量の変更ファイル（進み具合の表示の確認用） */
 function manyChanges(n: number) {
@@ -180,7 +229,7 @@ function manyChanges(n: number) {
   });
 }
 async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
-  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_open_mr', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
+  const net = ['gitlab_check', 'gitlab_projects', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_open_mr', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
   if (net.includes(cmd)) {
     if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
     if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
@@ -188,7 +237,7 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       if (!window.confirm(`GitLab への接続の確認（開発用の模擬）\n${glStatus().url}`)) throw new Error('GitLab への接続を許可しなかったため、取得しませんでした');
       glApproved = true;
     }
-    await new Promise((r) => setTimeout(r, 150));
+    await glRequests(glCount(cmd, a));
   }
   const commits = [
     { id: SHA.v3, shortId: '33333333', title: '承認期間を2営業日に変更', authorName: '佐藤 花子', committedDate: '2026-12-03T10:00:00+09:00', parentIds: [SHA.v2] },
@@ -213,12 +262,18 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       return glStatus();
     case 'gitlab_check':
       return { version: '16.3.8-ee', username: glLogin || 'yamada', name: '山田 太郎' };
+    case 'gitlab_projects': {
+      const names = ['文書管理/経費精算', '文書管理/勤怠管理', '共通/用語集', ...Array.from({ length: 117 }, (_, i) => `group${(i % 9) + 1}/subgroup/repo-${String(i + 1).padStart(3, '0')}`)];
+      const q = String(a.search ?? '').toLowerCase();
+      const hit = names.filter((n) => n.toLowerCase().includes(q));
+      return { projects: hit.slice(0, 100).map((n, i) => ({ id: i + 1, name: n.split('/').pop(), pathWithNamespace: n, defaultBranch: 'main', webUrl: '' })), hasMore: hit.length > 100 };
+    }
     case 'gitlab_project':
       if (!String(a.project).includes('/')) throw new Error('見つかりません（プロジェクト名・パス・ハッシュ・番号を確認してください）');
       return { id: 7, name: 'docs', pathWithNamespace: String(a.project), defaultBranch: 'main', webUrl: '' };
     case 'gitlab_branches': {
       // 候補一覧の確認用に、たくさんのブランチを返す
-      const extra = Array.from({ length: 40 }, (_, i) => ({ name: `feature/task-${String(i + 1).padStart(3, '0')}`, default: false, commit: { id: SHA.v2 } }));
+      const extra = Array.from({ length: 120 }, (_, i) => ({ name: `feature/task-${String(i + 1).padStart(3, '0')}`, default: false, commit: { id: SHA.v2 } }));
       const all = [{ name: 'main', default: true, commit: { id: SHA.v2 } }, { name: 'feature/keihi-v3', default: false, commit: { id: SHA.v3 } }, ...extra];
       const q = String(a.search ?? '');
       return q ? all.filter((b) => b.name.includes(q)) : all;
@@ -237,6 +292,8 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       return hit;
     }
     case 'gitlab_file_commits':
+      // task-002 には、どのファイルも無い
+      if (a.gitRef === 'feature/task-002') return { commits: [], hasMore: false };
       // ［このブランチのみ］：main に無いのは最新の 1 件だけ（task-001 は 1 件も無い）
       if (a.base) return { commits: a.gitRef === 'feature/task-001' ? [] : commits.slice(0, 1), hasMore: false };
       return { commits, hasMore: false };
@@ -261,18 +318,19 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
     case 'gitlab_cache_clear': {
       const n = mockCacheBytes;
       mockCacheBytes = 0;
+      glKnown.clear();
       return n;
     }
     case 'gitlab_cancel':
       glCancelled.add(Number(a.op));
       return null;
     case 'gitlab_files':
-      await glProgress(a, 'ファイルの一覧を取得中', 3200, 1500);
+      await glPages(a, 'ファイルの一覧を取得中', 50_000);
       return ['README.md', 'docs/要件定義書.md', 'docs/旧資料.md', 'docs/追加資料.md', 'docs/設計/設計.md', 'docs/設計/基本設計書.md', 'docs/img.png', ...manyChanges(40).map((c) => c.newPath)];
     case 'gitlab_merge_request':
       if (Number(a.iid) === 15) {
-        await glProgress(a, '変更ファイルを取得中', 1000, 1500);
-        await glProgress(a, '変わったフォルダを調べています（差分の上限を超えたため）', 120, 3000);
+        await glPages(a, '変更ファイルを取得中', 1000);
+        await glFolders(a, '変わったフォルダを調べています（差分の上限を超えたため）', 25);
         return { mr: { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-20T13:05:00+09:00', updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '', changesCount: '1000+' }, baseSha: SHA.v2, headSha: SHA.v3, changes: manyChanges(2500) };
       }
       return {
@@ -300,12 +358,14 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
         { id: 'd3', notes: [n(4, '鈴木 一郎', '全体として問題ありません。表記ゆれだけ確認をお願いします', null)] },
       ];
     }
-    case 'gitlab_compare_folders':
-      await glProgress(a, '左のファイル一覧を取得中', 5400, 1200);
-      await glProgress(a, '右のファイル一覧を取得中', 5600, 1200);
+    case 'gitlab_compare_folders': {
+      const key = `cmp|${a.leftRef}|${a.rightRef}|${a.path}|${a.rightPath}`;
+      if (!glKnown.has(key)) await glFolders(a, '変わったフォルダを調べています', 12);
+      if ([a.leftRef, a.rightRef].every((r) => /^[0-9a-f]{40}$/.test(String(r)))) glKnown.add(key);
       return glCompareFolders(a, commits.map((c) => c.id));
+    }
     case 'gitlab_folder_files':
-      await glProgress(a, 'フォルダ内のファイルを取得中', 300, 400);
+      await glPages(a, 'フォルダ内のファイルを取得中', 300);
       return glFolderFiles(a);
   }
   throw new Error(`mock: 未対応のコマンド ${cmd}`);

@@ -8,6 +8,7 @@
   import { app, isDocTab, tabDirty } from './lib/state/app.svelte';
   import { POPUP_CHANNEL, type FromPopup, type PopupState, type ToPopup } from './lib/popupSync';
   import { applyLook, isTextInput, zoomDelta } from './lib/ui';
+  import { dragWidth } from './lib/panes';
   import Toolbar from './components/Toolbar.svelte';
   import MenuBar, { type MenuActions } from './components/MenuBar.svelte';
   import TabBar from './components/TabBar.svelte';
@@ -23,6 +24,8 @@
   import FindDialog from './components/FindDialog.svelte';
   import CommentDialog from './components/CommentDialog.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
+  import ConfirmDialog from './components/ConfirmDialog.svelte';
+  import Toasts from './components/Toasts.svelte';
   import SettingsView from './components/SettingsView.svelte';
   import HelpView from './components/HelpView.svelte';
   import Tour from './components/Tour.svelte';
@@ -145,7 +148,7 @@
     }
     if (e.altKey && !ctrl && (k === 'ArrowLeft' || k === 'ArrowRight') && app.active?.kind !== 'compare') e.preventDefault();
 
-    if (app.tourStep >= 0 || menubar?.isOpen()) return;
+    if (app.ask || app.tourStep >= 0 || menubar?.isOpen()) return;
     // 履歴の一覧（ComboInput）を開いている間の ↑↓・Enter・Esc は一覧の操作
     if (e.target instanceof HTMLElement && e.target.getAttribute('aria-expanded') === 'true' && ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(k)) return;
     if (app.commentDialog || app.contextMenu || app.goToLineOpen) {
@@ -215,13 +218,14 @@
       } else openFind(false);
       return;
     }
+    if (k === 'Escape' && app.peek) return (handled(), (app.peek = null));
     if (k === 'Escape' && app.findMode !== 'none') return (handled(), app.controller()?.clearFind?.(), (app.findMode = 'none'));
 
     if (!ctrl) return;
     const lower = k.length === 1 ? k.toLowerCase() : k;
     if (e.shiftKey) {
       if (lower === 'p') return (handled(), isDocTab(app.active) && openPopup());
-      if (lower === 'm') return (handled(), app.update('showRightPanel', !app.settings.showRightPanel));
+      if (lower === 'm') return (handled(), app.togglePane('right'));
       if (lower === 'e') return (handled(), isDocTab(app.active) && app.exportComments(app.active));
       if (k === 'Tab') return (handled(), cycleTab(-1));
       if (lower === 'r') return (handled(), openFind(true));
@@ -255,7 +259,7 @@
       case 'PageUp':
         return (handled(), cycleTab(-1));
       case 'b':
-        return (handled(), app.update('showLeftPanel', !app.settings.showLeftPanel));
+        return (handled(), app.togglePane('left'));
       case 'j':
         if (app.active?.kind !== 'compare') return;
         return (handled(), app.toggleDiffPane(app.active));
@@ -439,9 +443,9 @@
           }),
         );
         unlisten.push(
-          await getCurrentWindow().onCloseRequested((ev) => {
+          await getCurrentWindow().onCloseRequested(async (ev) => {
             const dirty = app.tabs.filter(tabDirty);
-            if (dirty.length && !window.confirm(`保存していない変更があります：${dirty.map((t) => t.title).join('、')}\n破棄して終了しますか？`)) {
+            if (dirty.length && !(await app.confirm('保存せずに終了しますか？', `次の変更は失われます：${dirty.map((t) => t.title).join('、')}`, '保存せずに終了'))) {
               ev.preventDefault();
               return;
             }
@@ -463,7 +467,14 @@
     };
   });
 
-  // ------------------------------------------------------------ 列幅の変更
+  // ------------------------------------------------------------ 左右のパネル
+  const panes = $derived(app.panes);
+  // 別のタブへ移ったら、重ねて出したパネルは閉じる
+  $effect(() => {
+    void app.activeId;
+    app.peek = null;
+  });
+
   function startResize(e: PointerEvent, which: 'left' | 'right') {
     e.preventDefault();
     const startX = e.clientX;
@@ -472,8 +483,9 @@
     el.setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => {
       const d = ev.clientX - startX;
-      if (which === 'left') app.settings.leftPanelWidth = Math.min(600, Math.max(160, startW + d));
-      else app.settings.rightPanelWidth = Math.min(700, Math.max(200, startW - d));
+      const s = app.settings;
+      if (which === 'left') s.leftPanelWidth = dragWidth('left', startW + d, app.winW, panes.right.on ? s.rightPanelWidth : 0);
+      else s.rightPanelWidth = dragWidth('right', startW - d, app.winW, panes.left.on ? s.leftPanelWidth : 0);
     };
     const up = () => {
       el.removeEventListener('pointermove', move);
@@ -504,19 +516,21 @@
   );
 </script>
 
-<svelte:window onkeydowncapture={onKeyDown} oncontextmenu={onContextMenu} />
+<svelte:window bind:innerWidth={app.winW} onkeydowncapture={onKeyDown} oncontextmenu={onContextMenu} />
 
 {#if app.ready}
   <div class="app">
     {#if app.settings.showMenuBar}<MenuBar bind:this={menubar} actions={menuActions} />{/if}
     {#if app.settings.showToolbar}<Toolbar bind:this={toolbar} onFind={openFind} onPopup={openPopup} onSettings={(sec) => ((settingsSection = sec), (app.overlay = 'settings'))} />{/if}
     <div class="main">
-      {#if app.settings.showLeftPanel}
-        <div class="col left" style="width:{app.settings.leftPanelWidth}px"><FolderTree /></div>
+      {#if panes.left.on}
+        <div class="col left" class:over={!panes.left.dock} style="width:{app.settings.leftPanelWidth}px"><FolderTree /></div>
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="splitter" title="ドラッグで幅を変更" onpointerdown={(e) => startResize(e, 'left')}></div>
+        {#if panes.left.dock}<div class="splitter" title="ドラッグで幅を変更" onpointerdown={(e) => startResize(e, 'left')}></div>{/if}
       {/if}
-      <div class="center">
+      <!-- 重ねて出したパネルは、中央を押すと閉じる -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="center" onpointerdown={() => (app.peek = null)}>
         {#if app.settings.showTabBar}<TabBar />{/if}
         <div class="stage">
           {#if !app.active}
@@ -546,10 +560,10 @@
           {/if}
         </div>
       </div>
-      {#if app.settings.showRightPanel}
+      {#if panes.right.on}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="splitter" title="ドラッグで幅を変更" onpointerdown={(e) => startResize(e, 'right')}></div>
-        <div class="col right" style="width:{app.settings.rightPanelWidth}px"><CommentsPanel /></div>
+        {#if panes.right.dock}<div class="splitter" title="ドラッグで幅を変更" onpointerdown={(e) => startResize(e, 'right')}></div>{/if}
+        <div class="col right" class:over={!panes.right.dock} style="width:{app.settings.rightPanelWidth}px"><CommentsPanel /></div>
       {/if}
     </div>
     {#if app.settings.showStatusBar}
@@ -643,14 +657,9 @@
 
   <Tour />
 
-  <div class="toasts" aria-live="polite">
-    {#each app.toasts as t (t.id)}
-      <div class="toast card {t.kind}">
-        <Icon name={t.kind === 'success' ? 'check' : t.kind === 'warning' || t.kind === 'error' ? 'warning' : 'info'} size={16} />
-        <span>{t.text}</span>
-      </div>
-    {/each}
-  </div>
+  {#if app.ask}<ConfirmDialog ask={app.ask} onanswer={(ok) => app.answer(ok)} />{/if}
+
+  <Toasts raised={!app.settings.helpSeen && app.overlay === 'none' && app.tourStep < 0} />
 {/if}
 
 <style>
@@ -666,31 +675,25 @@
     display: flex;
     min-height: 0;
   }
-  /* 狭いウィンドウでは左右の列を重ねて表示し、中央の比較領域を確保する */
-  @media (max-width: 900px) {
-    .col.left,
-    .col.right {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      z-index: 40;
-      max-width: 85vw;
-      box-shadow: var(--shadow28);
-    }
-    .col.left {
-      left: 0;
-    }
-    .col.right {
-      right: 0;
-    }
-    .splitter {
-      display: none;
-    }
-  }
   .col {
     flex: none;
     min-width: 0;
     height: 100%;
+  }
+  /* 狭いウィンドウでは、開いたときだけ上に重ねる */
+  .col.over {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 40;
+    max-width: 85vw;
+    box-shadow: var(--shadow28);
+  }
+  .col.over.left {
+    left: 0;
+  }
+  .col.over.right {
+    right: 0;
   }
   .left {
     border-right: 1px solid var(--stroke2);
@@ -794,43 +797,5 @@
   }
   .goto .input {
     width: 140px;
-  }
-  .toasts {
-    position: fixed;
-    left: 50%;
-    bottom: 40px;
-    transform: translateX(-50%);
-    z-index: 1000;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    pointer-events: none;
-  }
-  .toast {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    max-width: 720px;
-    padding: 8px 14px;
-    box-shadow: var(--shadow16);
-    border-left: 4px solid var(--brand);
-    animation: tin 0.16s var(--ease);
-  }
-  .toast.success {
-    border-left-color: var(--success);
-  }
-  .toast.warning {
-    border-left-color: var(--warning);
-  }
-  .toast.error {
-    border-left-color: var(--danger);
-    color: var(--danger);
-  }
-  @keyframes tin {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
   }
 </style>

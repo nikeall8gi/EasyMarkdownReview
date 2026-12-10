@@ -86,10 +86,23 @@ pub fn path_kind(path: String) -> String {
 }
 
 #[tauri::command]
-pub async fn compare_folders(left: String, right: String, options: FolderCompareOptions) -> Result<FolderCompareResult, String> {
-    tauri::async_runtime::spawn_blocking(move || folder::compare_folders(Path::new(&left), Path::new(&right), &options))
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn compare_folders(left: String, right: String, options: FolderCompareOptions, op: u64, on_progress: tauri::ipc::Channel<crate::gitlab::api::Progress>) -> Result<FolderCompareResult, String> {
+    use crate::gitlab::api;
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        // 進み具合は 0.2 秒おきに知らせる（中止は毎回確かめる）
+        let mut last = std::time::Instant::now();
+        folder::compare_folders_with(Path::new(&left), Path::new(&right), &options, &mut |stage, done, total| {
+            if last.elapsed().as_millis() >= 200 {
+                last = std::time::Instant::now();
+                let _ = on_progress.send(api::Progress { stage: stage.to_string(), done, total });
+            }
+            !api::is_cancelled(op)
+        })
+    })
+    .await
+    .map_err(|e| e.to_string());
+    api::finish_op(op);
+    r?
 }
 
 #[tauri::command]

@@ -99,7 +99,7 @@ export interface Settings {
   gitlabGraphOnly: boolean;
   /** ファイルの履歴で、基準のブランチに入っていないコミットだけを出す（［このブランチのみ］。既定はオン） */
   gitlabOwnOnly: boolean;
-  /** ［このブランチのみ］の基準のブランチ（プロジェクト → ブランチ）。無ければ既定のブランチ */
+  /** ［このブランチのみ］の基準のブランチ（プロジェクト、またはプロジェクトとブランチ → 基準）。無ければ既定のブランチ */
   gitlabBases: Record<string, string>;
   /** GitLab から取得した一覧を PC に保存し、次から使う（ディスクのキャッシュ。既定はオン） */
   gitlabCache: boolean;
@@ -318,10 +318,10 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   return s;
 }
 
-/** プロジェクトごとの基準のブランチ：文字列だけ・20 件まで */
+/** プロジェクトごとの基準のブランチ：文字列だけ・100 件まで */
 function sanitizeBases(v: unknown): Record<string, string> {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
-  return Object.fromEntries(Object.entries(v).filter(([, b]) => typeof b === 'string' && b.trim()).slice(-20)) as Record<string, string>;
+  return Object.fromEntries(Object.entries(v).filter(([, b]) => typeof b === 'string' && b.trim()).slice(-100)) as Record<string, string>;
 }
 
 function clamp(v: number, min: number, max: number): number {

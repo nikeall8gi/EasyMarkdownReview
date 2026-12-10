@@ -71,9 +71,11 @@ To also remove your settings and comments, delete the folder listed in [15. Wher
 | 7 | Status bar |
 
 - The three pane buttons at the right end of the toolbar show or hide the folder tree on the left (`Ctrl+B`), the preview diff at the bottom (`Ctrl+J`) and the comment list on the right (`Ctrl+Shift+M`). The text compare at the top is always shown. Drag the borders to change column widths.
+- In a narrow window, the comment list and then the folder tree fold away automatically. Click a pane button to show one on top; click the middle of the window or press `Esc` to close it. The comment list appears only in comparison and preview tabs.
+- The **lock button** on the toolbar switches between read-only and edit mode.
 - **Drag a tab** to change the order of tabs. You can also right-click a tab and choose ［左へ移動］ (Move left) or ［右へ移動］ (Move right).
 - The menu bar, toolbar, tab bar and status bar can be hidden from the ［表示］ (View) menu. With the menu bar hidden, `Alt+F` and the like still open the menus.
-- The first time, ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) walks you through each part. Even with nothing open, the tour opens sample documents (not files on your PC) to explain the real screens, and closes them again when the tour ends.
+- The first time, ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) walks you through each part. The chapter buttons jump to the part you want. Even with nothing open, the tour opens sample documents (not files on your PC) to explain the real screens, and closes them again when the tour ends.
 
 ### Filtering the folder tree
 
@@ -117,7 +119,7 @@ The compare screen shows **the text compare (diff view) at the top and the previ
 - The thin column on the left (location pane) shows where the differences are in the whole document. Click it to jump there.
 - Moving between differences uses the same keys as WinMerge: `Alt+↓` next, `Alt+↑` previous, `Alt+Home` first, `Alt+End` last.
 - Drag the border between the two sides to change the widths of left (old) and right (new). Double-click it to go back to half and half.
-- **［patch］** on the toolbar (or ［ファイル］ (File) → ［差分を patch で出力…］) saves the change from left (old) to right (new) as a **patch** (the same format as `git diff`). It works for any file, not just Markdown. The headers (`diff --git`, `index`), the function name after `@@` and the way Japanese paths are written all match `git diff`, and the character encoding (such as Shift_JIS) and line endings stay as they are in the file, so `git apply` can use it as is. Paths are from the root of the git repository, or just the file name outside a repository. The compare options that ignore differences are not used.
+- The **down-arrow button** on the toolbar (［差分を patch で出力］ (Export as patch), or ［ファイル］ (File) → ［差分を patch で出力…］) saves the change from left (old) to right (new) as a **patch** (the same format as `git diff`). It works for any file, not just Markdown. The headers (`diff --git`, `index`), the function name after `@@` and the way Japanese paths are written all match `git diff`, and the character encoding (such as Shift_JIS) and line endings stay as they are in the file, so `git apply` can use it as is. Paths are from the root of the git repository, or just the file name outside a repository. The compare options that ignore differences are not used.
 
 ### Bottom: preview diff pane
 
@@ -205,7 +207,7 @@ Read an exported file (`名前_レビュー_日付.md`, i.e. name_review_date.md
 
 **Cursor line**: when you move the cursor on one side, the other side moves to the matching line. The two sides never highlight different lines.
 
-**Edit mode**: the default is read-only. Turn on ［ツール］ (Tools) → ［編集モード］ (Edit mode) (or ［設定］ (Settings) → ［一般］ (General)) to edit text, copy differences (`Alt+→` / `Alt+←`), replace and save (`Ctrl+S`). Saving keeps the original encoding and line endings.
+**Edit mode**: the default is read-only. Turn it on with the lock button on the toolbar, ［ツール］ (Tools) → ［編集モード］ (Edit mode) or ［設定］ (Settings) → ［一般］ (General) to edit text, copy differences (`Alt+→` / `Alt+←`), replace and save (`Ctrl+S`). Saving keeps the original encoding and line endings.
 
 ## 9. Comparing folders
 
@@ -217,7 +219,7 @@ Choose two folders to list each file as **差異 (Different) / 左のみ (Left o
 
 Type in the **［名前で絞り込み］ (Filter by name)** box at the top to show only items whose file name, or relative path including folders (for example `仕様/設計書.md`), contains the text. Case-insensitive. `*` matches any text and `?` any single character, as in `仕様*.md`. Separate words with spaces to show only items that contain all of them. It combines with the Different / Left only / Right only / Identical checkboxes, and `Esc` clears it.
 
-**［patch］** on the toolbar saves the differences of the shown files (different, left only, right only) as one patch that `git apply` can use. The filter and the check boxes apply as on screen. For a folder that exists on one side only, every file inside it is included, even those whose names start with ".". Binary files such as images are only noted as different, and differences only in line endings are left out. Rename detection, binary contents and line-ending-only differences can be turned on as beta features from the ▾ next to ［patch］, ［ツール］ (Tools) → ［patch］ or ［設定］ (Settings) → ［patch］. This is not available in GitLab folder compare; open the file comparison and export from there.
+The **down-arrow button** on the toolbar (［差分を patch で出力］ (Export as patch)) saves the differences of the shown files (different, left only, right only) as one patch that `git apply` can use. The filter and the check boxes apply as on screen. For a folder that exists on one side only, every file inside it is included, even those whose names start with ".". Binary files such as images are only noted as different, and differences only in line endings are left out. Rename detection, binary contents and line-ending-only differences can be turned on as beta features from the ▾ next to the button, ［ツール］ (Tools) → ［patch］ or ［設定］ (Settings) → ［patch］. This is not available in GitLab folder compare; open the file comparison and export from there.
 
 **Drag the right edge of a column header** to change the column width. Double-click to reset it. When the list becomes wider than the screen, it scrolls sideways.
  **［拡張子］ (Extension)** box to its left chooses which files to compare: **Markdown only / All files / Specify extensions…**. For "Specify extensions…", type `md, txt, csv` separated by commas or spaces and press `Enter`. Changing the extensions re-compares only those files; other files are not read.
@@ -240,15 +242,15 @@ Compare files on your in-house GitLab **without cloning** (only the files you ne
 
 **［更新］ (Refresh)** at the top fetches branches, folders, history and merge requests from GitLab again. Use it when new commits land on a branch. Nothing is refreshed automatically.
 
-To keep the load on the GitLab server low, requests are sent one at a time, and only the folders you open are read. Folder lists for the same commit are remembered and never fetched twice.
+To keep the load on the GitLab server low, requests are sent one at a time across the whole app, and only the folders you open are read. Lists of folders with the same contents are remembered and never fetched twice, even for another commit. Any long fetch can be stopped at once with ［中止］ (Cancel) at the bottom of the window.
 
 ### Comparing from a file's history
 
-1. Enter the project as `group/subgroup/repo` in ［プロジェクト］ (Project) and click ［開く］ (Open). Projects you have opened before are suggested.
+1. Click **［一覧］ (List)** next to ［プロジェクト］ (Project) and choose one of the projects you belong to. You can filter by name. You can also enter the project as `group/subgroup/repo` and click ［開く］ (Open). Projects you have opened before are suggested. The file list appears first, and the branch list is loaded after it.
 2. In ［ファイル比較］ (Compare files), choose a file in the folder tree on the left. Each folder is fetched one level at a time when you open it, and opening a folder clears the history of the file chosen before. Changing ［ブランチ］ (Branch) switches to that branch's tree and history. The ［ブランチ］ button opens a list of all branches; narrow it with the box at the top of the list and pick one (no typing in). The boxes above the tree filter by extension (including "Specify extensions…") and by name.
 3. The commits that changed the file are listed on the right under ［選択中のファイルの履歴］ (History of the selected file), newest first. **Choose the commits to compare in the 左 (Left) and 右 (Right) columns** and click ［比較］ (Compare). The default is "previous ⇔ latest".
    - **［このブランチのみ］ (This branch only)** is checked at first, so only the commits that are **not in the ［基準］ (Base) branch** are shown (the base is the default branch, such as main, at first). Clear it to see the whole history. This keeps changes made on main out of the history after you merge main into your branch. Merge rows such as "main を取り込み" stay, because they may contain conflict fixes. For a branch made from develop and so on, change ［基準］. The list is empty after rebasing onto main, after merging without squash, or for files you have not changed on the branch; then the base branch and the current branch are filled in as 左 and 右.
-   - Switch to **［ブランチの流れ］ (Branch graph)** at the top right to see commits from all branches as a **graph of branches and merges** (main, develop, feature, release, hotfix and so on). Commits are listed **newest first** (a child is always above its parent). Branch tips get a name label, and **commits that changed the selected file are a filled ●**. You can choose 左 and 右 here too. It shows 100 commits at a time; ［さらに読み込む］ (Load more) shows the next ones.
+   - Switch to **［ブランチの流れ］ (Branch graph)** at the top right to see commits from all branches as a **graph of branches and merges** (main, develop, feature, release, hotfix and so on). Commits are listed **newest first** (a child is always above its parent). Each feature branch has its own color. Branch tips get a name label, and **commits that changed the selected file are a filled ●**. You can choose 左 and 右 here too. It shows 100 commits at a time; ［さらに読み込む］ (Load more) shows the next ones.
    - With **"〇〇 を左端に固定" (Keep 〇〇 on the left)** checked, the current branch (the one chosen in ［ブランチ］) becomes **the leftmost line**.
    - With **"選択中のブランチのみ" (Selected branch only)** checked, only the commits in the current branch are shown (everything reached from its tip through its parents, including commits brought in by merges). It picks from what has already been loaded, so no extra requests are made.
    - **Drag the right edge of a column header** to change the column width. Double-click to reset it.
@@ -265,7 +267,7 @@ You can compare things that **differ in branch, file and commit on each side**, 
 2. For left (old) and right (new), choose **［ブランチ］ (Branch) → ［ファイル］ (File) → ［コミット］ (Commit)** in that order from the lists. No typing in.
    - Choose ［ファイル］ by browsing folders; only the folders you open are read. Narrow by name with the box at the top, or use ［サブフォルダも検索］ (Search subfolders too) to search the whole branch. When you choose a file on the left and the right is empty, the same file is filled in on the right. On a side with no file chosen yet, the list opens at the top folder.
    - **Changing ［ブランチ］ empties the file and commit on that side.** Nothing from the previous branch is kept, so choose the file again.
-   - ［コミット］ lists the commits on that branch that changed the file, newest first. The default is the latest. **［このブランチのみ］ (This branch only)** at the top is checked at first, so both sides show only the commits that are not in the ［基準］ (Base) branch. When there are none, the latest of the branch is used. Drag the right edge of a column header to change the column width.
+   - ［コミット］ lists the commits on that branch that changed the file, newest first. The default is the latest. **［このブランチのみ］ (This branch only)** at the top is checked at first, so both sides show only the commits that are not in the ［基準］ (Base) branch. **Each side has its own ［基準］**, remembered for each branch. When there are none, the latest of the branch is used. If the file does not exist in the branch, a message says so. Drag the right edge of a column header to change the column width.
    - **Folders can be compared too.** Click **［選択］ (Choose)** to the right of a folder in the list to choose that folder instead of a file. The folder is not opened, so nothing is requested from GitLab. You can also open the folder and click **［このフォルダを選択］ (Choose this folder)** above the list. At the top folder it becomes ［リポジトリ全体を選択］ (Choose the whole repository). The two folders may have different names or locations. ［コミット］ lists the commits that changed the folder; if none is chosen, the latest of the branch is used. The comparison shows the branch name when the latest is used, or the hash when you choose an older commit.
    - **To compare only the changes on your own branch**, choose main on the left and your branch on the right, with the same file or folder, and leave both commits at the latest. Merge the latest main into your branch first, so that only your changes appear; otherwise changes made on main appear too. If you do not want to merge, use ［マージリクエスト］ (Merge requests), which compares from the point where the branch started.
 3. Click ［比較］ (Compare). When both sides are folders, the button becomes ［フォルダ比較］ (Folder compare) and opens the same screen as GitLab folder compare, matching files by their path relative to each folder. The left and right folders can be changed in the bar at the top. ［親フォルダ］ (Parent folder) goes back only as far as the chosen folders. ［左右入れ替え］ (Swap sides) swaps the two sides.
@@ -402,7 +404,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | Problem | What to do |
 | --- | --- |
 | Not in the right-click menu | Add it in ［設定］ (Settings) → ［Windows 連携］ (Windows integration). On Windows 11 it is under "Show more options" |
-| Cannot edit, replace or save | The default is read-only. Turn on ［ツール］ (Tools) → ［編集モード］ (Edit mode) |
+| Cannot edit, replace or save | The default is read-only. Use the lock button on the toolbar or ［ツール］ (Tools) → ［編集モード］ (Edit mode) |
 | A diagram is not shown | The error and the original text are shown above the diagram. Check that automatic fixes are on in ［設定］ (Settings) → ［Mermaid 図］ (Mermaid diagrams) |
 | Cannot connect to GitLab | Check the URL in ［接続設定］ (Connection settings), the address you open in a browser. For "証明書を確認できません" (Cannot verify the certificate), check with your IT department that the in-house certificate is registered in Windows; for "サーバーに接続できません" (Cannot connect to the server), check the proxy settings |
 | GitLab history says the file is not in this commit | The file was deleted or renamed in that commit, or the commit is on another branch without the file. Choose a commit marked ● |
@@ -422,6 +424,15 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 ### 1.7.0 (December 2026)
 
 - Stopped WebView2, a Windows component, from fetching your account name and photo from a Microsoft server while the app is running
+- A GitLab project can be chosen from ［一覧］ (List)
+- In ［左右個別指定］ (Choose each side) of GitLab, each side has its own ［基準］ (Base) branch. If the file does not exist in the chosen branch, a message says so
+- In the branch graph, each feature branch has its own color, and all colors are softer
+- Folder compare is faster. Comparing 50,000 local files takes about half the time, with progress and ［中止］ (Cancel). In GitLab, folders with the same contents are not fetched again
+- When opening a GitLab project, the file list appears without waiting for the branch list. Any GitLab fetch can be canceled at once
+- Fixed `F5` doing nothing in the GitLab view. It now fetches again, the same as ［更新］ (Refresh)
+- Notifications appear at the bottom right with a close button, and confirmation dialogs are easier to read
+- Fixed disabled blue buttons looking clickable
+- The screen tour has chapter buttons to jump to the part you want
 - Added "このブランチのみ" (This branch only) to the file history and ［左右個別指定］ (Choose each side) of GitLab, to leave out the changes made on main even after merging main into the branch. It is on by default; clear it to see the whole history as before
 - In ［左右個別指定］ (Choose each side) of GitLab, the button for choosing a folder is easier to find, and ［選択］ (Choose) in the list picks a folder without opening it
 - In ［左右個別指定］ (Choose each side) of GitLab, you can choose a branch and a folder on each side and compare the folders, even when the two folders are different
@@ -429,7 +440,8 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 - Fixed the selection being invisible on changed lines in the text compare
 - For merge requests over GitLab's diff limit, GitLab is no longer asked to compute the diff; changed folders are checked from the start, so large merge requests open faster
 - Files in the changed-file list of a merge request have icons, and the status (added, deleted, renamed) is shown in color
-- In a narrow window, toolbar labels are shortened so that ［使い方］ (Help) and ［設定］ (Settings) stay visible
+- Toolbar buttons are now icons only, and the lock button switches edit mode. Hover over a button to see its name
+- Fixed side panes and GitLab sections overlapping in a narrow window. Panes fold away automatically and appear on top only when you click their button
 - Lists of changed files and folders for merge requests you have opened are saved on your PC, so they open at once next time without asking GitLab. Damaged entries are fetched again automatically, and the cache can be cleared in ［設定］ (Settings) → ［一般］ (General)
 - The notice for merge requests over GitLab's diff limit now makes clear that the limit can be the number of lines or the size, not only the number of files
 - When choosing a merge request with many changes, the previous one no longer stays on screen until loading finishes. It is selected at once and the right side shows that it is loading

@@ -36,8 +36,9 @@
     app.openCommentDialog(tab.id, { side: c.side, lineStart: c.lineStart, lineEnd: c.lineEnd, quote: c.quote, origin: c.origin }, c);
   }
 
-  function remove(c: ReviewComment) {
-    if (tab && window.confirm('このコメントを削除しますか？')) app.deleteComment(tab, c.id);
+  async function remove(c: ReviewComment) {
+    const t = tab;
+    if (t && (await app.confirm('コメントを削除しますか？', '元に戻せません', '削除'))) app.deleteComment(t, c.id);
   }
 
   function menu(e: MouseEvent, c: ReviewComment) {
@@ -110,7 +111,7 @@
     {#if tab}<span class="badge">{tab.comments.length}</span>{/if}
     {#if openCount}<span class="badge open" title="未対応">未対応 {openCount}</span>{/if}
     <span class="sp"></span>
-    <button class="btn subtle icon small" title="閉じる (Ctrl+Shift+M)" onclick={() => app.update('showRightPanel', false)}><Icon name="close" size={16} /></button>
+    <button class="btn subtle icon small" title="閉じる (Ctrl+Shift+M)" onclick={() => app.setPane('right', false)}><Icon name="close" size={16} /></button>
   </header>
 
   {#if !tab}

@@ -15,7 +15,7 @@ const text = (html: string) => html.replace(/<[^>]+>/g, '').replace(/\{[^}]*\}/g
 
 describe('使い方（ヘルプ）は短く、図で見せる', () => {
   const help = src('components/HelpView.svelte');
-  const body = help.slice(help.indexOf('<div class="body">'), help.indexOf('<style>'));
+  const body = help.slice(help.indexOf('<div class="body" bind:this={body}>'), help.indexOf('<style>'));
 
   it('文中の太字（<b>）を使わない', () => {
     expect(body).not.toMatch(/<b[\s>]/);

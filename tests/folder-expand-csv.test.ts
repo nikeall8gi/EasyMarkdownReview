@@ -63,7 +63,7 @@ describe('片側のみのフォルダは押したときだけ展開', () => {
     expect(v).toContain('expand([e.relPath])');
     expect(v).toContain('すべてのファイルを表示');
     // 一度に多くを取りにいく前に確認する
-    expect(v).toMatch(/rels\.length > 1 && !window\.confirm\(/);
+    expect(v).toMatch(/rels\.length > 1 && !\(await app\.confirm\(/);
   });
   it('1 件ずつ順に取得する（並列で叩かない）', () => {
     const body = st.slice(st.indexOf('async expandGitLabFolders'), st.indexOf('async runFolderCompare'));
@@ -74,11 +74,11 @@ describe('片側のみのフォルダは押したときだけ展開', () => {
   it('中止・比べ直しのあとの結果は捨て、中止しても出せた分は残す', () => {
     const body = st.slice(st.indexOf('async expandGitLabFolders'), st.indexOf('async runFolderCompare'));
     expect(body).toContain('if (!job.isCurrent(op) || t.result !== result) return;');
-    expect(st).toContain("if (t.expanding) t.expanding = false;\n    else t.error = '取得を中止しました';".replace(/\n/g, st.includes('\r\n') ? '\r\n' : '\n'));
+    expect(st).toContain("if (t.expanding) t.expanding = false;\n    else if (!t.result) t.error =".replace(/\n/g, st.includes('\r\n') ? '\r\n' : '\n'));
   });
   it('比べ直すと展開済みは空に戻る', () => {
     const run = st.slice(st.indexOf('async runFolderCompare'));
-    expect(run.slice(0, 600)).toContain('t.expanded = [];');
+    expect(run.slice(0, 900)).toContain('t.expanded = [];');
   });
   it('ツアーで フォルダ比較・左右を個別に指定・マージリクエスト を案内する（どれも 60 文字以内）', () => {
     const tour = src('components/Tour.svelte');

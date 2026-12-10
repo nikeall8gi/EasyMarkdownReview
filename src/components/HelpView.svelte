@@ -7,7 +7,7 @@
   import GraphCell from './GraphCell.svelte';
   import SettingsArt from './SettingsArt.svelte';
   import type { IconName } from '../lib/icons';
-  import { branchKind, graphColor, layoutGraph } from '../lib/gitGraph';
+  import { graphColor, labelColor, layoutGraph } from '../lib/gitGraph';
   import { changeKind, changeLabel } from '../lib/gitlabCsv';
   import { SAMPLE_COMMITS, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS } from '../lib/gitlabSample';
 
@@ -27,6 +27,13 @@
   $effect(() => {
     const t = tabs.find((x) => x.id === initialTab);
     cur = t ? t.id : 'start';
+  });
+
+  // ページを替えたら、一番上から見せる
+  let body = $state<HTMLDivElement>();
+  $effect(() => {
+    void cur;
+    body?.scrollTo(0, 0);
   });
 
   const keys: [string, string][][] = [
@@ -75,11 +82,10 @@
   const sampleLeft = SAMPLE_FILE_HISTORY[1].id;
   const sampleRight = SAMPLE_FILE_HISTORY[0].id;
 
-  const faq: { title: string; icon: IconName; cls: string; items: [string, string][] }[] = [
+  const faq: { title: string; icon: IconName; items: [string, string][] }[] = [
     {
       title: '安心して使うために',
       icon: 'shield',
-      cls: 'g1',
       items: [
         ['ファイルを書き換えてしまうことは？', '既定は閲覧専用で書き換えない、編集は 設定 → 一般 →「編集モード」'],
         ['資料の内容がインターネットへ送られることは？', '送らない、通信は許可した社内 GitLab だけ（内容は送らない）'],
@@ -88,7 +94,6 @@
     {
       title: 'Windows との連携',
       icon: 'windows',
-      cls: 'g2',
       items: [
         ['エクスプローラーの右クリックに出てきません', '設定 →「Windows 連携」で追加、Windows 11 は「その他のオプションを確認」の中'],
         ['タスクバーにピン留めできません', '起動中のタスクバーのアイコンを右クリック →「タスクバーにピン留めする」'],
@@ -97,41 +102,44 @@
     {
       title: 'コメント・過去の指摘',
       icon: 'comment',
-      cls: 'g1',
       items: [
         ['前回の指摘が直ったか確かめたい', '旧と新を比較し、一覧の取り込みボタンで前回の md を読み込む'],
         ['書き出した md をどこに置くか決めたい', '設定 →「過去の指摘」で保存・検索するフォルダを指定'],
-        ['差分を patch で渡したい', 'ツール バーの［patch］、▾ で β の機能、git apply で当てられる'],
+        ['差分を patch で渡したい', 'ツール バーの下矢印（差分を patch で出力）、▾ で β の機能'],
       ],
     },
     {
-      title: 'GitLab',
+      title: 'GitLab：履歴と比較',
       icon: 'branch',
-      cls: 'g2',
       items: [
         ['履歴で「このコミットに…ありません」と出る', '削除・名前変更されたか別ブランチのコミット、● の付いたものを選ぶ'],
         ['ブランチの流れを見たい', '［ブランチの流れ］：全ブランチを新しい順に、● は選択中のファイルの変更'],
         ['フォルダ比較で親フォルダへ戻りたい', '［親フォルダ］か Backspace、ダブルクリックで中へ'],
         ['自分のブランチを追いやすくしたい', '「〇〇 を左端に固定」で一番左の線に、「選択中のブランチのみ」で絞る'],
         ['コミットを日時・作成者で探したい', '一覧の 2 行目の欄で絞り込む、読み込んだ分から探す'],
-        ['「差分の上限を超えた」と出る', 'GitLab は件数・行数・大きさで打ち切る、全件を求め直すので漏れはない'],
         ['MR のコメントを見たい', '一覧に件数、［コメント取得］で比較の行に付く'],
         ['GitLab の別々のフォルダを比べたい', '左右個別指定の一覧でフォルダの［選択］、左右ともフォルダならフォルダ比較'],
         ['自分のブランチの変更だけ比べたい', '左右個別指定で、左に main、右に main を取り込んだ自分のブランチ'],
         ['履歴に main の変更も出したい', '［このブランチのみ］を外す、付けると基準（main など）に無い分だけ'],
         ['GitLab の MR の画面を見たい', '変更ファイルの上の MR のタイトルを押す、既定のブラウザーで開く'],
-        ['取得に時間がかかる', '画面下のバーに件数と残り時間、［中止］ですぐ止まる'],
-        ['一度開いた MR をまた開くのが遅い', '2 回目からは PC に保存した一覧を使う、消去は 設定 → 一般'],
-        ['フォルダ比較は遅くない？', '変わったフォルダだけ読む、同じフォルダは中を読まず 1 行'],
         ['消えたフォルダのファイルを見たい', '行の［ファイルを表示］で一覧に追加、CSV にも出せる'],
         ['新しいファイルに昔の履歴が出る', '同じパスに前にあったファイルの履歴、Git はパスで履歴をたどる'],
+      ],
+    },
+    {
+      title: 'GitLab：待ち時間',
+      icon: 'refresh',
+      items: [
+        ['取得に時間がかかる', '画面下のバーに進み具合、［中止］ですぐ止まる'],
+        ['フォルダ比較は遅くない？', '変わったフォルダだけ読む、比べ直しは覚えた分を読まない'],
+        ['一度開いた MR をまた開くのが遅い', '2 回目からは PC に保存した一覧を使う、消去は 設定 → 一般'],
+        ['「差分の上限を超えた」と出る', 'GitLab は件数・行数・大きさで打ち切る、全件を求め直すので漏れはない'],
         ['もっと大きな一覧・ファイルを扱いたい', '16GB 以上の PC なら 設定 →「メモリ」を大容量に'],
       ],
     },
     {
       title: '表示・動作',
       icon: 'eye',
-      cls: 'g3',
       items: [
         ['図（Mermaid）が表示されません', '直せない書き方はエラーと元の記述を表示、自動補正は 設定 →「Mermaid 図」'],
         ['エラーの詳しい内容を見たい', '設定 →「バージョン情報」の「エラーログ」（PC 内だけ、送信しない）'],
@@ -165,7 +173,7 @@
       <button class="btn subtle icon" title="閉じる (Esc)" onclick={() => (app.overlay = 'none')}><Icon name="close" /></button>
     </header>
 
-    <div class="body">
+    <div class="body" bind:this={body}>
       {#if cur === 'start'}
         <p class="lead">Markdown を見た目のまま比較して、コメントを書き出すアプリ</p>
         <div class="flow">
@@ -383,7 +391,7 @@
             <span class="no">3</span>
             <span class="big"><Icon name="folderOpen" size={24} /></span>
             <h3>プロジェクトを開く</h3>
-            <p><code>group/repo</code> を入れて［開く］</p>
+            <p>［一覧］から選んで［開く］</p>
           </div>
         </div>
 
@@ -403,7 +411,7 @@
                   <div class="grow" class:touch={sampleTouch.has(SAMPLE_COMMITS[i].id)}>
                     <span class="lr">{SAMPLE_COMMITS[i].id === sampleLeft ? '左' : SAMPLE_COMMITS[i].id === sampleRight ? '右' : ''}</span>
                     <GraphCell row={r} width={sampleGraph.maxWidth} h={22} mark={sampleTouch.has(SAMPLE_COMMITS[i].id)} />
-                    {#each SAMPLE_HEADS[SAMPLE_COMMITS[i].id] ?? [] as b}<span class="brl" style="background:{graphColor(branchKind(b))}">{b}</span>{/each}
+                    {#each SAMPLE_HEADS[SAMPLE_COMMITS[i].id] ?? [] as b}<span class="brl" style="--c:{graphColor(labelColor(sampleGraph, i, b))}">{b}</span>{/each}
                     <span class="gt">{SAMPLE_COMMITS[i].title}</span>
                   </div>
                 {/each}
@@ -445,12 +453,29 @@
           <figure class="shot card fshot">
             <figcaption><Icon name="swap" size={16} /><span class="ttl">左右個別指定</span><span class="muted">左右それぞれ ブランチ → ファイル（またはフォルダ）→ コミット</span></figcaption>
             <div class="scr">
+              {#each [['左', 'main', 'docs/仕様.md', 'a1b2c3d4'], ['右', 'feature/x', 'docs/新仕様.md', 'd4e5f6a7']] as [lr, ref, file, sha]}
+                <div class="schanges">
+                  <div class="mrow"><span class="lrb">{lr}</span></div>
+                  <div class="mrow"><span class="flab">ブランチ</span><Icon name="branch" size={14} />{ref}</div>
+                  <div class="mrow"><span class="flab">ファイル</span><Icon name="fileMd" size={14} />{file}</div>
+                  <div class="mrow"><span class="flab">基準</span><Icon name="branch" size={14} />main</div>
+                  <div class="mrow"><span class="flab">コミット</span><span class="rd"></span><code>{sha}</code></div>
+                </div>
+              {/each}
+            </div>
+            <p class="cap">左右で違っても比べられる、［基準］に入っていないコミットだけが並ぶ</p>
+          </figure>
+          <figure class="shot card fshot">
+            <figcaption><Icon name="branch" size={16} /><span class="ttl">通信を減らすしくみ</span><span class="muted">フォルダ比較</span></figcaption>
+            <div class="scr">
               <div class="schanges">
-                <div class="mrow"><span class="kind fst k-変更">左</span><Icon name="branch" size={14} />release/1.0<code>a1b2c3d4</code><Icon name="fileMd" size={14} />docs/仕様.md</div>
-                <div class="mrow"><span class="kind fst k-追加">右</span><Icon name="branch" size={14} />feature/x<code>d4e5f6a7</code><Icon name="fileMd" size={14} />docs/新仕様.md</div>
+                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />設計<span class="kind fst k-変更">違う → 読む</span></div>
+                <div class="mrow lv2"><Icon name="folder" size={14} class="ic-folder" />画面<span class="kind fst k-変更">違う → 読む</span></div>
+                <div class="mrow lv2 done"><Icon name="folder" size={14} class="ic-folder" />帳票<span class="kind fst">同じ → 読まない</span></div>
+                <div class="mrow done"><Icon name="folder" size={14} class="ic-folder" />画像（5,000 ファイル）<span class="kind fst">同じ → 読まない</span></div>
               </div>
             </div>
-            <p class="cap">ブランチ・ファイル・コミットが左右で違っても比べられる</p>
+            <p class="cap">要求は 1 つずつ、一度読んだフォルダは覚える、［中止］ですぐ止まる</p>
           </figure>
         </div>
         <div class="tips">
@@ -460,7 +485,7 @@
           <div class="tip card"><Icon name="filter" size={20} /><div><span class="ttl">履歴を絞り込む</span><span>2 行目の欄で日時・作成者・内容、通信しない</span></div></div>
           <div class="tip card"><Icon name="pin" size={20} /><div><span class="ttl">今のブランチを左端に</span><span>流れの一番左の線を、今のブランチにする</span></div></div>
           <div class="tip card"><Icon name="refresh" size={20} /><div><span class="ttl">［更新］で取り直す</span><span>新しいコミットを読む、自動では取り直さない</span></div></div>
-          <div class="tip card"><Icon name="branch" size={20} /><div><span class="ttl">サーバーに負担をかけない</span><span>要求は 1 つずつ、開いたフォルダだけ読む</span></div></div>
+          <div class="tip card"><Icon name="folderOpen" size={20} /><div><span class="ttl">プロジェクトを一覧から</span><span>参加中のものを名前で絞って選ぶ</span></div></div>
           <div class="tip card">
             <Icon name="eye" size={20} />
             <div>
@@ -486,7 +511,7 @@
       {:else}
         <div class="faqgrid">
           {#each faq as g}
-            <section class="fgroup card {g.cls}">
+            <section class="fgroup card">
               <h3><Icon name={g.icon} size={20} />{g.title}</h3>
               {#each g.items as [q, a]}
                 <details class="qa">
@@ -644,9 +669,6 @@
   .lg {
     padding: 14px 18px;
   }
-  .lg p {
-    margin: 0;
-  }
   /* 絵＋短い箇条書き（文章で長く説明しない） */
   .lgrow {
     display: flex;
@@ -740,7 +762,7 @@
   }
   .keys {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr));
     gap: 16px;
     align-items: start;
   }
@@ -979,7 +1001,7 @@
   /* ---- GitLab のサンプル画面 */
   .glshots {
     display: grid;
-    grid-template-columns: 1.25fr 1fr;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
     gap: 14px;
   }
   .fshot {
@@ -1048,6 +1070,30 @@
     flex-direction: column;
     gap: 4px;
   }
+  .mrow.lv2 {
+    padding-left: 18px;
+  }
+  .lrb {
+    padding: 0 6px;
+    border-radius: 4px;
+    background: var(--brand-bg2);
+    color: var(--brand-fg);
+    font-size: 12px;
+  }
+  .flab {
+    flex: none;
+    width: 52px;
+    color: var(--fg3);
+    font-size: 11px;
+  }
+  .rd {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border: 4px solid var(--brand);
+    border-radius: 50%;
+    box-sizing: border-box;
+  }
   .grow {
     display: flex;
     align-items: center;
@@ -1075,8 +1121,10 @@
     border-radius: 8px;
     font-size: 10.5px;
     line-height: 16px;
-    color: #1b1b1b;
     font-weight: 600;
+    color: var(--fg1);
+    background: color-mix(in srgb, var(--c) 28%, var(--bg1));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 70%, transparent);
   }
   .mrrow {
     display: flex;
@@ -1154,19 +1202,13 @@
   /* ---- よくある質問 */
   .faqgrid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px;
     align-items: start;
   }
   .fgroup {
     padding: 14px 16px;
     border-top: 4px solid var(--brand);
-  }
-  .fgroup.g2 {
-    border-top-color: #0f6cbd;
-  }
-  .fgroup.g3 {
-    border-top-color: #ca5010;
   }
   .fgroup h3 {
     display: flex;

@@ -15,7 +15,7 @@
   import { extMatches, nameMatcher, isMarkdownName } from '../lib/fileFilter';
   import type { GitLabCommit, GitLabTreeItem } from '../lib/types';
   import { folderRef, parentFolder } from '../lib/gitlabFolder';
-  import { historyBase, recallHistory, rememberHistory } from '../lib/gitlabHistory';
+  import { baseFor, historyBase, pathMissing, recallHistory, rememberHistory, saveBase } from '../lib/gitlabHistory';
   import { SAMPLE_FILE_HISTORY } from '../lib/gitlabSample';
   import type { LoadProgress as Progress } from '../lib/progress';
   import GitLabRefPicker from './GitLabRefPicker.svelte';
@@ -78,17 +78,21 @@
       app.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
       return undefined;
     }
+    const my = epoch;
     busy = label;
     error = '';
     try {
-      return await f();
+      const r = await f();
+      return my === epoch ? r : undefined;
     } catch (e) {
-      error = String(e).replace(/^Error: /, '');
+      if (my === epoch) error = String(e).replace(/^Error: /, '');
       return undefined;
     } finally {
-      busy = '';
+      if (my === epoch) busy = '';
     }
   }
+  /** ［中止］・別のプロジェクトを開くたびに増える。増えていたら、前に頼んだ取得の結果は使わない */
+  let epoch = 0;
 
   /** フォルダの 1 階層を読む（読んだことがあれば通信しない）。読めなければ false */
   async function loadLevel(ref: string, d: string, force = false): Promise<boolean> {
@@ -122,22 +126,26 @@
   }
 
   /** ［更新］：GitLab から取り直す（ブランチに新しいコミットが入ったとき用） */
-  export function reload() {
+  export async function reload(): Promise<boolean> {
     files = {};
     levels = {};
-    for (const k of ['l', 'r'] as const) if (side(k).path) void loadCommits(k);
+    const my = epoch;
+    await loadSides(['l', 'r']);
+    return my === epoch && !error;
   }
 
   // 進み具合はステータスバーに出す（ここに出すと下の一覧がずれる）
   $effect(() => {
     const key = tab.id + ':free';
-    app.setLoad(key, big ? { label: big.label, p: big.p, cancel: () => cancelFiles() } : null);
+    app.setLoad(key, busy ? { label: big?.label ?? busy, p: big?.p ?? null, cancel: cancelLoad } : null);
     return () => app.setLoad(key, null);
   });
 
   /** 別のプロジェクトを開いたとき：取得をやめて、左右の選択と一覧を空にする（左右は新しいプロジェクトの既定のブランチ） */
   export function reset() {
     job.cancel();
+    epoch++;
+    loading = { l: false, r: false };
     big = null;
     busy = '';
     error = '';
@@ -188,28 +196,52 @@
     busy = '';
     if (notice) app.toast('取得を中止しました', 'info', 2500);
   }
+  /** ステータスバーの［中止］：今の取得をすべてやめる */
+  function cancelLoad() {
+    if (!job.cancel() && !busy) return;
+    epoch++;
+    big = null;
+    busy = '';
+    loading = { l: false, r: false };
+    app.toast('取得を中止しました', 'info', 2500);
+  }
   // 画面を閉じたら、要らなくなった取得はやめる
   onDestroy(() => job.cancel());
 
   /** ［このブランチのみ］で取ってみて、1 件も無かった側（読み込み中・失敗と区別する） */
   let emptyOwn = $state<Record<Key, boolean>>({ l: false, r: false });
+  /** 選んだファイル（フォルダ）が、その側のブランチに無い */
+  let missing = $state<Record<Key, boolean>>({ l: false, r: false });
+  /** コミットの一覧を取りに行っている側（順番待ちを含む） */
+  let loading = $state<Record<Key, boolean>>({ l: false, r: false });
 
-  /** ［このブランチのみ］の基準（その側が基準のブランチなら絞り込まない） */
-  const baseOf = (k: Key) => historyBase(app.settings.gitlabOwnOnly, side(k).ref, tab.base);
+  /** その側の基準のブランチ（左右で別々に選べる。ブランチごとに覚える） */
+  const baseName = (k: Key) => baseFor(app.settings.gitlabBases, tab.project, side(k).ref, tab.base);
+  /** ［このブランチのみ］の絞り込み（その側が基準のブランチなら絞り込まない） */
+  const baseOf = (k: Key) => historyBase(app.settings.gitlabOwnOnly, side(k).ref, baseName(k));
+
+  /** コミットの一覧を、片側ずつ順に取る（GitLab へ同時に要求しない） */
+  async function loadSides(ks: Key[], reuse = false) {
+    const todo = ks.filter((k) => side(k).path);
+    const my = epoch;
+    for (const k of todo) loading[k] = true;
+    for (const k of todo) {
+      // 中止されたら、残りの側も取りに行かない
+      if (my !== epoch) return;
+      await loadCommits(k, 1, reuse);
+      if (my === epoch) loading[k] = false;
+    }
+  }
 
   /** ［このブランチのみ］・基準を変えたら、絞り込みが変わる側だけ順に出し直す（取ったことがあれば通信しない） */
   async function changeOwn(apply: () => void) {
     const before = { l: baseOf('l'), r: baseOf('r') };
     apply();
     if (tab.demo) return;
-    for (const k of ['l', 'r'] as const) if (side(k).path && baseOf(k) !== before[k]) await loadCommits(k, 1, true);
+    await loadSides((['l', 'r'] as const).filter((k) => baseOf(k) !== before[k]), true);
   }
-  function setBase(name: string) {
-    void changeOwn(() => {
-      tab.base = name;
-      const { [tab.project]: _, ...rest } = app.settings.gitlabBases;
-      app.update('gitlabBases', { ...rest, [tab.project]: name });
-    });
+  function setBase(k: Key, name: string) {
+    void changeOwn(() => app.update('gitlabBases', saveBase(app.settings.gitlabBases, tab.project, side(k).ref, name, true)));
   }
 
   /** reuse：前に取った履歴があればそれを出す */
@@ -224,6 +256,7 @@
       commits[k] = [];
       more[k] = { page: 1, has: false };
       emptyOwn[k] = false;
+      missing[k] = false;
     }
     const had = reuse && page === 1 ? recallHistory(project, ref, path, base) : undefined;
     if (had) {
@@ -241,7 +274,17 @@
     }
     if (page === 1) {
       const list = commits[k];
-      emptyOwn[k] = base !== null && list.length === 0;
+      if (base !== null && list.length === 0) {
+        // ［このブランチのみ］で 1 件も無い：変更が無いのか、ファイル自体が無いのか（もう片方と同じパスを入れたときなど）
+        const listed = files[fkey(ref)]?.includes(path) ? [path] : levels[lkey(ref, parentFolder(path))]?.map((x) => x.path);
+        const gone = await pathMissing(project, ref, path, listed, async () => {
+          const r = await run('履歴を取得中', () => api.gitlabFileCommits(project, ref, path, 1, null));
+          return r && { commits: r.commits, more: r.hasMore, page: 1 };
+        });
+        if (tab.project !== project || side(k).ref !== ref || side(k).path !== path || baseOf(k) !== base) return;
+        missing[k] = gone;
+        emptyOwn[k] = !gone;
+      }
       // 既定は最新の版。前に選んだ版が一覧にあればそのまま
       if (!list.some((c) => c.id === s.sha)) s.sha = list[0]?.id ?? '';
       // フォルダは履歴が無くてもブランチの最新と比べられる。［このブランチのみ］で 1 件も無いのは誤りではない（一覧の中で案内する）
@@ -308,7 +351,7 @@
     s.dir = isDir;
     s.sha = '';
     commits[k] = [];
-    void loadCommits(k);
+    const todo: Key[] = [k];
     // もう片方がまだ空なら、同じファイル・フォルダを入れておく（ブランチ違いの同じものを比べることが多いため）
     const ok: Key = k === 'l' ? 'r' : 'l';
     const o = side(ok);
@@ -316,8 +359,9 @@
       o.path = path;
       o.dir = isDir;
       o.sha = '';
-      void loadCommits(ok);
+      todo.push(ok);
     }
+    void loadSides(todo);
     document.getElementById(`gl-free-file-${k}`)?.focus();
   }
   function onKey(e: KeyboardEvent) {
@@ -349,6 +393,7 @@
     commits = { l: commits.r, r: commits.l };
     more = { l: more.r, r: more.l };
     emptyOwn = { l: emptyOwn.r, r: emptyOwn.l };
+    missing = { l: missing.r, r: missing.l };
   }
 
   // タブを切り替えて戻ったとき（画面を作り直す）は、選んであったファイルの版の一覧を取り直す
@@ -358,7 +403,7 @@
       for (const k of ['l', 'r'] as const) if (side(k).path) commits[k] = structuredClone(SAMPLE_FILE_HISTORY);
       return;
     }
-    for (const k of ['l', 'r'] as const) if (side(k).path) void loadCommits(k);
+    void loadSides(['l', 'r']);
   });
 
   /** 左右ともフォルダを選んだ：フォルダ比較（コミットを選ばなければブランチの最新） */
@@ -366,7 +411,7 @@
   /** 片方がファイル、もう片方がフォルダ：比べられない */
   const mixed = $derived(!!tab.free && !!tab.free.l.dir !== !!tab.free.r.dir && (!!tab.free.l.path || !!tab.free.l.dir) && (!!tab.free.r.path || !!tab.free.r.dir));
   /** ［このブランチのみ］で、そのファイルの変更が 1 件も無い：ブランチの最新と比べる */
-  const atTip = (k: Key) => !busy && !side(k).sha && !!side(k).path && !side(k).dir && baseOf(k) !== null && commits[k].length === 0 && emptyOwn[k];
+  const atTip = (k: Key) => !busy && !loading[k] && !side(k).sha && !!side(k).path && !side(k).dir && baseOf(k) !== null && commits[k].length === 0 && emptyOwn[k];
   const fileOk = (k: Key) => !!side(k).path && !side(k).dir && (!!side(k).sha || atTip(k));
   const ready = $derived(folders || (!!tab.free && fileOk('l') && fileOk('r')));
   async function compare() {
@@ -384,11 +429,12 @@
     const ls = await shaOf(l);
     const rs = ls && (await shaOf(r));
     if (!ls || !rs) return;
+    const my = epoch;
     busy = 'ファイルを取得中';
     try {
-      await app.openCompare(gitlabDocPath(tab.project, ls, l.path), gitlabDocPath(tab.project, rs, r.path));
+      await app.openCompare(gitlabDocPath(tab.project, ls, l.path), gitlabDocPath(tab.project, rs, r.path), undefined, () => my === epoch);
     } finally {
-      busy = '';
+      if (my === epoch) busy = '';
     }
   }
 
@@ -417,10 +463,6 @@
 
   <div class="opts" data-tour="gitlab-free-own">
     <label class="chk small" title="コミットの一覧に、基準のブランチに入っていないものだけを出します（main を取り込んでいても、main の変更は出ません）"><input type="checkbox" checked={app.settings.gitlabOwnOnly} disabled={!!busy} onchange={(e) => { const on = e.currentTarget.checked; void changeOwn(() => app.update('gitlabOwnOnly', on)); }} />このブランチのみ</label>
-    {#if app.settings.gitlabOwnOnly && tab.base}
-      <label class="muted small" for="gl-free-base">基準</label>
-      <GitLabRefPicker id="gl-free-base" project={tab.project} value={tab.base} label="基準のブランチ" demo={!!tab.demo} onpick={setBase} />
-    {/if}
   </div>
 
   <div class="sides">
@@ -491,10 +533,16 @@
             {/if}
           </div>
         </div>
+        {#if app.settings.gitlabOwnOnly && baseName(k)}
+          <div class="field">
+            <label for="gl-free-base-{k}" title="このブランチに入っていないコミットだけを、下に出します">基準</label>
+            <GitLabRefPicker id="gl-free-base-{k}" project={tab.project} value={baseName(k) ?? ''} label="{NAMES[k]}の基準のブランチ" wide demo={!!tab.demo} onpick={(r) => setBase(k, r)} />
+          </div>
+        {/if}
         <div class="field top">
           <span class="flabel">コミット</span>
           <div class="hist">
-            <table class="commits" style:width="max(100%, {28 + freeCols.reduce((a, w) => a + (w || 120), 0)}px)">
+            <table class="commits" style:width="max(100%, {28 + freeCols.reduce((a, w) => a + (w || 100), 0)}px)">
               <colgroup><col style:width="28px" />{#each freeCols as w}<col style:width={w ? `${w}px` : null} />{/each}</colgroup>
               <thead><tr><th></th><th>ハッシュ{@render grip('free.hash')}</th><th>日時{@render grip('free.date')}</th><th>作成者{@render grip('free.author')}</th><th>内容{@render grip('free.text')}</th></tr></thead>
               <tbody>
@@ -507,7 +555,7 @@
                     <td class="title" title={c.title}>{c.title}</td>
                   </tr>
                 {:else}
-                  <tr><td colspan="5" class="muted pad">{s.dir && !s.path ? 'リポジトリ全体は、ブランチの最新と比べます' : s.path ? (busy ? '読み込み中…' : emptyOwn[k] && baseOf(k) ? `${baseOf(k)} に入っていない変更が無いため、ブランチの最新と比べます` : s.dir ? 'このフォルダの履歴が無いため、ブランチの最新と比べます' : '選択中のファイルの履歴が、このブランチにありません') : 'ファイルを選ぶと、そのファイルを変更したコミットが新しい順に並びます'}</td></tr>
+                  <tr><td colspan="5" class="muted pad">{s.dir && !s.path ? 'リポジトリ全体は、ブランチの最新と比べます' : s.path ? (busy || loading[k] ? '読み込み中…' : missing[k] ? (s.dir ? 'このブランチにこのフォルダはありません。もう片方にだけあるものとして比べます' : 'このブランチにこのファイルはありません。上の［ファイル］で選び直してください') : emptyOwn[k] && baseOf(k) ? `${baseOf(k)} に入っていない変更が無いため、ブランチの最新と比べます` : s.dir ? 'このフォルダの履歴が無いため、ブランチの最新と比べます' : '選択中のファイルの履歴が、このブランチにありません') : 'ファイルを選ぶと、そのファイルを変更したコミットが新しい順に並びます'}</td></tr>
                 {/each}
               </tbody>
             </table>
@@ -542,12 +590,19 @@
     gap: 10px;
   }
   .sides {
-    flex: 1;
-    min-height: 320px;
+    /* 高さが足りなければ全体をスクロールさせ、欄どうしを重ねない */
+    flex: 1 0 340px;
     display: grid;
-    /* 狭いときは上下に並べる */
-    grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
     gap: 10px;
+  }
+  /* 狭いときは上下に並べる */
+  @container (max-width: 690px) {
+    .sides {
+      flex-basis: 690px;
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   .side {
     display: flex;
@@ -581,6 +636,7 @@
   .field.top {
     flex: 1;
     min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
     align-items: start;
   }
   .field label,
@@ -708,8 +764,7 @@
     font-size: 12px;
   }
   .hist {
-    min-height: 140px;
-    max-height: 100%;
+    height: 100%;
     overflow: auto;
     border: 1px solid var(--stroke2);
     border-radius: var(--radius-m);

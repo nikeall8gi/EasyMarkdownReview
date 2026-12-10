@@ -229,8 +229,8 @@
     const done = tab.expanded ?? [];
     return r.entries.filter((e) => oneSidedDir(e) && !done.some((d) => e.relPath === d || e.relPath.startsWith(`${d}/`))).map((e) => e.relPath);
   });
-  function expand(rels: string[]) {
-    if (rels.length > 1 && !window.confirm(`左右の片方にしかないフォルダ ${rels.length} 件のファイルを、1 件ずつ順に取得します。よろしいですか？`)) return;
+  async function expand(rels: string[]) {
+    if (rels.length > 1 && !(await app.confirm(`${rels.length} フォルダのファイルを取得しますか？`, '左右の片方にしかないフォルダを、1 件ずつ順に取得します（途中で中止できます）', '取得'))) return;
     app.expandGitLabFolders(tab.id, rels);
   }
 

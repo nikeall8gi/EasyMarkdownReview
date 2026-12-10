@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { defaultSides, forgetHistory, historyBase, noOwnCommits, recallHistory, rememberHistory } from '../src/lib/gitlabHistory';
+import { baseFor, defaultSides, forgetHistory, historyBase, noOwnCommits, pathMissing, pruneBases, recallHistory, rememberHistory, saveBase } from '../src/lib/gitlabHistory';
 import { defaultSettings, mergeSettings } from '../src/lib/settings';
 import type { GitLabCommit } from '../src/lib/types';
 
@@ -33,6 +33,42 @@ describe('［このブランチのみ］', () => {
     expect(recallHistory('g/p', 'feature/x', 'b.md', 'main')).toBeUndefined();
     forgetHistory();
     expect(recallHistory('g/p', 'feature/x', 'a.md', 'main')).toBeUndefined();
+  });
+
+  it('基準：左右個別指定ではそのブランチだけ、ファイル比較ではプロジェクト全体に覚える', () => {
+    let b = saveBase({}, 'g/p', 'feature/x', 'develop', true);
+    expect(baseFor(b, 'g/p', 'feature/x', 'main')).toBe('develop');
+    expect(baseFor(b, 'g/p', 'feature/y', 'main')).toBe('main');
+    expect(baseFor(b, 'g/q', 'feature/x', 'main')).toBe('main');
+    b = saveBase(b, 'g/p', 'feature/y', 'release/1', false);
+    expect(baseFor(b, 'g/p', 'feature/x', 'main')).toBe('develop');
+    expect(baseFor(b, 'g/p', 'feature/y', 'main')).toBe('release/1');
+    // ファイル比較で選び直すと、そのブランチだけの指定より優先する
+    b = saveBase(b, 'g/p', 'feature/x', 'main', false);
+    expect(baseFor(b, 'g/p', 'feature/x', 'main')).toBe('main');
+  });
+
+  it('基準：消えたブランチの指定だけを外す（ほかのプロジェクトには触らない）', () => {
+    const b = saveBase(saveBase({ 'g/pp': 'gone' }, 'g/p', 'f', 'gone', true), 'g/p', 'f2', 'develop', true);
+    expect(pruneBases(b, 'g/p', ['main', 'develop'])).toEqual({ 'g/pp': 'gone', 'g/p\nf2': 'develop' });
+    const ok = { 'g/p': 'main' };
+    expect(pruneBases(ok, 'g/p', ['main'])).toBe(ok);
+  });
+
+  it('ファイルがそのブランチに無いことを、なるべく通信せずに見分ける', async () => {
+    let n = 0;
+    const all = (commits: GitLabCommit[]) => async () => (n++, { commits, more: false, page: 1 });
+    // フォルダの一覧を読んであれば通信しない
+    expect(await pathMissing('g/p', 'f', 'd/a.md', ['d/a.md'], all([]))).toBe(false);
+    expect(await pathMissing('g/p', 'f', 'd/x.md', ['d/a.md'], all([c('a')]))).toBe(true);
+    expect(n).toBe(0);
+    // 読んでいなければ 1 回だけ取り、覚えておく
+    expect(await pathMissing('g/p', 'f', 'd/a.md', undefined, all([]))).toBe(true);
+    expect(await pathMissing('g/p', 'f', 'd/a.md', undefined, all([]))).toBe(true);
+    expect(await pathMissing('g/p', 'f', 'd/b.md', undefined, all([c('b')]))).toBe(false);
+    expect(n).toBe(2);
+    // 取れなかったときは「無い」とは言わない
+    expect(await pathMissing('g/p', 'f', 'd/c.md', undefined, async () => undefined)).toBe(false);
   });
 
   it('0 件の案内に基準のブランチ名が入る', () => {

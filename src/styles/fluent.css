@@ -227,11 +227,6 @@ button {
 .btn:active {
   background: var(--bg-pressed);
 }
-.btn:disabled {
-  color: var(--fg-disabled);
-  border-color: var(--stroke2);
-  background: var(--bg3);
-}
 .btn.primary {
   background: var(--brand);
   border-color: transparent;
@@ -261,6 +256,23 @@ button {
 }
 .btn.danger {
   color: var(--danger);
+}
+/* 押せないボタン（主ボタンも、押せるものと見分けられるように灰色にする） */
+.btn:disabled,
+.btn:disabled:hover {
+  color: var(--fg-disabled);
+  border-color: var(--stroke2);
+  background: var(--bg3);
+}
+.btn.primary:disabled,
+.btn.primary:disabled:hover {
+  border-color: transparent;
+  background: var(--bg5);
+}
+.btn.subtle:disabled,
+.btn.subtle:disabled:hover {
+  border-color: transparent;
+  background: transparent;
 }
 .btn.small {
   min-height: 24px;
