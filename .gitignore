@@ -14,3 +14,5 @@ Thumbs.db
 
 # release フォルダーに置く配布用の exe（Git には含めない）
 release/*.exe
+release/*.zip
+release/*.7z

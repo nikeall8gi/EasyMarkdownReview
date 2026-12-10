@@ -418,7 +418,7 @@
               <div class="schanges">
                 <div class="scount muted">全 {SAMPLE_MR_DETAIL.changes.length} 件</div>
                 {#each SAMPLE_MR_DETAIL.changes as ch, i}
-                  <div class="mrow"><span class="sno">{i + 1}</span><span class="kind k-{changeKind(ch)}">{changeKind(ch)}</span>{changeLabel(ch)}</div>
+                  <div class="mrow"><span class="sno">{i + 1}</span><span class="skind s-{changeKind(ch)}">{changeKind(ch)}</span><Icon name={ch.newPath.endsWith('.md') ? 'fileMd' : 'file'} size={14} />{changeLabel(ch)}</div>
                 {/each}
               </div>
             </div>
@@ -1116,6 +1116,21 @@
   .k-変更 {
     background: #fff4ce;
     color: #8a5a00;
+  }
+  /* MR の状態は文字の色で見分ける（実際の画面と同じ） */
+  .skind {
+    min-width: 5.5em;
+    font-size: 11px;
+    color: var(--fg2);
+  }
+  .s-追加 {
+    color: var(--success);
+  }
+  .s-削除 {
+    color: var(--danger);
+  }
+  .s-名前変更 {
+    color: var(--renamed);
   }
   .cap {
     margin: 0;

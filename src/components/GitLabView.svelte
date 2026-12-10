@@ -622,6 +622,7 @@
     selectedChange = -1;
   });
   const mrTotal = $derived(tab.mr?.changes.length ?? 0);
+
   /** 一度に描く行数（数万件でも画面が固まらないよう少しずつ。CSV はすべて書き出す） */
   const MR_PAGE = 2000;
   let mrShown = $state(MR_PAGE);
@@ -1103,8 +1104,13 @@
                 {#each changes.slice(0, mrShown) as c, i (c.oldPath + '>' + c.newPath)}
                   <tr class:sel={selectedChange === i} onclick={() => (selectedChange = i)} ondblclick={() => openChange(c)}>
                     <td class="num">{i + 1}</td>
-                    <td class="nowrap"><span class="kind k-{changeKind(c)}">{changeKind(c)}</span></td>
-                    <td class="title" title={changeLabel(c)}>{changeLabel(c)}</td>
+                    <td class="cut"><span class="kind k-{changeKind(c)}">{changeKind(c)}</span></td>
+                    <td class="title" title={changeLabel(c)}>
+                      <span class="fname">
+                        <Icon name={isMd(c.newPath) || isMd(c.oldPath) ? 'fileMd' : 'file'} size={16} />
+                        <span class="fpath">{changeLabel(c)}</span>
+                      </span>
+                    </td>
                     {#if noteCount}<td class="num">{countOf(c) || ''}</td>{/if}
                   </tr>
                 {:else}
@@ -1349,12 +1355,6 @@
     color: var(--danger-fg, #a4262c);
     font-size: 13px;
   }
-  .ck {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 13px;
-  }
   .empty {
     padding: 32px;
     text-align: center;
@@ -1574,9 +1574,6 @@
   .commits tbody tr:hover td {
     background: var(--bg-hover);
   }
-  .nowrap {
-    white-space: nowrap;
-  }
   .title {
     max-width: 0;
     width: 100%;
@@ -1643,11 +1640,18 @@
     white-space: pre-wrap;
     font-size: 12.5px;
   }
+  /* 状態：枠は付けず、文字の色で見分ける */
   .kind {
     font-size: 12px;
-    padding: 1px 6px;
-    border-radius: 4px;
-    background: var(--bg2);
+  }
+  .k-追加 {
+    color: var(--success);
+  }
+  .k-削除 {
+    color: var(--danger);
+  }
+  .k-名前変更 {
+    color: var(--renamed);
   }
   .commits .num {
     width: 1%;
@@ -1662,14 +1666,17 @@
     font-size: 12px;
     color: var(--fg2);
   }
-  .k-追加 {
-    color: #107c10;
+  /* ファイルの名前（先頭にアイコン） */
+  .fname {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
   }
-  .k-削除 {
-    color: #d13438;
-  }
-  .k-名前変更 {
-    color: #8764b8;
+  .fname .fpath {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   code {
     font-size: 12px;

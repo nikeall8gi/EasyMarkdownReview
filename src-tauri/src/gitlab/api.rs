@@ -981,26 +981,33 @@ impl Client {
         // 変更ファイルの一覧。差分の計算でサーバーが失敗する（大きな MR・タイムアウトなど）ことがあるため、
         // 1) /diffs（15.7 以降。1 ページを小さく）→ 2) /changes（15.7 より前）→ 3) 分岐点 ⇔ 最新 の compare の順に試す
         //    /diffs は 1 ページ 100 件で取り、古い GitLab（30 件を超えると HTTP 500）なら 20 件で取り直す
-        // 4) GitLab の差分の上限（既定 1000 ファイル。changes_count が "1000+"）で途中までしか返らないときは、
+        // 4) GitLab の差分の上限（既定 1000 ファイル・5 万行など。changes_count が "1000+"）を超えた MR は 1)〜3) を呼ばず、
         //    両方の版のファイル一覧（blob の ID）を突き合わせて、すべての変更ファイルを求める
         let retry = |e: &ApiError| matches!(e.status, Some(404) | Some(500..=599));
         let diffs = format!("/api/v4/projects/{}/merge_requests/{}/diffs", p, iid);
         let max = crate::limits::max_list_items();
         let page = |per_page| Pages { per_page, max_pages: None, max_items: max, stage: Some("変更ファイルを取得中"), hint: None, keyset: false };
-        let got = match self.get_pages::<MrChange>(&diffs, &page(100)) {
-            Err(e) if e.status.is_some_and(|s| s >= 500) => self.get_pages::<MrChange>(&diffs, &page(20)),
-            r => r,
-        };
-        let changes = match got {
-            Ok((c, _)) => c,
-            Err(e) if retry(&e) => match self.get_json::<Changes>(&format!("/api/v4/projects/{}/merge_requests/{}/changes", p, iid)) {
-                Ok(c) => c.changes,
-                Err(e) if retry(&e) => self.compare_files(&p, &base, &head)?,
+        // MR の情報の changes_count に「+」が付いている（GitLab の差分の上限を超えた）ときは、差分 API を呼ばない。
+        // GitLab に重い差分の計算をさせても途中までしか返らないので、最初からフォルダの一覧（ID）を突き合わせる（フォルダ比較と同じ）
+        let over_limit = mr.changes_count.as_deref().is_some_and(|c| c.trim().ends_with('+'));
+        let changes = if over_limit {
+            self.changes_by_tree(project, &base, &head)?
+        } else {
+            let got = match self.get_pages::<MrChange>(&diffs, &page(100)) {
+                Err(e) if e.status.is_some_and(|s| s >= 500) => self.get_pages::<MrChange>(&diffs, &page(20)),
+                r => r,
+            };
+            let changes = match got {
+                Ok((c, _)) => c,
+                Err(e) if retry(&e) => match self.get_json::<Changes>(&format!("/api/v4/projects/{}/merge_requests/{}/changes", p, iid)) {
+                    Ok(c) => c.changes,
+                    Err(e) if retry(&e) => self.compare_files(&p, &base, &head)?,
+                    Err(e) => return Err(e),
+                },
                 Err(e) => return Err(e),
-            },
-            Err(e) => return Err(e),
+            };
+            if mr_truncated(mr.changes_count.as_deref(), changes.len()) { self.changes_by_tree(project, &base, &head)? } else { changes }
         };
-        let changes = if mr_truncated(mr.changes_count.as_deref(), changes.len()) { self.changes_by_tree(project, &base, &head)? } else { changes };
         let packed: Vec<(&str, &str, bool, bool, bool)> = changes.iter().map(|c| (c.old_path.as_str(), c.new_path.as_str(), c.new_file, c.renamed_file, c.deleted_file)).collect();
         if let Ok(b) = serde_json::to_vec(&packed) {
             super::diskcache::put(&ck, &b);
@@ -1017,7 +1024,8 @@ impl Client {
 
     /// 2 つのコミットのフォルダを突き合わせて、変わったファイルを求める（GitLab の差分の上限を受けない）。
     /// GitLab はフォルダにも中身から決まる ID を付けるので、ID が同じフォルダ（中身が何も変わっていない）は中を読まない。
-    /// 読むのは中身の変わったフォルダだけで、要求は 1 つずつ順番に送る（サーバーに負担をかけない）
+    /// 読むのは中身の変わったフォルダだけで、要求は 1 つずつ順番に送る（サーバーに負担をかけない）。
+    /// フォルダごと増えた・消えたフォルダは、たどり終えてから中のファイルをまとめて読む
     pub fn changes_by_tree(&self, project: &str, from: &str, to: &str) -> Result<Vec<MrChange>, ApiError> {
         const STAGE: &str = "変わったフォルダを調べています（差分の上限を超えたため）";
         let level = |r: &str, dir: &str| match self.tree_level(project, r, dir) {
@@ -1025,6 +1033,8 @@ impl Client {
             x => x,
         };
         let (mut before, mut after): (Vec<TreeItem>, Vec<TreeItem>) = (Vec::new(), Vec::new());
+        // フォルダごと消えた・増えたフォルダ
+        let (mut gone_dirs, mut new_dirs): (Vec<TreeItem>, Vec<TreeItem>) = (Vec::new(), Vec::new());
         let mut todo = vec![String::new()];
         // 調べたフォルダ。同じフォルダを二度調べない（GitLab がフォルダの指定を無視して同じ一覧を返しても、終わらなくなることはない）
         let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -1039,7 +1049,6 @@ impl Client {
             }
             // そのフォルダの直下の項目だけを見る（パスが合わない項目は GitLab の誤り）
             let inside = |i: &TreeItem| i.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("") == dir;
-            let under = |d: &str, i: &TreeItem| i.path.len() > d.len() + 1 && i.path.starts_with(d) && i.path.as_bytes()[d.len()] == b'/';
             let (l, r): (Vec<TreeItem>, Vec<TreeItem>) = (level(from, &dir)?.into_iter().filter(inside).collect(), level(to, &dir)?.into_iter().filter(inside).collect());
             let by_name = |list: &[TreeItem]| list.iter().map(|i| (i.name.clone(), i.clone())).collect::<std::collections::HashMap<String, TreeItem>>();
             let (lm, rm) = (by_name(&l), by_name(&r));
@@ -1051,7 +1060,7 @@ impl Client {
                         Some(o) if o.kind == "tree" && !li.id.is_empty() && o.id == li.id => {}
                         Some(o) if o.kind == "tree" => todo.push(li.path.clone()),
                         // 変更後には無いフォルダ：中のファイルはすべて消えた（または移動した）
-                        _ => before.extend(self.tree_all_hint(project, from, &li.path, None, None)?.into_iter().filter(|i| under(&li.path, i))),
+                        _ => gone_dirs.push(li.clone()),
                     },
                     "blob" => {
                         if !other.is_some_and(|o| o.kind == "blob" && o.id == li.id) {
@@ -1064,7 +1073,7 @@ impl Client {
             for ri in &r {
                 let other = lm.get(&ri.name);
                 match ri.kind.as_str() {
-                    "tree" if !other.is_some_and(|o| o.kind == "tree") => after.extend(self.tree_all_hint(project, to, &ri.path, None, None)?.into_iter().filter(|i| under(&ri.path, i))),
+                    "tree" if !other.is_some_and(|o| o.kind == "tree") => new_dirs.push(ri.clone()),
                     "blob" => {
                         if !other.is_some_and(|o| o.kind == "blob" && o.id == ri.id) {
                             after.push(ri.clone());
@@ -1075,6 +1084,21 @@ impl Client {
             }
             done += 1;
             self.report(STAGE, done, None);
+        }
+        // フォルダごと消えた・増えたフォルダは、中のファイルもすべて読む（すべて変更ファイルとして一覧に出す）。
+        // 数が多いと時間がかかるので、進み具合を知らせて中止できるようにする
+        let under = |d: &str, i: &TreeItem| i.path.len() > d.len() + 1 && i.path.starts_with(d) && i.path.as_bytes()[d.len()] == b'/';
+        let all = gone_dirs.len() + new_dirs.len();
+        let mut k = 0;
+        for (dirs, rev, out) in [(&gone_dirs, from, &mut before), (&new_dirs, to, &mut after)] {
+            for d in dirs {
+                if self.cancelled() {
+                    return Err(ApiError::from(CANCELLED.to_string()));
+                }
+                k += 1;
+                let stage = format!("フォルダごと追加・削除されたファイルを取得中（{} / {} フォルダ）", k, all);
+                out.extend(self.tree_all_hint(project, rev, &d.path, Some(&stage), None)?.into_iter().filter(|i| under(&d.path, i)));
+            }
         }
         Ok(super::compare::changed_files(&before, &after))
     }
