@@ -414,6 +414,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
       console.info(String(args.content));
       return 'C:\\Docs\\review.md';
     case 'export_csv':
+    case 'export_patch':
       console.info(String(args.content));
       return `C:\\Docs\\${String(args.defaultName)}`;
     case 'get_selected_left':

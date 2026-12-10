@@ -106,6 +106,11 @@
           { label: '最新の情報に更新', shortcut: 'F5', disabled: !t || t.kind === 'select', action: () => app.reloadActive() },
           { separator: true },
           { label: 'コメントを Markdown で出力…', shortcut: 'Ctrl+Shift+E', disabled: !doc, action: () => isDocTab(t) && app.exportComments(t) },
+          {
+            label: '差分を patch で出力…',
+            disabled: !((t?.kind === 'compare' && !!t.left && !!t.right) || (t?.kind === 'folder' && !!t.result && !t.gitlab)),
+            action: () => (t?.kind === 'compare' ? app.exportPatch(t) : t?.kind === 'folder' && app.controller()?.exportPatch?.()),
+          },
           { label: 'プレビューを別ウィンドウで開く', shortcut: 'Ctrl+Shift+P', disabled: !doc, action: actions.openPopup },
           { separator: true },
           { label: '閉じる', shortcut: 'Ctrl+W', disabled: !t, action: () => app.activeId && app.closeTab(app.activeId) },

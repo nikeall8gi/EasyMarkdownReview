@@ -15,7 +15,7 @@
   import { extMatches, filterTree, isMarkdownName, nameMatcher, type ExtFilter } from '../lib/fileFilter';
   import FileFilterBar from './FileFilterBar.svelte';
   import GraphCell from './GraphCell.svelte';
-  import { branchKind, dateOrder, graphColor, layoutGraph, simplifyGraph } from '../lib/gitGraph';
+  import { branchCommits, branchKind, dateOrder, graphColor, layoutGraph, simplifyGraph } from '../lib/gitGraph';
   import { emptyCommitFilter, fmtCommitDate, isFiltering, matchCommit, type CommitFilter } from '../lib/commitFilter';
   import { dragColumn } from '../lib/colWidths';
   import { changeKind, changeLabel, mrChangesCsv, mrCsvFileName } from '../lib/gitlabCsv';
@@ -316,7 +316,10 @@
   const graphView = $derived.by(() => {
     const all = tab.graph ?? [];
     const heads = tab.heads ?? {};
-    const keep = filtering ? new Set(all.filter((c) => matchCommit(c, filter, heads[c.id])).map((c) => c.id)) : null;
+    // 選択中のブランチのみ：そのブランチに含まれるコミット（先頭から親をすべてたどったもの。git log ブランチ名 と同じ）
+    const only = app.settings.gitlabGraphOnly && tab.ref ? branchCommits(all, heads, tab.ref) : null;
+    const shown = only ? all.filter((c) => only.has(c.id)) : all;
+    const keep = filtering || only ? new Set(shown.filter((c) => !filtering || matchCommit(c, filter, heads[c.id])).map((c) => c.id)) : null;
     const s = keep ? simplifyGraph(all, keep, heads) : { commits: all, heads };
     return { commits: s.commits, layout: layoutGraph(s.commits, s.heads, app.settings.gitlabGraphPin ? tab.ref : '') };
   });
@@ -924,6 +927,7 @@
           </div>
           {#if tab.histView === 'graph'}
             <label class="chk small" title="今のブランチの流れを一番左の 1 本にします"><input type="checkbox" checked={app.settings.gitlabGraphPin} onchange={(e) => app.update('gitlabGraphPin', e.currentTarget.checked)} />{tab.ref || '今のブランチ'} を左端に固定</label>
+            <label class="chk small" title="{tab.ref || '今のブランチ'} に含まれるコミットだけを出します（マージで入ったコミットも含みます）"><input type="checkbox" checked={app.settings.gitlabGraphOnly} onchange={(e) => app.update('gitlabGraphOnly', e.currentTarget.checked)} />選択中のブランチのみ</label>
             <span class="muted small">● 選択中のファイルを変更したコミット</span>
           {/if}
           {#if filtering}
@@ -964,7 +968,7 @@
                     <td class="cut" title={c.authorName}>{c.authorName}</td>
                   </tr>
                 {:else}
-                  <tr><td colspan="6" class="muted pad">{!tab.graph ? '読み込み中…' : filtering ? '条件に合うコミットがありません（読み込んだ分の中）' : 'コミットがありません'}</td></tr>
+                  <tr><td colspan="6" class="muted pad">{!tab.graph ? '読み込み中…' : filtering ? '条件に合うコミットがありません（読み込んだ分の中）' : app.settings.gitlabGraphOnly ? `読み込んだ分に ${tab.ref} の先頭のコミットがありません。［さらに読み込む］で続きを出すか、「選択中のブランチのみ」を外してください` : 'コミットがありません'}</td></tr>
                 {/each}
               </tbody>
             </table>
@@ -1515,33 +1519,6 @@
   .finput:focus {
     outline: 2px solid var(--brand-stroke);
     outline-offset: -1px;
-  }
-  /* 見出しの右端：ドラッグで列の幅を変える */
-  .colgrip {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: 7px;
-    cursor: col-resize;
-    touch-action: none;
-  }
-  .colgrip::after {
-    content: '';
-    position: absolute;
-    top: 6px;
-    bottom: 6px;
-    right: 3px;
-    width: 1px;
-    background: var(--stroke2);
-  }
-  .colgrip:hover::after,
-  .colgrip.active::after {
-    top: 0;
-    bottom: 0;
-    right: 2px;
-    width: 3px;
-    background: var(--brand-stroke);
   }
   .commits td.cut {
     overflow: hidden;

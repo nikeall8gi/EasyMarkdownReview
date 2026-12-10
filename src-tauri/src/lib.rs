@@ -80,6 +80,7 @@ pub fn run() {
             commands::save_review,
             commands::export_markdown,
             commands::export_csv,
+            commands::export_patch,
             commands::get_selected_left,
             commands::set_selected_left,
             commands::open_external,

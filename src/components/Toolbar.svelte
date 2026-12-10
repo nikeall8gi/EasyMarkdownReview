@@ -158,6 +158,7 @@
   {/if}
   {#if t?.kind === 'compare' && t.left && t.right}
     <button class="btn subtle icon" title="左右を入れ替え" onclick={() => app.swapSides(t)}><Icon name="swap" /></button>
+    <button class="btn subtle icon" title="差分を patch で出力（左が旧・右が新）" onclick={() => app.exportPatch(t)} data-tour="patch"><Icon name="export" /></button>
     <button class="btn subtle icon" title="比較オプション（無視する差分・点滅など）" onclick={optionsMenu}><Icon name="filter" /></button>
   {/if}
   {#if isDocTab(t)}

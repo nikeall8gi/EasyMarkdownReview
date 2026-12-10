@@ -194,6 +194,25 @@ export function simplifyGraph<T extends GraphCommit>(commits: T[], keep: Set<str
   return { commits: out, heads: moved };
 }
 
+/**
+ * ブランチに含まれるコミット（先頭から親をすべてたどる。git log ブランチ名 と同じ）。
+ * 読み込んだ分の中だけで求める（通信しない）。先頭が読み込んだ分に無ければ空
+ */
+export function branchCommits(commits: GraphCommit[], heads: Record<string, string[]>, branch: string): Set<string> {
+  const byId = new Map(commits.map((c) => [c.id, c]));
+  const out = new Set<string>();
+  const stack = Object.entries(heads)
+    .filter(([id, names]) => names.includes(branch) && byId.has(id))
+    .map(([id]) => id);
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (out.has(id)) continue;
+    out.add(id);
+    for (const p of byId.get(id)?.parentIds ?? []) if (byId.has(p) && !out.has(p)) stack.push(p);
+  }
+  return out;
+}
+
 /** 線の色：main 緑・develop 黄・feature 紫・release 黄緑・hotfix 赤・その他（git-flow の図と同じ配色） */
 export const GRAPH_COLORS = ['#4caf2e', '#e0b400', '#9a6fb0', '#8a9a5b', '#ef7a85', '#3b82c4', '#1f9e9e', '#d27d2d', '#7a7a7a'];
 export const graphColor = (i: number) => (i < 5 ? GRAPH_COLORS[i] : GRAPH_COLORS[5 + ((i - 5) % 4)]);

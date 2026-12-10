@@ -11,6 +11,7 @@
   import { describeExtFilter, folderExtOptions, parseExts, pathMatcher, type ExtFilter, type ExtMode } from '../lib/fileFilter';
   import { gitlabJoin, rootSha } from '../lib/gitlabFolder';
   import { folderCompareCsv, folderCsvFileName, statusLabel } from '../lib/folderCsv';
+  import { ColResize } from '../lib/colResize.svelte';
   import Icon from './Icon.svelte';
   import GitLabRefPicker from './GitLabRefPicker.svelte';
 
@@ -238,6 +239,11 @@
     }
   }
 
+  /** 表示中のファイル（絞り込み・☑ のまま）の差分を patch で書き出す。手元のフォルダだけ */
+  function exportPatch() {
+    app.exportFolderPatch(tab, rows.filter((r) => !r.synth).map((r) => r.e));
+  }
+
   function select(i: number) {
     if (i < 0 || i >= rows.length) return;
     tab.selected = i;
@@ -302,6 +308,7 @@
       { separator: true },
       { label: '相対パスをコピー', icon: 'copy', action: () => navigator.clipboard.writeText(e.relPath) },
       { label: '表示中の一覧を CSV に書き出す…', icon: 'export', action: exportCsv },
+      ...(tab.gitlab ? [] : [{ label: '表示中のファイルの差分を patch で書き出す…', icon: 'export', action: exportPatch } as MenuItem]),
     ]);
   }
 
@@ -375,6 +382,7 @@
       first: () => jump('first'),
       last: () => jump('last'),
       current: () => open(rows[tab.selected]?.e),
+      exportPatch,
     };
     app.controllers.set(tab.id, ctl);
   });
@@ -382,16 +390,27 @@
     if (app.controllers.get(tab.id) === ctl) app.controllers.delete(tab.id);
   });
 
-  const cols: { k: SortKey; label: string }[] = [
-    { k: 'name', label: '名前' },
-    { k: 'folder', label: 'フォルダ' },
-    { k: 'status', label: '比較結果' },
-    { k: 'lmod', label: '左の更新日時' },
-    { k: 'rmod', label: '右の更新日時' },
-    { k: 'ext', label: '拡張子' },
+  /** 列（def：既定の幅、min：最小の幅 px）。幅は見出しの右端のドラッグで変え、設定 colWidths に「folder.列」で保存する */
+  const cols: { k: SortKey; label: string; def: string; min: number }[] = [
+    { k: 'name', label: '名前', def: 'minmax(180px, 2fr)', min: 180 },
+    { k: 'folder', label: 'フォルダ', def: 'minmax(120px, 2fr)', min: 120 },
+    { k: 'status', label: '比較結果', def: 'minmax(130px, 1.3fr)', min: 130 },
+    { k: 'lmod', label: '左の更新日時', def: '150px', min: 150 },
+    { k: 'rmod', label: '右の更新日時', def: '150px', min: 150 },
+    { k: 'ext', label: '拡張子', def: '70px', min: 70 },
   ];
+  const cr = new ColResize(() => app.settings.colWidths, (v) => app.update('colWidths', v));
+  const ckey = (k: SortKey) => `folder.${k}`;
   // GitLab の一覧には更新日時が無いので列を出さない
   const shownCols = $derived(tab.gitlab ? cols.filter((c) => c.k !== 'lmod' && c.k !== 'rmod') : cols);
+  const colsTpl = $derived(shownCols.map((c) => (cr.has(ckey(c.k)) ? `${cr.w(ckey(c.k), c.min)}px` : c.def)).join(' '));
+  /** 表の最小の幅（これより狭い画面では横にスクロールする） */
+  const minW = $derived(shownCols.reduce((a, c) => a + (cr.has(ckey(c.k)) ? cr.w(ckey(c.k), c.min) : c.min), 0));
+  let head = $state<HTMLDivElement>();
+  function startCol(e: PointerEvent, k: SortKey) {
+    const th = (e.currentTarget as HTMLElement).parentElement;
+    if (th) cr.start(e, ckey(k), th.getBoundingClientRect().width);
+  }
   const filters = [
     { k: 'different', label: '差異', cls: 'different' },
     { k: 'leftOnly', label: '左のみ', cls: 'leftOnly' },
@@ -400,7 +419,7 @@
   ] as const;
 </script>
 
-<div class="fcv" class:gl={!!tab.gitlab} data-tour="folder-compare">
+<div class="fcv" class:gl={!!tab.gitlab} data-tour="folder-compare" style="--cols:{colsTpl};--minw:{minW}px">
   {#if tab.gitlab}
     <div class="glbar">
       <span class="gproj" title="GitLab のプロジェクト"><Icon name="branch" size={14} />{tab.gitlab.project}</span>
@@ -487,6 +506,7 @@
       </button>
     {/if}
     <button class="btn small icon" disabled={!tab.result} title="表示中の一覧を CSV に書き出す" onclick={exportCsv}><Icon name="export" size={16} /></button>
+    {#if !tab.gitlab}<button class="btn small" disabled={!tab.result || tab.loading} title="表示中のファイル（差異・左のみ・右のみ）の差分を、1 つの patch にまとめて書き出します" onclick={exportPatch}><Icon name="export" size={14} />patch 出力</button>{/if}
     <button class="btn small icon" title="再比較 (F5)" onclick={recompare}><Icon name="refresh" size={16} /></button>
   </div>
 
@@ -495,15 +515,17 @@
   {:else if tab.error}
     <div class="state err"><Icon name="warning" /> {tab.error}</div>
   {:else if tab.result}
-    <div class="thead" role="row">
+    <div class="thead" role="row" bind:this={head}>
       {#each shownCols as c}
         <button class="th c-{c.k}" role="columnheader" onclick={() => sortBy(c.k)} aria-sort={sortKey === c.k ? (sortAsc ? 'ascending' : 'descending') : 'none'}>
           {c.label}{#if sortKey === c.k}<Icon name={sortAsc ? 'chevronDown' : 'up'} size={12} />{/if}
+          <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+          <span class="colgrip" class:active={cr.live?.key === ckey(c.k)} title="ドラッグで列の幅を変更（ダブルクリックで元に戻す）" onpointerdown={(e) => startCol(e, c.k)} onclick={(e) => e.stopPropagation()} ondblclick={(e) => (e.stopPropagation(), cr.reset(ckey(c.k)))}></span>
         </button>
       {/each}
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div class="tbody" role="grid" tabindex="0" bind:this={body} bind:clientHeight={viewH} onscroll={() => (scrollTop = body.scrollTop)} onkeydown={onKey}>
+    <div class="tbody" role="grid" tabindex="0" bind:this={body} bind:clientHeight={viewH} onscroll={() => ((scrollTop = body.scrollTop), head && (head.scrollLeft = body.scrollLeft))} onkeydown={onKey}>
       {#if rows.length === 0}
         <div class="state muted">
           {tab.result.entries.length === 0 ? (ext.mode === 'all' ? 'ファイルがありません' : `比較対象のファイル（${describeExtFilter(ext)}）がありません`) : tab.nameFilter?.trim() ? '名前に一致する項目はありません' : '表示条件に一致する項目はありません'}
@@ -607,10 +629,6 @@
     display: flex;
     flex-direction: column;
     background: var(--bg1);
-    --cols: minmax(180px, 2fr) minmax(120px, 2fr) minmax(130px, 1.3fr) 150px 150px 70px;
-  }
-  .fcv.gl {
-    --cols: minmax(180px, 2fr) minmax(120px, 2fr) minmax(130px, 1.3fr) 70px;
   }
   .glbar {
     display: flex;
@@ -733,11 +751,16 @@
   .thead {
     display: grid;
     grid-template-columns: var(--cols);
+    overflow: hidden;
     border-bottom: 1px solid var(--stroke1);
     background: var(--bg2);
   }
   .th {
     display: flex;
+    position: relative;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
     align-items: center;
     gap: 4px;
     height: 30px;
@@ -761,6 +784,7 @@
   }
   .spacer {
     position: relative;
+    min-width: var(--minw, 0);
   }
   .tr {
     position: absolute;

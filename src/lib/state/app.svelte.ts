@@ -12,10 +12,11 @@ import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME } from '../tourS
 import { SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE, sampleFolderResult } from '../gitlabSample';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
-import { folderExtOptions, type ExtFilter } from '../fileFilter';
+import { filePatch, folderPatch, patchFileName, type PatchFile } from '../patch';
+import { extMatches, folderExtOptions, type ExtFilter } from '../fileFilter';
 import { isReviewFileFor, looksLikeReviewMarkdown, mergeImported, parseReviewMarkdown, type ImportTarget } from '../importMd';
 import { mrSourceName, toComments, type MrSource } from '../mrComments';
-import type { CommentAnchor, FolderCompareResult, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabMrThread, GitLabTreeItem, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
+import type { CommentAnchor, FolderCompareResult, FolderEntry, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabMrThread, GitLabTreeItem, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
 import type { IconName } from '../icons';
 import type { PreviewOptions } from '../../components/PreviewPane.svelte';
 
@@ -221,6 +222,8 @@ export interface ViewController {
   /** 付いているブックマーク（右（新）の行の順） */
   bookmarks?(): { side: 'left' | 'right'; line: number; text: string }[];
   gotoBookmark?(side: 'left' | 'right', line: number): void;
+  /** フォルダ比較：表示中の差異を patch で書き出す */
+  exportPatch?(): void;
 }
 
 export interface MenuItem {
@@ -1178,6 +1181,76 @@ class AppState {
 
   flushAll() {
     for (const t of this.tabs) if (isDocTab(t) && this.reviewTimers.has(t.id)) this.flushReview(t);
+  }
+
+  // ------------------------------------------------------------------ 差分を patch で書き出す
+  /** テキスト比較の差分（左が旧・右が新）を patch で保存する。表示中の内容（保存前の編集も含む）を使う */
+  async exportPatch(t: CompareTab) {
+    if (!t.left || !t.right) return this.toast('左右のファイルを開くと、差分を書き出せます', 'info', 2500);
+    const name = (d: DocState) => parseGitlabDocPath(d.path)?.filePath ?? (isTourPath(d.path) ? d.name : basename(d.path));
+    const body = filePatch(name(t.left), name(t.right), t.left.text, t.right.text);
+    if (!body) return this.toast('差異はありません', 'info', 1500);
+    try {
+      const saved = await api.exportPatch(patchFileName(basename(name(t.right))), body);
+      if (saved) this.toast(`書き出しました: ${saved}`, 'success', 5000);
+    } catch (e) {
+      this.toast(String(e), 'error');
+    }
+  }
+
+  /**
+   * フォルダ比較で表示中のファイルの差分をまとめて patch で保存する（手元のフォルダだけ。GitLab は通信が増えるため対象外）。
+   * 差異・左のみ・右のみのファイルを 1 件ずつ読む
+   */
+  async exportFolderPatch(tab: FolderTab, entries: FolderEntry[]) {
+    const r = tab.result;
+    if (!r) return;
+    if (tab.gitlab) return this.toast('GitLab のフォルダ比較では書き出せません。ファイルを比較で開いて書き出してください', 'info', 4000);
+    const list = entries.filter((e) => !e.isDir && (e.status === 'different' || e.status === 'leftOnly' || e.status === 'rightOnly')).map((e) => ({ relPath: e.relPath, status: e.status }));
+    const join = (root: string, rel: string) => root.replace(/[\\/]+$/, '') + '\\' + rel.replace(/\//g, '\\');
+    // 片側にしかないフォルダは 1 行で出るので、中のファイル（比べている拡張子のもの）をたどって加える
+    if (tab.recursive ?? true) {
+      const ext = tab.extFilter ?? { mode: this.settings.folderMarkdownOnly ? 'md' : 'all', exts: '' };
+      const seen = new Set(list.map((e) => e.relPath));
+      const walk = async (root: string, rel: string, status: 'leftOnly' | 'rightOnly') => {
+        for (const d of await api.listDir(join(root, rel), true).catch(() => [])) {
+          if (d.name.startsWith('.')) continue;
+          const sub = `${rel}/${d.name}`;
+          if (d.isDir) await walk(root, sub, status);
+          else if (extMatches(d.name, ext) && !seen.has(sub)) {
+            seen.add(sub);
+            list.push({ relPath: sub, status });
+          }
+        }
+      };
+      for (const e of entries) if (e.isDir && (e.status === 'leftOnly' || e.status === 'rightOnly')) await walk(e.status === 'leftOnly' ? r.leftRoot : r.rightRoot, e.relPath, e.status);
+    }
+    if (list.length === 0) return this.toast('書き出す差異がありません', 'info', 1500);
+    if (list.length > 50) this.toast(`${list.length} 件のファイルを読んでいます…`, 'info', 2500);
+    const files: PatchFile[] = [];
+    const skipped: string[] = [];
+    for (const e of list) {
+      try {
+        const l = e.status === 'rightOnly' ? null : await api.readTextFile(join(r.leftRoot, e.relPath));
+        const rt = e.status === 'leftOnly' ? null : await api.readTextFile(join(r.rightRoot, e.relPath));
+        const binary = !!(l?.binary || rt?.binary);
+        files.push({ path: e.relPath, oldText: l ? (binary ? '' : l.text) : null, newText: rt ? (binary ? '' : rt.text) : null, binary });
+      } catch {
+        skipped.push(e.relPath);
+      }
+    }
+    const body = folderPatch(files);
+    if (!body) return this.toast('書き出す差異がありません（改行コードだけの違いは含めません）', 'info', 3000);
+    const n = body.match(/^diff --git /gm)?.length ?? 0;
+    try {
+      const saved = await api.exportPatch(patchFileName(basename(tab.right.replace(/[\\/]+$/, '')) || 'folder'), body);
+      if (!saved) return;
+      const note = skipped.length ? `。読めなかった ${skipped.length} 件（大きすぎるなど）は含めていません` : '';
+      this.toast(`書き出しました（${n} ファイル）: ${saved}${note}`, skipped.length ? 'warning' : 'success', 6000);
+      if (skipped.length) void api.writeLog('patch の書き出し', `読めなかったファイル: ${skipped.join(', ')}`);
+    } catch (e) {
+      this.toast(String(e), 'error');
+    }
   }
 
   async exportComments(t: DocTab, toClipboard = false) {

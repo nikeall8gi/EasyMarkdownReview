@@ -65,6 +65,8 @@ export const api = {
   exportMarkdown: (defaultName: string, content: string, defaultDir: string | null = null) => invoke<string | null>('export_markdown', { defaultName, content, defaultDir }),
   /** CSV を保存する（保存先は Rust 側のダイアログで選ぶ。キャンセルなら null） */
   exportCsv: (defaultName: string, content: string) => invoke<string | null>('export_csv', { defaultName, content }),
+  /** 差分（patch）を保存する（保存先は Rust 側のダイアログで選ぶ。キャンセルなら null） */
+  exportPatch: (defaultName: string, content: string) => invoke<string | null>('export_patch', { defaultName, content }),
   getSelectedLeft: () => invoke<string | null>('get_selected_left'),
   setSelectedLeft: (path: string | null) => invoke<void>('set_selected_left', { path }),
   openExternal: (url: string) => invoke<boolean>('open_external', { url }),

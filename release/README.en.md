@@ -117,6 +117,7 @@ The compare screen shows **the text compare (diff view) at the top and the previ
 - The thin column on the left (location pane) shows where the differences are in the whole document. Click it to jump there.
 - Moving between differences uses the same keys as WinMerge: `Alt+↓` next, `Alt+↑` previous, `Alt+Home` first, `Alt+End` last.
 - Drag the border between the two sides to change the widths of left (old) and right (new). Double-click it to go back to half and half.
+- The **［差分を patch で出力］ (Export diff as patch)** button on the toolbar (the ↓ icon), or ［ファイル］ (File) → ［差分を patch で出力…］, saves the change from left (old) to right (new) as a **patch** (the same format as `git diff`). It works for any file, not just Markdown. The compare options that ignore differences are not used; the patch shows the content as it is. It is saved as UTF-8 with LF line endings.
 
 ### Bottom: preview diff pane
 
@@ -216,7 +217,10 @@ Choose two folders to list each file as **差異 (Different) / 左のみ (Left o
 
 Type in the **［名前で絞り込み］ (Filter by name)** box at the top to show only items whose file name, or relative path including folders (for example `仕様/設計書.md`), contains the text. Case-insensitive. `*` matches any text and `?` any single character, as in `仕様*.md`. Separate words with spaces to show only items that contain all of them. It combines with the Different / Left only / Right only / Identical checkboxes, and `Esc` clears it.
 
-The **［拡張子］ (Extension)** box to its left chooses which files to compare: **Markdown only / All files / Specify extensions…**. For "Specify extensions…", type `md, txt, csv` separated by commas or spaces and press `Enter`. Changing the extensions re-compares only those files; other files are not read.
+**［patch 出力］ (Export patch)** at the top right saves the differences of the shown files (different, left only, right only) as one patch that `git apply` can use. The filter and the check boxes apply as on screen. Binary files such as images are only noted as different, and differences only in line endings are left out. This is not available in GitLab folder compare; open the file comparison and export from there.
+
+**Drag the right edge of a column header** to change the column width. Double-click to reset it. When the list becomes wider than the screen, it scrolls sideways.
+ **［拡張子］ (Extension)** box to its left chooses which files to compare: **Markdown only / All files / Specify extensions…**. For "Specify extensions…", type `md, txt, csv` separated by commas or spaces and press `Enter`. Changing the extensions re-compares only those files; other files are not read.
 
 Folders in two GitLab commits can be compared on the same screen. See [Comparing GitLab folders](#comparing-gitlab-folders).
 
@@ -245,6 +249,7 @@ To keep the load on the GitLab server low, requests are sent one at a time, and 
 3. The commits that changed the file are listed on the right under ［選択中のファイルの履歴］ (History of the selected file), newest first. **Choose the commits to compare in the 左 (Left) and 右 (Right) columns** and click ［比較］ (Compare). The default is "previous ⇔ latest".
    - Switch to **［ブランチの流れ］ (Branch graph)** at the top right to see commits from all branches as a **graph of branches and merges** (main, develop, feature, release, hotfix and so on). Commits are listed **newest first** (a child is always above its parent). Branch tips get a name label, and **commits that changed the selected file are a filled ●**. You can choose 左 and 右 here too. It shows 100 commits at a time; ［さらに読み込む］ (Load more) shows the next ones.
    - With **"〇〇 を左端に固定" (Keep 〇〇 on the left)** checked, the current branch (the one chosen in ［ブランチ］) becomes **the leftmost line**.
+   - With **"選択中のブランチのみ" (Selected branch only)** checked, only the commits in the current branch are shown (everything reached from its tip through its parents, including commits brought in by merges). It picks from what has already been loaded, so no extra requests are made.
    - **Drag the right edge of a column header** to change the column width. Double-click to reset it.
    - The **second row of the list** filters by date (for example `2024/05`), author and content (title, hash, branch name). It searches what is already loaded, so it does not talk to GitLab. ［解除］ (Clear) resets it.
    - You can also type a hash (short is fine), branch name or tag directly into ［左（旧）］ (Left, old) and ［右（新）］ (Right, new).
@@ -259,7 +264,7 @@ You can compare things that **differ in branch, file and commit on each side**, 
 2. For left (old) and right (new), choose **［ブランチ］ (Branch) → ［ファイル］ (File) → ［コミット］ (Commit)** in that order from the lists. No typing in.
    - Choose ［ファイル］ by browsing folders; only the folders you open are read. Narrow by name with the box at the top, or use ［サブフォルダも検索］ (Search subfolders too) to search the whole branch. When you choose a file on the left and the right is empty, the same file is filled in on the right. On a side with no file chosen yet, the list opens at the top folder.
    - **Changing ［ブランチ］ empties the file and commit on that side.** Nothing from the previous branch is kept, so choose the file again.
-   - ［コミット］ lists the commits on that branch that changed the file, newest first. The default is the latest.
+   - ［コミット］ lists the commits on that branch that changed the file, newest first. The default is the latest. Drag the right edge of a column header to change the column width.
 3. Click ［比較］ (Compare). ［左右入れ替え］ (Swap sides) swaps the two sides.
 
 **Drag the border between the two sides** to change their widths. Double-click to reset it. The same works in ［マージリクエスト］ (Merge requests). If long branch names are cut off in a list, widen the left side.
@@ -411,6 +416,9 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ### 1.7.0 (December 2026)
 
+- The difference in a comparison can be exported as a patch (the same format as `git diff`), for any file type. In a local folder comparison, the differences of the shown files can be exported together as one patch
+- Added "選択中のブランチのみ" (Selected branch only) to the branch graph, to show only the commits in the current branch
+- Column widths in folder compare and in the commit lists of ［左右個別指定］ (Choose each side) can also be changed by dragging the right edge of a column header
 - The merge request list shows the number of comments on each MR. The count comes with the list, so no extra requests are made
 - In a merge request's changed-file list, drag the right edge of a column header to change the column width
 

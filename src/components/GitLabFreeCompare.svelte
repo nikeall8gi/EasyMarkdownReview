@@ -17,6 +17,7 @@
   import { SAMPLE_FILE_HISTORY } from '../lib/gitlabSample';
   import type { LoadProgress as Progress } from '../lib/progress';
   import GitLabRefPicker from './GitLabRefPicker.svelte';
+  import { ColResize } from '../lib/colResize.svelte';
   import Icon from './Icon.svelte';
 
   let { tab }: { tab: GitLabTab } = $props();
@@ -325,7 +326,20 @@
     const p = (n: number) => String(n).padStart(2, '0');
     return Number.isNaN(d.getTime()) ? s : `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   };
+
+  // ---- コミットの一覧の列の幅（見出しの右端をドラッグ。GitLab の履歴と同じ設定に「free.列」で保存）
+  const cr = new ColResize(() => app.settings.gitlabColWidths, (v) => app.update('gitlabColWidths', v));
+  const freeCols = $derived([cr.w('free.hash', 84), cr.w('free.date', 124), cr.w('free.author', 100), cr.w('free.text', 0)]);
+  function startCol(e: PointerEvent, key: string) {
+    const th = (e.currentTarget as HTMLElement).closest('th');
+    if (th) cr.start(e, key, th.getBoundingClientRect().width);
+  }
 </script>
+
+{#snippet grip(key: string)}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <span class="colgrip" class:active={cr.live?.key === key} title="ドラッグで列の幅を変更（ダブルクリックで元に戻す）" onpointerdown={(e) => startCol(e, key)} ondblclick={() => cr.reset(key)}></span>
+{/snippet}
 
 <div class="free">
   {#if error}<div class="err" role="alert"><Icon name="warning" size={16} />{error}</div>{/if}
@@ -390,15 +404,16 @@
         <div class="field top">
           <span class="flabel">コミット</span>
           <div class="hist">
-            <table class="commits">
-              <thead><tr><th></th><th>ハッシュ</th><th>日時</th><th>作成者</th><th>内容</th></tr></thead>
+            <table class="commits" style:width="max(100%, {28 + freeCols.reduce((a, w) => a + (w || 220), 0)}px)">
+              <colgroup><col style:width="28px" />{#each freeCols as w}<col style:width={w ? `${w}px` : null} />{/each}</colgroup>
+              <thead><tr><th></th><th>ハッシュ{@render grip('free.hash')}</th><th>日時{@render grip('free.date')}</th><th>作成者{@render grip('free.author')}</th><th>内容{@render grip('free.text')}</th></tr></thead>
               <tbody>
                 {#each commits[k] as c (c.id)}
                   <tr class:sel={s.sha === c.id} onclick={() => (s.sha = c.id)}>
                     <td><input type="radio" name="gl-free-sha-{k}" aria-label="このコミットにする" checked={s.sha === c.id} onchange={() => (s.sha = c.id)} /></td>
-                    <td><code>{c.shortId || c.id.slice(0, 8)}</code></td>
-                    <td class="nowrap">{fmtDate(c.committedDate)}</td>
-                    <td class="nowrap">{c.authorName}</td>
+                    <td class="cut"><code>{c.shortId || c.id.slice(0, 8)}</code></td>
+                    <td class="nowrap cut">{fmtDate(c.committedDate)}</td>
+                    <td class="nowrap cut" title={c.authorName}>{c.authorName}</td>
                     <td class="title" title={c.title}>{c.title}</td>
                   </tr>
                 {:else}
@@ -580,6 +595,11 @@
     width: 100%;
     border-collapse: collapse;
     font-size: 12px;
+    table-layout: fixed;
+  }
+  .commits td.cut {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .commits th {
     white-space: nowrap;
@@ -589,6 +609,8 @@
     text-align: left;
     font-weight: 600;
     padding: 4px 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .commits td {
     padding: 3px 6px;
@@ -601,7 +623,6 @@
     background: var(--brand-bg2);
   }
   .commits .title {
-    max-width: 260px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

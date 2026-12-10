@@ -456,3 +456,30 @@ body.emr-col-resizing * {
   cursor: col-resize !important;
   user-select: none !important;
 }
+/* 見出しの右端：ドラッグで列の幅を変える */
+.colgrip {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.colgrip::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: 3px;
+  width: 1px;
+  background: var(--stroke2);
+}
+.colgrip:hover::after,
+.colgrip.active::after {
+  top: 0;
+  bottom: 0;
+  right: 2px;
+  width: 3px;
+  background: var(--brand-stroke);
+}

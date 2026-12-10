@@ -30,6 +30,7 @@
     { sel: '[data-tour="comment"]', title: 'コメントを追加', text: '本文を右クリック →「コメントを追加」でも書けます。', need: 'compare' },
     { sel: '[data-tour="comments"]', title: 'コメント一覧', text: 'ダブルクリックで対応状況と対応内容を記入します。下のボタンで md に書き出せます。', need: 'compare' },
     { sel: '[data-tour="comment-import"]', title: '過去の指摘を取り込む', text: '書き出した md を読み戻して、前回の指摘を旧か新に付けます。直っていたら対応済みにします。', need: 'compare' },
+    { sel: '[data-tour="patch"]', title: '差分を patch で出力', text: '左から右への差分を git diff と同じ形で保存します。どのファイルでも使えます。', need: 'compare' },
     { sel: '[data-tour="popup"]', title: 'ポップアップ', text: 'プレビュー差分を別ウィンドウに出します。閉じると下に戻ります。', need: 'compare' },
     { sel: '.cmdbar [data-tour="views"]', title: '表示の切り替え', text: 'プレビュー・ソース・分割を Ctrl+1/2/3 で切り替えます。分割ではスクロールが連動します。', need: 'preview' },
     { sel: '[data-tour="gitlab-file-area"]', title: 'GitLab：ファイル比較', text: 'Ctrl+Shift+G で開き、ファイルとコミットを選んで［比較］。新しいコミットは［更新］で取得。', need: 'gitlab-file' },

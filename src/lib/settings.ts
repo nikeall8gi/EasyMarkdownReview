@@ -95,6 +95,10 @@ export interface Settings {
   gitlabColWidths: Record<string, number>;
   /** ブランチの流れで、今のブランチを一番左の列に置く */
   gitlabGraphPin: boolean;
+  /** ブランチの流れで、今のブランチに含まれるコミットだけを出す */
+  gitlabGraphOnly: boolean;
+  /** GitLab 以外の一覧（フォルダ比較など）の列の幅（表.列 → px）。無い列は既定の幅 */
+  colWidths: Record<string, number>;
   /** メモリのモード（standard: 8GB の PC 向けの上限／large: 16GB 以上の PC で上限を大きく） */
   memoryMode: 'standard' | 'large';
   // ---- 過去の指摘（書き出したレビュー md）の取り込み
@@ -237,6 +241,8 @@ export function defaultSettings(userName = ''): Settings {
     gitlabSplitRatio: GITLAB_SPLIT_DEFAULT,
     gitlabColWidths: {},
     gitlabGraphPin: true,
+    gitlabGraphOnly: false,
+    colWidths: {},
     memoryMode: 'standard',
     reviewImportAuto: false,
     reviewFolder: '',
@@ -281,6 +287,8 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.gitlabSplitRatio = clampRatio(s.gitlabSplitRatio, GITLAB_SPLIT_DEFAULT);
   s.gitlabColWidths = sanitizeColWidths(s.gitlabColWidths);
   s.gitlabGraphPin = s.gitlabGraphPin !== false;
+  s.gitlabGraphOnly = s.gitlabGraphOnly === true;
+  s.colWidths = sanitizeColWidths(s.colWidths);
   if (s.memoryMode !== 'large') s.memoryMode = 'standard';
   if (s.theme !== 'system' && s.theme !== 'light' && s.theme !== 'dark') s.theme = 'light';
   // 既定のテーマを「システム設定に合わせる」から「ライト」に変えた。自分で選んでいない人はライトにする
