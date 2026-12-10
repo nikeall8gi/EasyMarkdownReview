@@ -3,6 +3,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { buildPatch, funcName, NO_BETA, patchFileName, patchHunks, type PatchFile, type PatchSide } from '../src/lib/patch';
+import { filesUnder } from '../src/lib/patchFolder';
 import { eolCodes, restoreEols } from '../src/lib/patchSource';
 import { branchCommits } from '../src/lib/gitGraph';
 import { initialCompareView, isMarkdownDoc } from '../src/lib/compareView';
@@ -120,6 +121,19 @@ describe('patch のための文書の情報', () => {
 });
 
 describe('フォルダの patch・画面', () => {
+  it('片側にしかないフォルダの中は、「.」で始まるファイル・フォルダも集める。開けないフォルダは知らせる', async () => {
+    const tree: Record<string, [string, boolean][]> = {
+      new: [['a.md', false], ['.env.md', false], ['.github', true], ['b.txt', false], ['locked', true]],
+      'new/.github': [['ci.md', false]],
+    };
+    const list = async (rel: string) => {
+      if (!tree[rel]) throw new Error('フォルダを開けません');
+      return tree[rel].map(([name, isDir]) => ({ name, isDir }));
+    };
+    const r = await filesUnder('new', list, (n) => n.endsWith('.md'));
+    expect(r.files).toEqual(['new/a.md', 'new/.env.md', 'new/.github/ci.md']);
+    expect(r.failed).toEqual(['new/locked']);
+  });
   it('保存するファイル名', () => {
     expect(patchFileName('要件定義書.md')).toBe('要件定義書.md.patch');
     expect(patchFileName('a b:c')).toBe('a_b_c.patch');

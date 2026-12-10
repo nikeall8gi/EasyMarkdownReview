@@ -13,6 +13,7 @@ import { SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
 import { buildPatch, patchFileCount, patchFileName, type PatchFile, type PatchSide } from '../patch';
+import { filesUnder } from '../patchFolder';
 import { eolCodes, repoRelPath, restoreEols } from '../patchSource';
 import { extMatches, folderExtOptions, type ExtFilter } from '../fileFilter';
 import { initialCompareView, isMarkdownDoc } from '../compareView';
@@ -1244,31 +1245,35 @@ class AppState {
     if (tab.gitlab) return this.toast('GitLab のフォルダ比較では書き出せません。ファイルを比較で開いて書き出してください', 'info', 4000);
     const list = entries.filter((e) => !e.isDir && (e.status === 'different' || e.status === 'leftOnly' || e.status === 'rightOnly')).map((e) => ({ relPath: e.relPath, status: e.status }));
     const join = (root: string, rel: string) => root.replace(/[\\/]+$/, '') + '\\' + rel.replace(/\//g, '\\');
+    const skipped: string[] = [];
     // 片側にしかないフォルダは 1 行で出るので、中のファイル（比べている拡張子のもの）をたどって加える
     if (tab.recursive ?? true) {
       const ext = tab.extFilter ?? { mode: this.settings.folderMarkdownOnly ? 'md' : 'all', exts: '' };
       const seen = new Set(list.map((e) => e.relPath));
-      const walk = async (root: string, rel: string, status: 'leftOnly' | 'rightOnly') => {
-        for (const d of await api.listDir(join(root, rel), true).catch(() => [])) {
-          if (d.name.startsWith('.')) continue;
-          const sub = `${rel}/${d.name}`;
-          if (d.isDir) await walk(root, sub, status);
-          else if (extMatches(d.name, ext) && !seen.has(sub)) {
-            seen.add(sub);
-            list.push({ relPath: sub, status });
-          }
+      for (const e of entries) {
+        if (!e.isDir || (e.status !== 'leftOnly' && e.status !== 'rightOnly')) continue;
+        const root = e.status === 'leftOnly' ? r.leftRoot : r.rightRoot;
+        const found = await filesUnder(e.relPath, (rel) => api.listDir(join(root, rel), true), (name) => extMatches(name, ext));
+        skipped.push(...found.failed);
+        for (const relPath of found.files) {
+          if (seen.has(relPath)) continue;
+          seen.add(relPath);
+          list.push({ relPath, status: e.status });
         }
-      };
-      for (const e of entries) if (e.isDir && (e.status === 'leftOnly' || e.status === 'rightOnly')) await walk(e.status === 'leftOnly' ? r.leftRoot : r.rightRoot, e.relPath, e.status);
+      }
     }
-    if (list.length === 0) return this.toast('書き出す差異がありません', 'info', 1500);
+    const note = () => (skipped.length ? `。読めなかった ${skipped.length} 件（大きすぎるなど）は含めていません` : '');
+    const log = () => void (skipped.length && api.writeLog('patch の書き出し', `読めなかったもの: ${skipped.join(', ')}`));
+    if (list.length === 0) {
+      log();
+      return this.toast(`書き出す差異がありません${note()}`, skipped.length ? 'warning' : 'info', skipped.length ? 5000 : 1500);
+    }
     if (list.length > 50) this.toast(`${list.length} 件のファイルを読んでいます…`, 'info', 2500);
     const read = async (path: string): Promise<PatchSide> => {
       const [doc, bytes] = await Promise.all([api.readTextFile(path), api.readFileBytes(path)]);
       return { text: doc.binary ? null : doc.text, encoding: doc.encoding, bom: doc.bom, bytes };
     };
     const files: PatchFile[] = [];
-    const skipped: string[] = [];
     for (const e of list) {
       try {
         const rel = e.relPath.replace(/\\/g, '/');
@@ -1282,12 +1287,14 @@ class AppState {
     try {
       const opts = this.settings.patchBeta;
       const parts = await buildPatch(files, opts);
-      if (!parts.length) return this.toast(opts.eol ? '書き出す差異がありません' : '書き出す差異がありません（改行コードだけの違いは含めません）', 'info', 3000);
+      if (!parts.length) {
+        log();
+        return this.toast(`書き出す差異がありません${opts.eol ? '' : '（改行コードだけの違いは含めません）'}${note()}`, skipped.length ? 'warning' : 'info', skipped.length ? 5000 : 3000);
+      }
       const saved = await api.exportPatch(patchFileName(basename(tab.right.replace(/[\\/]+$/, '')) || 'folder'), parts);
       if (!saved) return;
-      const note = skipped.length ? `。読めなかった ${skipped.length} 件（大きすぎるなど）は含めていません` : '';
-      this.toast(`書き出しました（${patchFileCount(parts)} ファイル）: ${saved}${note}`, skipped.length ? 'warning' : 'success', 6000);
-      if (skipped.length) void api.writeLog('patch の書き出し', `読めなかったファイル: ${skipped.join(', ')}`);
+      this.toast(`書き出しました（${patchFileCount(parts)} ファイル）: ${saved}${note()}`, skipped.length ? 'warning' : 'success', 6000);
+      log();
     } catch (e) {
       this.toast(String(e), 'error');
     }
