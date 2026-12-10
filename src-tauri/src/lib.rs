@@ -81,6 +81,8 @@ pub fn run() {
             commands::export_markdown,
             commands::export_csv,
             commands::export_patch,
+            commands::read_file_bytes,
+            commands::encode_text,
             commands::get_selected_left,
             commands::set_selected_left,
             commands::open_external,

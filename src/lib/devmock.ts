@@ -413,8 +413,15 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'export_markdown':
       console.info(String(args.content));
       return 'C:\\Docs\\review.md';
-    case 'export_csv':
     case 'export_patch':
+      console.info((args.parts as { text: string }[]).map((p) => p.text).join(''));
+      return `C:\\Docs\\${String(args.defaultName)}`;
+    case 'read_file_bytes':
+      if (files[String(args.path)] === undefined) throw new Error(`ファイルを開けません: ${String(args.path)}`);
+      return new TextEncoder().encode(files[String(args.path)]).buffer;
+    case 'encode_text':
+      return new TextEncoder().encode((args.bom ? '\uFEFF' : '') + String(args.text)).buffer;
+    case 'export_csv':
       console.info(String(args.content));
       return `C:\\Docs\\${String(args.defaultName)}`;
     case 'get_selected_left':

@@ -19,6 +19,7 @@
     { id: 'reviews', label: '過去の指摘', icon: 'import' },
     { id: 'display', label: '表示・フォント', icon: 'font' },
     { id: 'compare', label: '比較', icon: 'compare' },
+    { id: 'patch', label: 'patch', icon: 'export' },
     { id: 'mermaid', label: 'Mermaid 図', icon: 'diagram' },
     { id: 'windows', label: 'Windows 連携', icon: 'windows' },
     { id: 'security', label: 'セキュリティ', icon: 'shield' },
@@ -413,7 +414,24 @@
         </div>
       </section>
       {/if}
-
+      <!-- patch -->
+      {#if current === 'patch'}
+      <section id="set-patch">
+        <h3>patch（差分の書き出し）</h3>
+        <p class="desc">比較・フォルダ比較の差分を git diff と同じ形で書き出します（文字コード・改行コードはファイルのまま、パスは git のリポジトリのルートから）</p>
+        {#each [
+          { k: 'renames', title: '名前の変更を検出', sub: '中身が 50% 以上似ている削除と追加を、名前の変更（rename）にまとめます（フォルダ比較）' },
+          { k: 'binary', title: 'バイナリの中身も書く', sub: '画像なども git apply で当てられる形（GIT binary patch）で書きます（patch は大きくなります）' },
+          { k: 'eol', title: '改行コードだけの違いも書く', sub: 'CRLF と LF の違いだけの行・ファイルも差分にします' },
+        ] as const as o}
+          <div class="row">
+            <div class="lbl"><strong>{o.title}<span class="beta">β</span></strong><span>{o.sub}</span></div>
+            <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.patchBeta[o.k]} onchange={save} /><span>{s.patchBeta[o.k] ? 'オン' : 'オフ'}</span></label></div>
+          </div>
+        {/each}
+        <p class="desc">β の機能は試用中で、既定はオフです（書き出した patch は当てる前に中身を確かめてください）</p>
+      </section>
+      {/if}
       <!-- Mermaid -->
       {#if current === 'mermaid'}
       <section id="set-mermaid">
@@ -678,6 +696,18 @@
     background: var(--bg2);
     border: 1px solid var(--stroke3);
     border-radius: var(--radius-l);
+  }
+  .beta {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--brand-fg);
+    background: var(--brand-bg2);
+    vertical-align: 1px;
   }
   .lbl {
     flex: 1;

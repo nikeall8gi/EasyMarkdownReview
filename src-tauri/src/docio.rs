@@ -87,6 +87,11 @@ pub fn encode(text: &str, encoding: &str, bom: bool, eol: &str) -> Result<Vec<u8
         "CR" => normalized.replace('\n', "\r"),
         _ => normalized,
     };
+    encode_raw(&text, encoding, bom)
+}
+
+/// 改行コードに手を加えずに、文字コードだけを変える（patch の書き出し・git のハッシュの計算に使う）
+pub fn encode_raw(text: &str, encoding: &str, bom: bool) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(text.len() + 3);
     match encoding {
         "UTF-8" => {
@@ -126,6 +131,19 @@ fn modified_ms(meta: &fs::Metadata) -> u64 {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+/// ファイルの中身をそのまま読む（patch の git のハッシュ・バイナリの差分に使う。上限は文書と同じ）
+pub fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    let meta = fs::metadata(path).map_err(|e| format!("ファイルを開けません: {} ({})", path.display(), e))?;
+    if meta.is_dir() {
+        return Err(format!("フォルダはファイルとして開けません: {}", path.display()));
+    }
+    let max = crate::limits::max_text_bytes();
+    if meta.len() > max {
+        return Err(format!("ファイルが大きすぎます：{} MB", meta.len() / 1024 / 1024));
+    }
+    fs::read(path).map_err(|e| format!("読み込みに失敗しました: {}", e))
 }
 
 pub fn read_text_file(path: &Path) -> Result<TextDoc, String> {
@@ -275,6 +293,14 @@ mod tests {
         assert_eq!(detect_eol("ab"), "None");
         let bytes = encode("a\nb\n", "UTF-8", false, "CRLF").unwrap();
         assert_eq!(bytes, b"a\r\nb\r\n");
+    }
+
+    #[test]
+    fn encode_raw_keeps_line_endings() {
+        assert_eq!(encode_raw("a\r\nb\nc\r", "UTF-8", false).unwrap(), b"a\r\nb\nc\r");
+        let (sjis, _, _) = encoding_rs::SHIFT_JIS.encode("一\r\n二\n");
+        assert_eq!(encode_raw("一\r\n二\n", "Shift_JIS", false).unwrap(), sjis.into_owned());
+        assert_eq!(encode_raw("x", "UTF-8", true).unwrap(), b"\xEF\xBB\xBFx");
     }
 
     #[test]

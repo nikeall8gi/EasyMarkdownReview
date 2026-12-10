@@ -12,7 +12,8 @@ import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME } from '../tourS
 import { SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE, sampleFolderResult } from '../gitlabSample';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
-import { filePatch, folderPatch, patchFileName, type PatchFile } from '../patch';
+import { buildPatch, patchFileCount, patchFileName, type PatchFile, type PatchSide } from '../patch';
+import { eolCodes, repoRelPath, restoreEols } from '../patchSource';
 import { extMatches, folderExtOptions, type ExtFilter } from '../fileFilter';
 import { initialCompareView, isMarkdownDoc } from '../compareView';
 import { isReviewFileFor, looksLikeReviewMarkdown, mergeImported, parseReviewMarkdown, type ImportTarget } from '../importMd';
@@ -31,6 +32,8 @@ export interface DocState {
   eol: string;
   modified: number;
   dirty: boolean;
+  /** 改行コードが混ざった文書の、行ごとの改行（patch で元に戻すため。patchSource.ts の eolCodes） */
+  eols?: string;
 }
 
 export type CompareView = 'text' | 'side' | 'inline';
@@ -250,7 +253,7 @@ const newId = (p: string) => `${p}-${Date.now().toString(36)}-${(++idSeq).toStri
 
 function toDocState(d: TextDoc): DocState {
   const text = d.text.replace(/\r\n?/g, '\n');
-  return { path: d.path, name: d.name, text, saved: text, encoding: d.encoding, bom: d.bom, eol: d.eol, modified: d.modified, dirty: false };
+  return { path: d.path, name: d.name, text, saved: text, encoding: d.encoding, bom: d.bom, eol: d.eol, modified: d.modified, dirty: false, ...(d.eol === 'Mixed' ? { eols: eolCodes(d.text) } : {}) };
 }
 
 
@@ -1187,14 +1190,28 @@ class AppState {
   }
 
   // ------------------------------------------------------------------ 差分を patch で書き出す
-  /** テキスト比較の差分（左が旧・右が新）を patch で保存する。表示中の内容（保存前の編集も含む）を使う */
+  /** patch に書く片側：手元の編集していないファイルはディスクから読み直す（改行コード・文字コードがファイルのまま） */
+  private async patchSide(d: DocState): Promise<{ path: string; side: PatchSide }> {
+    const g = parseGitlabDocPath(d.path);
+    if (!g && !isTourPath(d.path) && !d.dirty) {
+      const [doc, bytes] = await Promise.all([api.readTextFile(d.path), api.readFileBytes(d.path)]);
+      return { path: await repoRelPath(d.path), side: { text: doc.binary ? null : doc.text, encoding: doc.encoding, bom: doc.bom, bytes } };
+    }
+    // GitLab のファイル・編集中の文書：表示中の文字を元の改行コード・文字コードに戻す
+    const text = restoreEols(d.text, d.eol, g && !d.dirty ? d.eols : undefined);
+    const bytes = await api.encodeText(text, d.encoding, d.bom);
+    return { path: g ? g.filePath : isTourPath(d.path) ? d.name : await repoRelPath(d.path), side: { text, encoding: d.encoding, bom: d.bom, bytes } };
+  }
+
+  /** テキスト比較の差分（左が旧・右が新）を git diff と同じ形の patch で保存する。保存前の編集も含む */
   async exportPatch(t: CompareTab) {
     if (!t.left || !t.right) return this.toast('左右のファイルを開くと、差分を書き出せます', 'info', 2500);
-    const name = (d: DocState) => parseGitlabDocPath(d.path)?.filePath ?? (isTourPath(d.path) ? d.name : basename(d.path));
-    const body = filePatch(name(t.left), name(t.right), t.left.text, t.right.text);
-    if (!body) return this.toast('差異はありません', 'info', 1500);
     try {
-      const saved = await api.exportPatch(patchFileName(basename(name(t.right))), body);
+      const [l, r] = await Promise.all([this.patchSide(t.left), this.patchSide(t.right)]);
+      const opts = this.settings.patchBeta;
+      const parts = await buildPatch([{ oldPath: l.path, newPath: r.path, old: l.side, new: r.side }], opts);
+      if (!parts.length) return this.toast(opts.eol ? '差異はありません' : '差異はありません（改行コードだけの違いは含めません）', 'info', 2500);
+      const saved = await api.exportPatch(patchFileName(basename(r.path)), parts);
       if (saved) this.toast(`書き出しました: ${saved}`, 'success', 5000);
     } catch (e) {
       this.toast(String(e), 'error');
@@ -1230,32 +1247,35 @@ class AppState {
     }
     if (list.length === 0) return this.toast('書き出す差異がありません', 'info', 1500);
     if (list.length > 50) this.toast(`${list.length} 件のファイルを読んでいます…`, 'info', 2500);
+    const read = async (path: string): Promise<PatchSide> => {
+      const [doc, bytes] = await Promise.all([api.readTextFile(path), api.readFileBytes(path)]);
+      return { text: doc.binary ? null : doc.text, encoding: doc.encoding, bom: doc.bom, bytes };
+    };
     const files: PatchFile[] = [];
     const skipped: string[] = [];
     for (const e of list) {
       try {
-        const l = e.status === 'rightOnly' ? null : await api.readTextFile(join(r.leftRoot, e.relPath));
-        const rt = e.status === 'leftOnly' ? null : await api.readTextFile(join(r.rightRoot, e.relPath));
-        const binary = !!(l?.binary || rt?.binary);
-        files.push({ path: e.relPath, oldText: l ? (binary ? '' : l.text) : null, newText: rt ? (binary ? '' : rt.text) : null, binary });
+        const rel = e.relPath.replace(/\\/g, '/');
+        const old = e.status === 'rightOnly' ? null : await read(join(r.leftRoot, e.relPath));
+        const neu = e.status === 'leftOnly' ? null : await read(join(r.rightRoot, e.relPath));
+        files.push({ oldPath: rel, newPath: rel, old, new: neu });
       } catch {
         skipped.push(e.relPath);
       }
     }
-    const body = folderPatch(files);
-    if (!body) return this.toast('書き出す差異がありません（改行コードだけの違いは含めません）', 'info', 3000);
-    const n = body.match(/^diff --git /gm)?.length ?? 0;
     try {
-      const saved = await api.exportPatch(patchFileName(basename(tab.right.replace(/[\\/]+$/, '')) || 'folder'), body);
+      const opts = this.settings.patchBeta;
+      const parts = await buildPatch(files, opts);
+      if (!parts.length) return this.toast(opts.eol ? '書き出す差異がありません' : '書き出す差異がありません（改行コードだけの違いは含めません）', 'info', 3000);
+      const saved = await api.exportPatch(patchFileName(basename(tab.right.replace(/[\\/]+$/, '')) || 'folder'), parts);
       if (!saved) return;
       const note = skipped.length ? `。読めなかった ${skipped.length} 件（大きすぎるなど）は含めていません` : '';
-      this.toast(`書き出しました（${n} ファイル）: ${saved}${note}`, skipped.length ? 'warning' : 'success', 6000);
+      this.toast(`書き出しました（${patchFileCount(parts)} ファイル）: ${saved}${note}`, skipped.length ? 'warning' : 'success', 6000);
       if (skipped.length) void api.writeLog('patch の書き出し', `読めなかったファイル: ${skipped.join(', ')}`);
     } catch (e) {
       this.toast(String(e), 'error');
     }
   }
-
   async exportComments(t: DocTab, toClipboard = false) {
     const md = buildCommentsMarkdown($state.snapshot(t.comments) as ReviewComment[], {
       title: t.title,

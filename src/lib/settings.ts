@@ -97,6 +97,8 @@ export interface Settings {
   gitlabGraphPin: boolean;
   /** ブランチの流れで、今のブランチに含まれるコミットだけを出す */
   gitlabGraphOnly: boolean;
+  /** patch の書き出しの β 版の機能（既定はすべて切） */
+  patchBeta: { renames: boolean; binary: boolean; eol: boolean };
   /** GitLab 以外の一覧（フォルダ比較など）の列の幅（表.列 → px）。無い列は既定の幅 */
   colWidths: Record<string, number>;
   /** メモリのモード（standard: 8GB の PC 向けの上限／large: 16GB 以上の PC で上限を大きく） */
@@ -243,6 +245,7 @@ export function defaultSettings(userName = ''): Settings {
     gitlabGraphPin: true,
     gitlabGraphOnly: false,
     colWidths: {},
+    patchBeta: { renames: false, binary: false, eol: false },
     memoryMode: 'standard',
     reviewImportAuto: false,
     reviewFolder: '',
@@ -289,6 +292,8 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.gitlabGraphPin = s.gitlabGraphPin !== false;
   s.gitlabGraphOnly = s.gitlabGraphOnly === true;
   s.colWidths = sanitizeColWidths(s.colWidths);
+  const pb = (s.patchBeta ?? {}) as Partial<Settings['patchBeta']>;
+  s.patchBeta = { renames: pb.renames === true, binary: pb.binary === true, eol: pb.eol === true };
   if (s.memoryMode !== 'large') s.memoryMode = 'standard';
   if (s.theme !== 'system' && s.theme !== 'light' && s.theme !== 'dark') s.theme = 'light';
   // 既定のテーマを「システム設定に合わせる」から「ライト」に変えた。自分で選んでいない人はライトにする
