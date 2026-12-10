@@ -417,6 +417,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ### 1.7.0 (December 2026)
 
+- When choosing a merge request with many changes, the previous one no longer stays on screen until loading finishes. It is selected at once and the right side shows that it is loading
 - Fixed the whole text in a Mermaid box (such as a note) turning red when a line was added; only the changed characters are marked. In the strike-through view, removed characters are also shown in the diagram with a strike-through
 - A comparison that includes a non-Markdown file opens with the preview diff at the bottom closed. Open it with the button or `Ctrl+J`
 - The difference in a comparison can be exported as a patch (the same format as `git diff`), for any file type including Shift_JIS files. In a local folder comparison, the differences of the shown files can be exported together as one patch

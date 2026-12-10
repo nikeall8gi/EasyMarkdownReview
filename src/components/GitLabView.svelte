@@ -137,6 +137,8 @@
   /** ［中止］：画面はすぐ操作できるようにする（通信中の 1 回分は裏で終わり、その結果は捨てる） */
   function cancelBig() {
     if (!job.cancel()) return;
+    // MR の読み込みを止めたら、前に選んでいた MR の表示に戻す
+    mrLoading = null;
     big = null;
     busy = '';
     app.toast('取得を中止しました', 'info', 2500);
@@ -564,13 +566,20 @@
     if (r) tab.mrs = r;
   }
 
+  /** 読み込み中の MR（押したらすぐ選んだことにして、右に「読み込み中」を出す。前の MR を出したままにしない） */
+  let mrLoading = $state<GitLabMergeRequest | null>(null);
   async function openMr(iid: number) {
+    // 読み込み中の MR をもう一度押しても、読み込み直さない
+    if (mrLoading?.iid === iid || demoOnly()) return;
+    mrLoading = tab.mrs?.find((m) => m.iid === iid) ?? null;
     const r = await runBig('変更されたファイルを取得中', (op, on) => api.gitlabMergeRequest(tab.project, iid, op, on));
-    if (r) {
-      tab.mr = r;
-      tab.mrThreads = null;
-      selectedChange = -1;
-    }
+    // 別の MR を押した・中止した：この結果は使わない
+    if (mrLoading?.iid !== iid) return;
+    mrLoading = null;
+    // 失敗したときも前の MR には戻さない（エラーを上に表示）
+    tab.mr = r ?? null;
+    tab.mrThreads = null;
+    selectedChange = -1;
   }
 
   // ------------------------------------------------------------------ MR のコメント（読み取りだけ）
@@ -1040,9 +1049,10 @@
         </div>
         <div class="tlist">
           {#each tab.mrs ?? [] as m (m.iid)}
-            <button class="mrrow" class:sel={tab.mr?.mr.iid === m.iid} onclick={() => openMr(m.iid)}>
+            <button class="mrrow" class:sel={(mrLoading ? mrLoading.iid : tab.mr?.mr.iid) === m.iid} aria-busy={mrLoading?.iid === m.iid} onclick={() => openMr(m.iid)}>
               <span class="mrtop">
                 <span class="iid">!{m.iid}</span>
+                {#if mrLoading?.iid === m.iid}<span class="spin" title="読み込み中"></span>{/if}
                 {#if m.userNotesCount}<span class="notes" title="コメントの数（中身は MR を開いて［コメント取得］で読み込みます）"><Icon name="comment" size={14} />{m.userNotesCount}</span>{/if}
               </span>
               <span class="mt">{m.title}</span>
@@ -1056,7 +1066,14 @@
       </div>
       {@render splitHandle()}
       <div class="hist card">
-        {#if tab.mr}
+        {#if mrLoading}
+          <div class="mrhead">
+            <strong>!{mrLoading.iid} {mrLoading.title}</strong>
+            {@render mrMeta(mrLoading)}
+            <span class="muted small">{mrLoading.sourceBranch} → {mrLoading.targetBranch}</span>
+          </div>
+          <div class="empty muted mrwait" role="status"><span class="spin"></span>変更されたファイルを読み込んでいます（進み具合は画面下のバー）</div>
+        {:else if tab.mr}
           <div class="mrhead">
             <strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong>
             {@render mrMeta(tab.mr.mr)}
@@ -1258,6 +1275,12 @@
     gap: 6px;
     font-size: 12.5px;
     color: var(--fg2);
+  }
+  .mrwait {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
   }
   .spin {
     width: 12px;
