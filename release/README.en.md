@@ -121,7 +121,7 @@ The compare screen shows **the text compare (diff view) at the top and the previ
 
 ### Bottom: preview diff pane
 
-Open or close the preview diff pane at the bottom with the middle of the three buttons at the right end of the toolbar, or with `Ctrl+J`. The left button is for the folder tree and the right one for the comment list.
+Open or close the preview diff pane at the bottom with the middle of the three buttons at the right end of the toolbar, or with `Ctrl+J`. The left button is for the folder tree and the right one for the comment list. A comparison that includes a non-Markdown file (such as `.c` or `.txt`) opens with this pane closed; open it with the button or `Ctrl+J` when you need it.
 
 Choose how to show it in the pane header.
 
@@ -407,7 +407,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | Only the first GitLab request after starting is slow | Automatic proxy detection may be taking long. The app remembers the proxy that worked and uses it right away from the next start, without searching. If the proxy changes and the connection fails, it searches again on the spot. The error log records how long proxy detection took and which route was used |
 | I want the error details | ［設定］ (Settings) → ［バージョン情報］ (About) → エラーログ (Error log) → ［ファイルを開く］ (Open file). GitLab responses (HTTP status and body) are recorded too |
 | GitLab says "認証に失敗しました" (Authentication failed) | Check the access token's expiry and scope (`read_api`), or sign in again in ［接続設定］ (Connection settings) |
-| The preview at the bottom is missing | Press `Ctrl+J` (the middle of the three buttons at the right end of the toolbar) |
+| The preview at the bottom is missing | Press `Ctrl+J` (the middle of the three buttons at the right end of the toolbar). Comparisons of non-Markdown files open with it closed |
 | The preview does not follow scrolling | Turn on ［スクロールを連動］ (Sync scrolling) in the bottom pane (［テキスト比較とスクロール連動］ (Sync with text compare) in the pop-up) |
 | Text is too small or too large | `Ctrl` + mouse wheel, or ［設定］ (Settings) → ［表示・フォント］ (Display and fonts) |
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
@@ -416,6 +416,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ### 1.7.0 (December 2026)
 
+- A comparison that includes a non-Markdown file opens with the preview diff at the bottom closed. Open it with the button or `Ctrl+J`
 - The difference in a comparison can be exported as a patch (the same format as `git diff`), for any file type. In a local folder comparison, the differences of the shown files can be exported together as one patch
 - Added "選択中のブランチのみ" (Selected branch only) to the branch graph, to show only the commits in the current branch
 - Column widths in folder compare and in the commit lists of ［左右個別指定］ (Choose each side) can also be changed by dragging the right edge of a column header

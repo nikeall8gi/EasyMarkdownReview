@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { filePatch, folderPatch, patchFileName, patchHunks } from '../src/lib/patch';
 import { branchCommits } from '../src/lib/gitGraph';
+import { initialCompareView, isMarkdownDoc } from '../src/lib/compareView';
 import { COL_MIN } from '../src/lib/colWidths';
 import { defaultSettings, mergeSettings } from '../src/lib/settings';
 
@@ -101,5 +102,28 @@ describe('一覧の列の幅', () => {
   it('フォルダ比較の幅は設定 colWidths に保存し、壊れた値は直す', () => {
     expect(defaultSettings().colWidths).toEqual({});
     expect(mergeSettings({ colWidths: { 'folder.name': 1, 'folder.ext': 'x' } }, '').colWidths).toEqual({ 'folder.name': COL_MIN });
+  });
+});
+
+describe('Markdown 以外の比較：下のプレビュー差分は閉じて開く', () => {
+  const md = { path: 'C:\\d\\a.md' };
+  const c = { path: 'C:\\d\\main.c' };
+  it('Markdown どうしは指定のまま', () => {
+    expect(initialCompareView('side', md, md)).toEqual({ view: 'side' });
+    expect(initialCompareView('inline', md, null)).toEqual({ view: 'inline' });
+  });
+  it('どちらかが Markdown 以外なら閉じ、ボタンで開くときの表示を覚える', () => {
+    expect(initialCompareView('side', md, c)).toEqual({ view: 'text', lastPane: 'side' });
+    expect(initialCompareView('inline', c, c)).toEqual({ view: 'text', lastPane: 'inline' });
+    expect(initialCompareView('text', c, c)).toEqual({ view: 'text' });
+  });
+  it('GitLab のファイルはリポジトリ内のパスで判定', () => {
+    expect(isMarkdownDoc({ path: 'gitlab:1111111111111111111111111111111111111111:g/r:docs/a.md' })).toBe(true);
+    expect(isMarkdownDoc({ path: 'gitlab:1111111111111111111111111111111111111111:g/r:src/a.c' })).toBe(false);
+  });
+  it('比較を開くとき・後から片側を入れたときに使う', () => {
+    const a = src('lib/state/app.svelte.ts');
+    expect(a).toContain('...initialCompareView(view ?? this.settings.defaultCompareView, left, right),');
+    expect(a).toContain("if (t.view !== 'text' && !isMarkdownDoc(doc)) Object.assign(t, initialCompareView(t.view, t.left, t.right));");
   });
 });

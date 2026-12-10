@@ -14,6 +14,7 @@ import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
 import { filePatch, folderPatch, patchFileName, type PatchFile } from '../patch';
 import { extMatches, folderExtOptions, type ExtFilter } from '../fileFilter';
+import { initialCompareView, isMarkdownDoc } from '../compareView';
 import { isReviewFileFor, looksLikeReviewMarkdown, mergeImported, parseReviewMarkdown, type ImportTarget } from '../importMd';
 import { mrSourceName, toComments, type MrSource } from '../mrComments';
 import type { CommentAnchor, FolderCompareResult, FolderEntry, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabMrThread, GitLabTreeItem, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
@@ -414,7 +415,7 @@ class AppState {
       title: compareTitle(left, right),
       left,
       right,
-      view: view ?? this.settings.defaultCompareView,
+      ...initialCompareView(view ?? this.settings.defaultCompareView, left, right),
       reviewKey: key,
       comments: left && right ? await this.loadReview(key) : [],
       diffIndex: -1,
@@ -437,6 +438,8 @@ class AppState {
     const t = this.tabs.find((x) => x.id === tab.id) as CompareTab | undefined;
     if (!t) return;
     t[side] = doc;
+    // Markdown 以外のファイルが入ったら、下のプレビュー差分は閉じる（ボタンで開ける）
+    if (t.view !== 'text' && !isMarkdownDoc(doc)) Object.assign(t, initialCompareView(t.view, t.left, t.right));
     t.title = compareTitle(t.left, t.right);
     t.reviewKey = `cmp:${t.left?.path ?? ''}|${t.right?.path ?? ''}`;
     if (t.left && t.right) {
