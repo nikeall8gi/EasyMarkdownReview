@@ -84,7 +84,7 @@ describe('画面：押したときだけ取り、GitLab へは送らない', () 
   it('取得は［コメント取得］の 1 か所だけ（比較を開くたびには取りに行かない）', () => {
     expect(gl.match(/api\.gitlabMrDiscussions\(/g)?.length).toBe(1);
     expect(gl).toContain('onclick={loadMrComments}');
-    expect(gl).toMatch(/if \(tab\.mrThreads && tab\.mr === mr\) applyMrComments\(tab\.mrThreads\)/);
+    expect(gl).toMatch(/if \(my === epoch && tab\.mrThreads && tab\.mr === mr\) applyMrComments\(tab\.mrThreads\)/);
   });
   it('MR の一覧はコメントの件数を出すだけで、コメントは取りに行かない', () => {
     expect(gl).toMatch(/\{#if m\.userNotesCount\}<span class="notes"/);
@@ -100,7 +100,7 @@ describe('画面：押したときだけ取り、GitLab へは送らない', () 
     expect(gl).toContain('if (mrLoading?.iid === iid || demoOnly()) return;');
     // 別の MR を押した・中止したときは、古い結果を使わない
     expect(gl).toContain('if (mrLoading?.iid !== iid) return;');
-    expect(gl).toMatch(/function cancelBig\(\) \{[\s\S]*?mrLoading = null;/);
+    expect(gl).toMatch(/function cancelLoad\(\) \{[\s\S]*?mrLoading = null;/);
   });
   it('Rust 側は GET のコマンドだけ（書き込みのコマンドはない）', () => {
     expect(src('lib/api.ts')).toContain("invoke<GitLabMrThread[]>('gitlab_mr_discussions', { project, iid })");

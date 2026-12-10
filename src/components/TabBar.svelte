@@ -22,6 +22,11 @@
 
   // ---- ドラッグで並べ替え（WebView2 ではファイルのドロップを受けるため HTML のドラッグは使わず、ポインターで動かす）
   let bar = $state<HTMLDivElement>();
+  // 開いたタブが横スクロールの外にあれば、見えるところまで動かす
+  $effect(() => {
+    const id = app.activeId;
+    if (id) bar?.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
   /** ドラッグ中のタブ・動かした量・入れる位置（ドラッグ中のタブを除いた並びでの番号） */
   let drag = $state<{ id: string; x0: number; dx: number; slot: number; moved: boolean } | null>(null);
 

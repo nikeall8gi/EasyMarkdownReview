@@ -4,6 +4,7 @@
  */
 import { createGitLabJob, type GitLabJob } from '../gitlabJob';
 import { moveItem } from '../tabOrder';
+import { placePanes } from '../panes';
 import { parentFolder, rootSha } from '../gitlabFolder';
 import { api, basename, dirname, displayPath, isGitlabPath, isTauri, isTourPath, parseGitlabDocPath, TOUR_PREFIX } from '../api';
 import type { LoadProgress } from '../progress';
@@ -162,7 +163,7 @@ export interface GitLabTab {
   commitsPage: number;
   /** 出している履歴を取ったときの［このブランチのみ］の基準（null は絞り込みなし、undefined は未取得） */
   commitsBase?: string | null;
-  /** ［このブランチのみ］の基準のブランチ（既定は、プロジェクトの既定のブランチ） */
+  /** プロジェクトの既定のブランチ（［このブランチのみ］の基準を選んでいないときに使う） */
   base?: string;
   mrState: 'opened' | 'merged' | 'all';
   mrSearch: string;
@@ -258,6 +259,16 @@ export interface Toast {
   id: number;
   text: string;
   kind: 'info' | 'success' | 'warning' | 'error';
+  /** 出しておく時間（ミリ秒） */
+  ms: number;
+}
+
+/** 確認のダイアログ */
+export interface Ask {
+  title: string;
+  body: string;
+  /** 実行するボタンの名前 */
+  ok: string;
 }
 
 let idSeq = 0;
@@ -308,6 +319,34 @@ class AppState {
     return this.tabs.find((t) => t.id === this.activeId);
   }
 
+  /** ウィンドウの幅（App が知らせる） */
+  winW = $state(1480);
+  /** 狭くて並べられないとき、上に重ねて出しているパネル */
+  peek = $state<'left' | 'right' | null>(null);
+
+  /** 左右のパネル（フォルダツリー・コメント一覧）の置き方 */
+  get panes() {
+    const s = this.settings;
+    return placePanes({
+      width: this.winW,
+      left: { show: s.showLeftPanel, width: s.leftPanelWidth },
+      right: { show: s.showRightPanel, width: s.rightPanelWidth },
+      peek: this.peek,
+      doc: isDocTab(this.active),
+    });
+  }
+
+  setPane(which: 'left' | 'right', on: boolean) {
+    const key = which === 'left' ? 'showLeftPanel' : 'showRightPanel';
+    if (!this.panes[which].dock) this.peek = on ? which : null;
+    else if (this.settings[key] !== on) this.update(key, on);
+  }
+
+  togglePane(which: 'left' | 'right') {
+    if (which === 'right' && !isDocTab(this.active)) return this.toast('コメント一覧は、比較・プレビューのタブで使えます', 'info', 3000);
+    this.setPane(which, !this.panes[which].on);
+  }
+
   get dark(): boolean {
     return this.settings.theme === 'dark' || (this.settings.theme === 'system' && this.systemDark);
   }
@@ -353,9 +392,31 @@ class AppState {
   // ------------------------------------------------------------------ 通知
   toast(text: string, kind: Toast['kind'] = 'info', ms = 3800) {
     if (kind === 'error') this.log('通知', text);
-    const id = ++idSeq;
-    this.toasts.push({ id, text, kind });
-    setTimeout(() => (this.toasts = this.toasts.filter((t) => t.id !== id)), ms);
+    // 同じ通知は重ねない。多いときは古いものから消す
+    const rest = this.toasts.filter((t) => t.text !== text || t.kind !== kind).slice(-3);
+    this.toasts = [...rest, { id: ++idSeq, text, kind, ms: kind === 'error' ? Math.max(ms, 8000) : ms }];
+  }
+
+  dismissToast(id: number) {
+    this.toasts = this.toasts.filter((t) => t.id !== id);
+  }
+
+  // ------------------------------------------------------------------ 確認のダイアログ
+  ask = $state<Ask | null>(null);
+  private answerAsk: ((ok: boolean) => void) | null = null;
+
+  /** 確認を出して答えを待つ（実行なら true）。前の確認が残っていれば取りやめにする */
+  confirm(title: string, body: string, ok: string): Promise<boolean> {
+    this.answer(false);
+    this.ask = { title, body, ok };
+    return new Promise((r) => (this.answerAsk = r));
+  }
+
+  answer(ok: boolean) {
+    const r = this.answerAsk;
+    this.ask = null;
+    this.answerAsk = null;
+    r?.(ok);
   }
 
   /** エラーをログファイルに残す（PC 内だけ。失敗しても無視） */
@@ -416,13 +477,14 @@ class AppState {
     }
   }
 
-  async openCompare(leftPath: string | null, rightPath: string | null, view?: CompareView) {
+  /** wanted：読み込みのあと、まだ開いてよいか（途中で中止されたら開かない） */
+  async openCompare(leftPath: string | null, rightPath: string | null, view?: CompareView, wanted: () => boolean = () => true) {
     const existing = this.tabs.find(
       (t) => t.kind === 'compare' && t.left?.path === leftPath && t.right?.path === rightPath && !!leftPath && !!rightPath,
     );
     if (existing) return this.activate(existing.id);
     const [left, right] = await Promise.all([leftPath ? this.loadDoc(leftPath) : null, rightPath ? this.loadDoc(rightPath) : null]);
-    if (leftPath && !left && rightPath && !right) return;
+    if (!wanted() || (leftPath && !left && rightPath && !right)) return;
     const key = `cmp:${left?.path ?? ''}|${right?.path ?? ''}`;
     const tab: CompareTab = {
       id: newId('cmp'),
@@ -562,10 +624,10 @@ class AppState {
     await this.runFolderCompare(tab.id);
   }
 
-  /** GitLab のフォルダ比較の取得（タブごと。中止・取り直しで前の取得をやめる） */
+  /** フォルダ比較の取得（タブごと。中止・取り直しで前の取得をやめる） */
   private folderJobs = new Map<string, GitLabJob>();
 
-  /** GitLab のフォルダ比較の取得を中止する。画面はすぐ操作できるようにする（通信中の 1 回分の結果は捨てる） */
+  /** フォルダ比較を中止する。画面はすぐ操作できるようにする（通信中の 1 回分の結果は捨てる） */
   cancelFolderCompare(id: string) {
     const job = this.folderJobs.get(id);
     if (!job?.cancel()) return;
@@ -575,7 +637,8 @@ class AppState {
     t.progress = null;
     // 中身を出している途中の中止は、出せた分の一覧をそのまま残す
     if (t.expanding) t.expanding = false;
-    else t.error = '取得を中止しました';
+    else if (!t.result) t.error = '比較を中止しました（F5 で比べ直せます）';
+    else this.toast('比較を中止しました', 'info', 2500);
     t.version++;
   }
 
@@ -650,34 +713,31 @@ class AppState {
     if (t.demo) return this.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
     t.loading = true;
     t.error = '';
-    let job: GitLabJob | undefined;
-    let op = 0;
+    t.progress = null;
+    const job = this.folderJobs.get(id) ?? createGitLabJob();
+    this.folderJobs.set(id, job);
+    const op = job.start();
+    const onProgress = (p: LoadProgress) => {
+      if (job.isCurrent(op)) t.progress = p;
+    };
     try {
       const options = this.folderOptions(t);
       t.expanded = [];
       t.expanding = false;
-      if (t.gitlab) {
-        const g = t.gitlab;
-        Object.assign(t, gitlabFolderLabels(g));
-        t.progress = null;
-        job = this.folderJobs.get(id) ?? createGitLabJob();
-        this.folderJobs.set(id, job);
-        op = job.start();
-        const r = await api.gitlabCompareFolders(g.project, g.leftRef.trim(), g.rightRef.trim(), g.path.trim(), g.rightPath === undefined ? null : g.rightPath.trim(), options, op, (p) => {
-          if (job!.isCurrent(op)) t.progress = p;
-        });
-        // 中止・取り直しで置き換えられた取得の結果は捨てる
-        if (!job.isCurrent(op)) return;
-        t.result = r;
-      } else {
-        t.result = await api.compareFolders(t.left, t.right, options);
-      }
+      const g = t.gitlab;
+      if (g) Object.assign(t, gitlabFolderLabels(g));
+      const r = g
+        ? await api.gitlabCompareFolders(g.project, g.leftRef.trim(), g.rightRef.trim(), g.path.trim(), g.rightPath === undefined ? null : g.rightPath.trim(), options, op, onProgress)
+        : await api.compareFolders(t.left, t.right, options, op, onProgress);
+      // 中止・取り直しで置き換えられた比較の結果は捨てる
+      if (!job.isCurrent(op)) return;
+      t.result = r;
     } catch (e) {
-      if (job && !job.isCurrent(op)) return;
+      if (!job.isCurrent(op)) return;
       t.error = String(e).replace(/^Error: /, '');
     } finally {
-      if (!job || job.isCurrent(op)) {
-        job?.end(op);
+      if (job.isCurrent(op)) {
+        job.end(op);
         t.loading = false;
         t.progress = null;
         t.version++;
@@ -793,9 +853,10 @@ class AppState {
   async closeTab(id: string) {
     const t = this.tabs.find((x) => x.id === id);
     if (!t) return;
-    if (isDocTab(t) && tabDirty(t) && !window.confirm(`「${t.title}」には保存していない変更があります。破棄して閉じますか？`)) return;
+    if (isDocTab(t) && tabDirty(t) && !(await this.confirm('保存せずに閉じますか？', `「${t.title}」の変更は失われます`, '保存せずに閉じる'))) return;
     if (isDocTab(t)) this.flushReview(t);
     const idx = this.tabs.findIndex((x) => x.id === id);
+    if (idx < 0) return;
     this.tabs.splice(idx, 1);
     this.controllers.delete(id);
     // 閉じたタブの GitLab 取得は要らないのでやめる
@@ -814,7 +875,7 @@ class AppState {
       return;
     }
     if (t.demo) return;
-    if (tabDirty(t) && !window.confirm('保存していない変更を破棄して再読み込みしますか？')) return;
+    if (tabDirty(t) && !(await this.confirm('保存せずに再読み込みしますか？', '編集した内容は失われます', '再読み込み'))) return;
     if (t.kind === 'compare') {
       if (t.left) t.left = (await this.loadDoc(t.left.path)) ?? t.left;
       if (t.right) t.right = (await this.loadDoc(t.right.path)) ?? t.right;
@@ -1047,7 +1108,7 @@ class AppState {
     }
     if (kinds[0] === 'dir') {
       this.update('treeRoot', paths[0]);
-      this.settings.showLeftPanel = true;
+      this.setPane('left', true);
       return;
     }
     // 1 ファイルのみ：右待ちのタブがあれば右へ、なければリーディングモード
@@ -1156,7 +1217,7 @@ class AppState {
       };
       t.comments.push(c);
       this.selectedCommentId = c.id;
-      if (!this.settings.showRightPanel) this.update('showRightPanel', true);
+      this.setPane('right', true);
     }
     this.saveReviewSoon(t);
   }
@@ -1398,7 +1459,7 @@ class AppState {
     });
     this.dismissReviewOffer(t.id);
     this.saveReviewSoon(live);
-    if (!this.settings.showRightPanel) this.update('showRightPanel', true);
+    this.setPane('right', true);
     if (r.added + r.updated === 0) return this.toast('新しい指摘や、状態・対応の変更はありませんでした', 'info', 5000);
     const sideText = target.side === 'single' ? '' : target.side === 'left' ? '（左・旧へ）' : '（右・新へ）';
     const parts = [`追加 ${r.added} 件${sideText}`, `更新 ${r.updated} 件`];
@@ -1436,7 +1497,7 @@ class AppState {
         this.saveReviewSoon(t);
       }
     }
-    if (r.added && !this.settings.showRightPanel) this.update('showRightPanel', true);
+    if (r.added) this.setPane('right', true);
     return r;
   }
 

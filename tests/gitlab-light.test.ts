@@ -53,8 +53,11 @@ describe('GitLab：［更新］ボタン', () => {
     expect(fn).toContain('openMr(');
   });
 
+  it('F5・ツール バーの［再読み込み］も、［更新］と同じように取り直す', () => {
+    expect(view).toMatch(/if \(tab\.version === seenVersion\) return;[\s\S]{0,120}reloadAll\(\)/);
+  });
   it('左右を個別に指定の画面は reload で取り直せる', () => {
-    expect(src('components/GitLabFreeCompare.svelte')).toMatch(/export function reload\(\)/);
+    expect(src('components/GitLabFreeCompare.svelte')).toMatch(/export async function reload\(\)/);
     expect(view).toContain('bind:this={freeView}');
   });
 });

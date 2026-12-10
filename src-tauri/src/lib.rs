@@ -104,6 +104,7 @@ pub fn run() {
             gitlab::cmd::gitlab_login,
             gitlab::cmd::gitlab_logout,
             gitlab::cmd::gitlab_check,
+            gitlab::cmd::gitlab_projects,
             gitlab::cmd::gitlab_project,
             gitlab::cmd::gitlab_branches,
             gitlab::cmd::gitlab_tree,

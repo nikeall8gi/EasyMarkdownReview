@@ -8,7 +8,7 @@
 
   const t = $derived(app.active);
   const canNav = $derived(!!t && (t.kind === 'folder' || (t.kind === 'compare' && !!t.left && !!t.right)));
-  const counter = $derived(t && t.diffCount > 0 ? `${t.diffIndex >= 0 ? t.diffIndex + 1 : '-'} / ${t.diffCount}` : t && canNav ? '差分なし' : '');
+  const counter = $derived(t && t.diffCount > 0 ? `${t.diffIndex >= 0 ? t.diffIndex + 1 : '-'} / ${t.diffCount}` : !t || !canNav || (t.kind === 'folder' && !t.result) ? '' : '差分なし');
 
   function openMenu(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -59,7 +59,7 @@
     const a = await api.pickPaths(true, false, 'ツリーに表示するフォルダを選択');
     if (a[0]) {
       app.update('treeRoot', a[0]);
-      app.update('showLeftPanel', true);
+      app.setPane('left', true);
     }
   }
 
@@ -133,17 +133,17 @@
 </script>
 
 <div class="cmdbar" role="toolbar" aria-label="コマンド">
-  <button class="btn subtle" onclick={openMenu} data-tour="open" title="開く（ファイル・比較・フォルダ） (Ctrl+O)">
-    <Icon name="folderOpen" /><span class="lb3">開く</span><Icon name="chevronDown" size={12} />
+  <button class="btn subtle pair" onclick={openMenu} data-tour="open" title="開く（ファイル・比較・フォルダ） (Ctrl+O)" aria-label="開く">
+    <Icon name="folderOpen" /><Icon name="chevronDown" size={12} />
   </button>
 
   <span class="div"></span>
 
   {#if t?.kind === 'preview'}
     <div class="seg" role="radiogroup" aria-label="表示切替" data-tour="views">
-      <button class:on={t.pview === 'preview'} role="radio" aria-checked={t.pview === 'preview'} title="プレビュー (Ctrl+1)" onclick={() => (t.pview = 'preview')}><Icon name="book" size={16} />プレビュー</button>
-      <button class:on={t.pview === 'source'} role="radio" aria-checked={t.pview === 'source'} title="Markdown ソース (Ctrl+2)" onclick={() => (t.pview = 'source')}><Icon name="code" size={16} />ソース</button>
-      <button class:on={t.pview === 'split'} role="radio" aria-checked={t.pview === 'split'} title="ソースとプレビューを並べる (Ctrl+3)" onclick={() => (t.pview = 'split')}><Icon name="columns" size={16} />分割</button>
+      <button class:on={t.pview === 'preview'} role="radio" aria-checked={t.pview === 'preview'} title="プレビュー (Ctrl+1)" aria-label="プレビュー" onclick={() => (t.pview = 'preview')}><Icon name="book" size={16} /></button>
+      <button class:on={t.pview === 'source'} role="radio" aria-checked={t.pview === 'source'} title="Markdown ソース (Ctrl+2)" aria-label="ソース" onclick={() => (t.pview = 'source')}><Icon name="code" size={16} /></button>
+      <button class:on={t.pview === 'split'} role="radio" aria-checked={t.pview === 'split'} title="ソースとプレビューを並べる (Ctrl+3)" aria-label="分割" onclick={() => (t.pview = 'split')}><Icon name="columns" size={16} /></button>
     </div>
   {/if}
 
@@ -156,7 +156,7 @@
       <button class="btn subtle icon" title="最後の差分 (Alt+End)" onclick={() => app.controller()?.last()}><Icon name="last" /></button>
     </div>
     {#if t?.kind === 'compare'}
-      <button class="btn subtle" title="ブックマーク（付ける・移動・一覧） (Ctrl+F2 / F2)" onclick={bookmarkMenu} data-tour="bookmark"><Icon name="bookmark" /><span class="lb1">ブックマーク</span></button>
+      <button class="btn subtle icon" title="ブックマーク（付ける・移動・一覧） (Ctrl+F2 / F2)" onclick={bookmarkMenu} data-tour="bookmark"><Icon name="bookmark" /></button>
     {/if}
     {#if t?.kind === 'compare' && t.view === 'text'}
       <div class="grp">
@@ -168,7 +168,7 @@
 
   {#if isDocTab(t)}
     <span class="div"></span>
-    <button class="btn subtle" title="コメントを追加 (Ctrl+M)" onclick={commentHere} data-tour="comment"><Icon name="commentAdd" /><span class="lb2">コメント</span></button>
+    <button class="btn subtle icon" title="コメントを追加 (Ctrl+M)" onclick={commentHere} data-tour="comment"><Icon name="commentAdd" /></button>
     <button class="btn subtle icon" title="検索 (Ctrl+F)" onclick={() => onFind(false)}><Icon name="search" /></button>
     {#if app.settings.editMode}
       <button class="btn subtle icon" title="置換 (Ctrl+H / Ctrl+R)" onclick={() => onFind(true)}><Icon name="replace" /></button>
@@ -184,12 +184,12 @@
   {/if}
   {#if canPatch}
     <div class="grp" data-tour="patch">
-      <button class="btn subtle" title="差分を patch で出力（左が旧・右が新）" onclick={exportPatch}><Icon name="export" />patch</button>
+      <button class="btn subtle icon" title="差分を patch で出力（左が旧・右が新）" onclick={exportPatch}><Icon name="export" /></button>
       <button class="btn subtle icon narrow" title="patch のオプション（β の機能・設定）" aria-label="patch のオプション" onclick={patchMenu}><Icon name="chevronDown" size={12} /></button>
     </div>
   {/if}
   {#if isDocTab(t)}
-    <button class="btn subtle" title="プレビューを別ウィンドウで開く (Ctrl+Shift+P)" onclick={onPopup} data-tour="popup"><Icon name="popup" /><span class="lb1">ポップアップ</span></button>
+    <button class="btn subtle icon" title="プレビューを別ウィンドウで開く (Ctrl+Shift+P)" onclick={onPopup} data-tour="popup"><Icon name="popup" /></button>
   {/if}
 
   <span class="sp"></span>
@@ -200,17 +200,17 @@
       <button class="x" title="選択を解除" onclick={() => app.selectLeft(null)}><Icon name="close" size={12} /></button>
     </span>
   {/if}
-  <span class="mode" class:edit={app.settings.editMode} title={app.settings.editMode ? '編集モード（設定で切替）' : '閲覧専用（設定 → 編集モードで編集可能）'}>
-    <Icon name={app.settings.editMode ? 'edit' : 'lock'} size={14} /><span class="lb2">{app.settings.editMode ? '編集モード' : '閲覧専用'}</span>
-  </span>
-  <button class="btn subtle icon" class:on={app.settings.showLeftPanel} title="フォルダツリー (Ctrl+B)" onclick={() => app.update('showLeftPanel', !app.settings.showLeftPanel)}><Icon name="panelLeft" /></button>
+  <button class="btn subtle icon" class:editing={app.settings.editMode} data-tour="editmode" aria-pressed={app.settings.editMode} title={app.settings.editMode ? '編集モード中（押すと閲覧専用に戻します）' : '閲覧専用（押すと編集モードにします）'} onclick={() => app.update('editMode', !app.settings.editMode)}><Icon name={app.settings.editMode ? 'edit' : 'lock'} /></button>
+  <button class="btn subtle icon" class:on={app.panes.left.on} aria-pressed={app.panes.left.on} title="フォルダツリー (Ctrl+B)" onclick={() => app.togglePane('left')}><Icon name="panelLeft" /></button>
   {#if t?.kind === 'compare'}
     <button class="btn subtle icon" class:on={t.view !== 'text'} aria-pressed={t.view !== 'text'} title="プレビュー差分（下に表示） (Ctrl+J)" onclick={() => app.toggleDiffPane(t)} data-tour="bottompane"><Icon name="panelBottom" /></button>
   {/if}
-  <button class="btn subtle icon" class:on={app.settings.showRightPanel} title="コメント一覧 (Ctrl+Shift+M)" onclick={() => app.update('showRightPanel', !app.settings.showRightPanel)}><Icon name="panelRight" /></button>
+  {#if isDocTab(t)}
+    <button class="btn subtle icon" class:on={app.panes.right.on} aria-pressed={app.panes.right.on} title="コメント一覧 (Ctrl+Shift+M)" onclick={() => app.togglePane('right')}><Icon name="panelRight" /></button>
+  {/if}
   <div class="fixed">
     <span class="div"></span>
-    <button class="btn subtle" title="使い方 (F1)" onclick={() => (app.overlay = 'help')} data-tour="help"><Icon name="help" /><span class="lb2">使い方</span></button>
+    <button class="btn subtle icon" title="使い方 (F1)" onclick={() => (app.overlay = 'help')} data-tour="help"><Icon name="help" /></button>
     <button class="btn subtle icon" title="設定 (Ctrl+,)" onclick={() => (app.overlay = 'settings')} data-tour="settings"><Icon name="settings" /></button>
   </div>
 </div>
@@ -229,26 +229,13 @@
     scrollbar-width: none;
     container: cmdbar / inline-size;
   }
-  /* 幅が足りないときは、右端の［使い方］［設定］が隠れないようボタンの文字を順に省く（アイコンとツールチップは残す） */
-  @container cmdbar (max-width: 1400px) {
-    .lb1 {
-      display: none;
-    }
-  }
-  @container cmdbar (max-width: 1200px) {
-    .lb2 {
-      display: none;
-    }
+  /* ボタンはアイコンだけ（名前はツールチップ）。幅が足りないときは間を詰める */
+  @container cmdbar (max-width: 900px) {
     .div {
       margin: 0 3px;
     }
     .grp {
       margin-left: 0;
-    }
-  }
-  @container cmdbar (max-width: 1120px) {
-    .lb3 {
-      display: none;
     }
     .btn.icon:not(.narrow) {
       min-width: 28px;
@@ -283,6 +270,10 @@
     align-items: center;
     gap: 0;
     margin-left: 6px;
+  }
+  .btn.pair {
+    gap: 2px;
+    padding: 0 6px;
   }
   .btn.icon.narrow {
     min-width: 20px;
@@ -352,18 +343,9 @@
   .x:hover {
     background: var(--bg-hover);
   }
-  .mode {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 0 8px;
-    font-size: 12px;
-    color: var(--fg3);
-    white-space: nowrap;
-  }
-  .mode.edit {
+  .btn.editing {
     color: var(--warning);
-    font-weight: 600;
+    background: var(--warning-bg);
   }
   .btn {
     flex: none;

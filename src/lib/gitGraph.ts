@@ -34,7 +34,14 @@ export interface GraphRow {
   branch: string;
 }
 
-/** ブランチの種類 → 色の番号（GRAPH_COLORS の位置） */
+export interface GraphLayout {
+  rows: GraphRow[];
+  maxWidth: number;
+  /** ブランチ名 → 色の番号（自分の線があるブランチだけ） */
+  colors: Record<string, number>;
+}
+
+/** ブランチの種類。main・develop・release・hotfix は、そのまま色の番号（GRAPH_COLORS の位置） */
 export function branchKind(name: string): number {
   if (/^(main|master)$/.test(name)) return 0;
   if (/^develop(ment)?$/.test(name)) return 1;
@@ -48,7 +55,7 @@ const CLAIM = [0, 1, 4, 3, 2, 5];
 /** 列の並び（左から main・hotfix・release・develop・feature・その他。git-flow の図と同じ） */
 const LANE = [0, 4, 3, 1, 2, 5];
 
-export function layoutGraph(commits: GraphCommit[], heads: Record<string, string[]> = {}, pin = ''): { rows: GraphRow[]; maxWidth: number } {
+export function layoutGraph(commits: GraphCommit[], heads: Record<string, string[]> = {}, pin = ''): GraphLayout {
   const n = commits.length;
   const rowOf = new Map<string, number>();
   commits.forEach((c, i) => rowOf.set(c.id, i));
@@ -56,6 +63,7 @@ export function layoutGraph(commits: GraphCommit[], heads: Record<string, string
   // ---- 1. 各コミットをブランチ（流れ）に割り当てる
   interface Br {
     name: string;
+    kind: number;
     color: number;
     rows: number[];
     top: number;
@@ -66,9 +74,9 @@ export function layoutGraph(commits: GraphCommit[], heads: Record<string, string
   }
   const brs: Br[] = [];
   const brOf = new Array<number>(n).fill(-1);
-  const claim = (start: number, name: string, color: number) => {
+  const claim = (start: number, name: string, kind: number) => {
     if (brOf[start] >= 0) return;
-    const b: Br = { name, color, rows: [], top: start, bottom: start, lane: -1, pin: !!pin && name === pin };
+    const b: Br = { name, kind, color: kind, rows: [], top: start, bottom: start, lane: -1, pin: !!pin && name === pin };
     const k = brs.push(b) - 1;
     let i: number | undefined = start;
     while (i !== undefined && brOf[i] < 0) {
@@ -84,7 +92,7 @@ export function layoutGraph(commits: GraphCommit[], heads: Record<string, string
     .filter((h) => rowOf.has(h.id))
     .sort((a, b) => claimOrder(a) - claimOrder(b) || rowOf.get(a.id)! - rowOf.get(b.id)!);
   for (const h of named) claim(rowOf.get(h.id)!, h.name, h.kind);
-  for (let i = 0; i < n; i++) if (brOf[i] < 0) claim(i, '', 5 + brs.length);
+  for (let i = 0; i < n; i++) if (brOf[i] < 0) claim(i, '', 5);
 
   // ---- 2. 各ブランチの線が通る上下の範囲（自分のコミット＋分岐元・マージ先までの線）
   commits.forEach((c, i) => {
@@ -103,7 +111,7 @@ export function layoutGraph(commits: GraphCommit[], heads: Record<string, string
   });
 
   // main・develop は続いていくブランチなので、一番上から列を確保しておく（他のブランチに使わせない）
-  for (const b of brs) if (b.color <= 1 || b.pin) b.top = 0;
+  for (const b of brs) if (b.kind <= 1 || b.pin) b.top = 0;
 
   // ---- 3. 列を決める（main などを左から。範囲が重ならないブランチどうしは同じ列を使う）
   // 端の行では、上端（マージした行）は点より下だけ、下端（分岐元の行）は点より上だけを使うので、
@@ -116,7 +124,7 @@ export function layoutGraph(commits: GraphCommit[], heads: Record<string, string
     if (b.bottom === a.top && half(b).bottom && half(a).top) return false;
     return true;
   };
-  const group = (b: Br) => (b.pin ? -1 : LANE.indexOf(Math.min(b.color, 5)));
+  const group = (b: Br) => (b.pin ? -1 : LANE.indexOf(b.kind));
   const order = brs.map((_, k) => k).sort((a, b) => group(brs[a]) - group(brs[b]) || brs[a].top - brs[b].top);
   // 種類ごとに、それより左の種類が使った列の右から置く（feature が develop の左に来ないように）
   let start = 0;
@@ -134,7 +142,28 @@ export function layoutGraph(commits: GraphCommit[], heads: Record<string, string
   }
   const maxWidth = Math.max(1, used.length);
 
-  // ---- 4. 行ごとの線
+  // ---- 4. 色を決める：feature・その他は 1 本ずつ別の色にする（数が多いので、種類ではなくブランチごと）。
+  // 新しい順に色を順番に使い、同じ高さを通る線と同じ色は避ける。色が足りなければ、一番離れた列の色を使い回す
+  const own = (b: Br) => b.kind === 2 || b.kind === 5;
+  const colored: Br[] = [];
+  let next = 0;
+  for (const b of brs.filter(own).sort((a, c) => a.rows[0] - c.rows[0] || a.lane - c.lane)) {
+    const beside = colored.filter((x) => x.top <= b.bottom && b.top <= x.bottom);
+    let best = 0;
+    let bestGap = -1;
+    for (let d = 0; d < OWN_COUNT; d++) {
+      const i = (next + d) % OWN_COUNT;
+      const gap = Math.min(Infinity, ...beside.filter((x) => x.color === OWN_FIRST + i).map((x) => Math.abs(x.lane - b.lane)));
+      if (gap > bestGap) [best, bestGap] = [i, gap];
+    }
+    b.color = OWN_FIRST + best;
+    next = (best + 1) % OWN_COUNT;
+    colored.push(b);
+  }
+  const colors: Record<string, number> = {};
+  for (const b of brs) if (b.name) colors[b.name] = b.color;
+
+  // ---- 5. 行ごとの線
   const rows: GraphRow[] = commits.map((c, i) => {
     const b = brs[brOf[i]];
     return { lane: b.lane, color: b.color, segs: [], merge: (c.parentIds?.length ?? 0) > 1, branch: b.name };
@@ -164,7 +193,13 @@ export function layoutGraph(commits: GraphCommit[], heads: Record<string, string
       }
     });
   });
-  return { rows, maxWidth };
+  return { rows, maxWidth, colors };
+}
+
+/** ブランチ名の札の色の番号。線と同じ色にする（自分の線が無いブランチは、その行の線の色） */
+export function labelColor(layout: GraphLayout, row: number, name: string): number {
+  const kind = branchKind(name);
+  return kind === 2 || kind === 5 ? (layout.colors[name] ?? layout.rows[row].color) : kind;
 }
 
 /**
@@ -213,9 +248,14 @@ export function branchCommits(commits: GraphCommit[], heads: Record<string, stri
   return out;
 }
 
-/** 線の色：main 緑・develop 黄・feature 紫・release 黄緑・hotfix 赤・その他（git-flow の図と同じ配色） */
-export const GRAPH_COLORS = ['#4caf2e', '#e0b400', '#9a6fb0', '#8a9a5b', '#ef7a85', '#3b82c4', '#1f9e9e', '#d27d2d', '#7a7a7a'];
-export const graphColor = (i: number) => (i < 5 ? GRAPH_COLORS[i] : GRAPH_COLORS[5 + ((i - 5) % 4)]);
+/**
+ * 線の色（本数が多くても目が疲れないよう、パステル調）：main 緑・develop 黄・（feature の種類の番号。線には使わない）・release 黄緑・hotfix 赤。
+ * 6 番目からは feature・その他に 1 本ずつ使う 7 色（並びの隣どうしと、上の 4 色から見分けやすいもの）
+ */
+export const GRAPH_COLORS = ['#62a35b', '#d6b445', '#8a80d4', '#98a577', '#d9747f', '#8a80d4', '#d98a55', '#929dac', '#c07fc4', '#5fb3dc', '#9a7a66', '#3fa39b'];
+const OWN_FIRST = 5;
+const OWN_COUNT = GRAPH_COLORS.length - OWN_FIRST;
+export const graphColor = (i: number) => GRAPH_COLORS[i];
 
 /**
  * コミットを日時の新しい順に並べ直す（子は必ず親より上。git log --date-order と同じ考え方）。

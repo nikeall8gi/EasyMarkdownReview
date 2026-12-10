@@ -53,8 +53,8 @@ export const api = {
     invoke<number>('write_text_file', { path, text, encoding, bom, eol }),
   listDir: (path: string, showAll: boolean) => invoke<DirEntryInfo[]>('list_dir', { path, showAll }),
   pathKind: (path: string) => invoke<'dir' | 'file' | 'none'>('path_kind', { path }),
-  compareFolders: (left: string, right: string, options: FolderCompareOptions) =>
-    invoke<FolderCompareResult>('compare_folders', { left, right, options }),
+  compareFolders: (left: string, right: string, options: FolderCompareOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
+    invoke<FolderCompareResult>('compare_folders', { left, right, options, op, onProgress: progressChannel(onProgress) }),
   joinRelPath: (root: string, rel: string) => invoke<string>('join_rel_path', { root, rel }),
   pickPaths: (folder: boolean, multiple: boolean, title?: string) => invoke<string[]>('pick_paths', { folder, multiple, title }),
   loadSettings: () => invoke<Record<string, unknown>>('load_settings'),
@@ -96,6 +96,8 @@ export const api = {
     invoke<GitLabStatus>('gitlab_login', { username, password, clientId, clientSecret }),
   gitlabLogout: () => invoke<GitLabStatus>('gitlab_logout'),
   gitlabCheck: () => invoke<{ version: string; username: string; name: string }>('gitlab_check'),
+  /** 参加しているプロジェクト（最近動きのあった順に 100 件まで。要求は 1 回） */
+  gitlabProjects: (search: string) => invoke<{ projects: GitLabProject[]; hasMore: boolean }>('gitlab_projects', { search }),
   gitlabProject: (project: string) => invoke<GitLabProject>('gitlab_project', { project }),
   gitlabBranches: (project: string, search: string) => invoke<GitLabBranch[]>('gitlab_branches', { project, search }),
   gitlabTree: (project: string, gitRef: string, path: string) => invoke<GitLabTreeItem[]>('gitlab_tree', { project, gitRef, path }),

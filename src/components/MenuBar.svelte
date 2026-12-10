@@ -52,7 +52,7 @@
     const a = await api.pickPaths(true, false, 'ツリーに表示するフォルダを選択');
     if (a[0]) {
       app.update('treeRoot', a[0]);
-      app.update('showLeftPanel', true);
+      app.setPane('left', true);
     }
   }
 
@@ -77,7 +77,7 @@
     return 'preview';
   }
 
-  const toggle = (k: 'showWhitespace' | 'showEol' | 'inlineDiff' | 'showLineNumbers' | 'wordWrap' | 'showMenuBar' | 'showToolbar' | 'showStatusBar' | 'showTabBar' | 'showLocationPane' | 'ignoreCase' | 'ignoreBlankLines' | 'showLeftPanel' | 'showRightPanel') =>
+  const toggle = (k: 'showWhitespace' | 'showEol' | 'inlineDiff' | 'showLineNumbers' | 'wordWrap' | 'showMenuBar' | 'showToolbar' | 'showStatusBar' | 'showTabBar' | 'showLocationPane' | 'ignoreCase' | 'ignoreBlankLines') =>
     app.update(k, !app.settings[k]);
 
   const menus = $derived.by((): { title: string; key: string; items: MItem[] }[] => {
@@ -209,8 +209,8 @@
           { label: 'ステータス バー', checked: s.showStatusBar, action: () => toggle('showStatusBar') },
           { label: 'タブ バー', checked: s.showTabBar, action: () => toggle('showTabBar') },
           { label: 'ロケーション ペイン（差分の位置）', checked: s.showLocationPane, action: () => toggle('showLocationPane') },
-          { label: 'フォルダ ツリー', shortcut: 'Ctrl+B', checked: s.showLeftPanel, action: () => toggle('showLeftPanel') },
-          { label: 'コメント一覧', shortcut: 'Ctrl+Shift+M', checked: s.showRightPanel, action: () => toggle('showRightPanel') },
+          { label: 'フォルダ ツリー', shortcut: 'Ctrl+B', checked: app.panes.left.on, action: () => app.togglePane('left') },
+          { label: 'コメント一覧', shortcut: 'Ctrl+Shift+M', checked: app.panes.right.on, disabled: !doc, action: () => app.togglePane('right') },
           { separator: true },
           { label: '最新の情報に更新', shortcut: 'F5', disabled: !t || t.kind === 'select', action: () => app.reloadActive() },
         ],

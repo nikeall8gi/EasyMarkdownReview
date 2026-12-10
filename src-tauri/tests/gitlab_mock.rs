@@ -216,6 +216,15 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
     if rest == "user" {
         return json(serde_json::json!({"username": "alice", "name": "テスト 太郎"}));
     }
+    if rest == "projects" {
+        // 参加しているプロジェクトだけを返す（membership を付けずに全件を求めたら失敗させる）
+        if q("membership").as_deref() != Some("true") || q("simple").as_deref() != Some("true") {
+            return status(400);
+        }
+        let s = q("search").unwrap_or_default();
+        let all = [PROJECT, "grp/文書", "other/app"].iter().enumerate().filter(|(_, p)| p.contains(&s));
+        return paged(all.map(|(i, p)| serde_json::json!({"id": i + 1, "name": p.rsplit('/').next().unwrap(), "path_with_namespace": p, "web_url": ""})).collect(), page);
+    }
     let Some(rest) = rest.strip_prefix("projects/") else { return status(404) };
     let (proj, sub) = rest.split_once('/').unwrap_or((rest, ""));
     let proj = decode(proj);
@@ -810,6 +819,72 @@ fn own_history_leaves_out_the_base_branch() {
     assert_eq!(titles("main", Some("main")), titles("main", None));
     // 基準の名前も検査する
     assert!(c.file_commits(SQUASH_PROJECT, "feature", "docs/a.md", 1, Some("a..b")).is_err());
+}
+
+/// 別々の画面から同時に頼んでも、GitLab へは 1 つずつ送る
+#[test]
+fn requests_never_overlap() {
+    let srv = start(false, 0);
+    std::thread::scope(|s| {
+        for _ in 0..6 {
+            s.spawn(|| {
+                let c = client(srv.port);
+                for _ in 0..5 {
+                    c.resolve(PROJECT, "main").unwrap();
+                }
+            });
+        }
+    });
+    assert_eq!(srv.seen.lock().unwrap().len(), 30);
+    assert_eq!(srv.peak.load(Ordering::SeqCst), 1);
+}
+
+/// 中止した取得は、順番が来ても GitLab へ送らない
+#[test]
+fn cancelled_op_sends_nothing() {
+    let srv = start(false, 0);
+    let op = 987_654;
+    emr_lib::gitlab::api::request_cancel(op);
+    let c = client(srv.port).with_op(Some(op));
+    assert_eq!(c.resolve(PROJECT, "main").unwrap_err().message, emr_lib::gitlab::api::CANCELLED);
+    assert!(srv.seen.lock().unwrap().is_empty());
+    emr_lib::gitlab::api::finish_op(op);
+    assert!(c.resolve(PROJECT, "main").is_ok());
+}
+
+/// 新しいコミットが入って比べ直すとき、中身の変わっていないフォルダ（ID が同じ）は取り直さない
+#[test]
+fn unchanged_folders_are_not_fetched_again() {
+    let r = repo();
+    let srv = start(false, 0);
+    let c = client(srv.port);
+    let opts = FolderCompareOptions { markdown_only: false, ..Default::default() };
+    let first = c.compare_folders(PROJECT, &r.base, &r.head, "", None, &opts).unwrap();
+    // 中身は head と同じで、ハッシュだけ違うコミット
+    let twin = git_s(&r.dir, &["commit-tree", "-p", &r.head, "-m", "同じ中身", &format!("{}^{{tree}}", r.head)]);
+    let twin = twin.trim();
+    let before = srv.seen.lock().unwrap().len();
+    let again = c.compare_folders(PROJECT, &r.base, twin, "", None, &opts).unwrap();
+    let asked: Vec<String> = srv.seen.lock().unwrap()[before..].iter().map(|s| s.target.clone()).collect();
+    assert!(asked.iter().all(|t| !t.contains("path=")), "一番上のフォルダだけを読む: {:?}", asked);
+    let rows = |x: &emr_lib::folder::FolderCompareResult| x.entries.iter().map(|e| (e.rel_path.clone(), e.is_dir, e.status.clone())).collect::<Vec<_>>();
+    assert!(first.entries.len() > 2);
+    assert_eq!(rows(&first), rows(&again));
+}
+
+/// プロジェクトの一覧：要求は 1 回だけ（続きがあっても取りに行かない）。名前で絞り込める
+#[test]
+fn project_list_is_one_request() {
+    let srv = start(false, 0);
+    let c = client(srv.port);
+    let p = c.projects("").unwrap();
+    assert_eq!(p.projects.iter().map(|x| x.path_with_namespace.as_str()).collect::<Vec<_>>(), vec![PROJECT, "grp/文書"]);
+    assert!(p.has_more);
+    assert_eq!(srv.seen.lock().unwrap().len(), 1);
+    let p = c.projects(" 文書 ").unwrap();
+    assert_eq!(p.projects.iter().map(|x| x.path_with_namespace.as_str()).collect::<Vec<_>>(), vec!["grp/文書"]);
+    assert!(!p.has_more);
+    assert!(c.projects("無い").unwrap().projects.is_empty());
 }
 
 #[test]

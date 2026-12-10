@@ -27,14 +27,14 @@
     if (!t) return null;
     const l = app.loads[t.id] ?? app.loads[t.id + ':free'];
     if (l) return l;
-    if (t.kind === 'folder' && t.gitlab && t.loading)
-      return { label: t.expanding ? 'フォルダ内のファイルを取得中' : 'フォルダの一覧を取得中', p: t.progress ?? null, cancel: () => app.cancelFolderCompare(t.id) };
+    if (t.kind === 'folder' && t.loading)
+      return { label: t.expanding ? 'フォルダ内のファイルを取得中' : t.gitlab ? 'フォルダの一覧を取得中' : 'フォルダを比較中', p: t.progress ?? null, cancel: () => app.cancelFolderCompare(t.id) };
     return null;
   });
   const eol = (e: string) => (e === 'None' ? '改行なし' : e === 'Mixed' ? '改行混在' : e);
 </script>
 
-<footer class="status">
+<footer class="status" data-tour="status">
   <span class="item">{diffText}</span>
   {#if t && (t.kind === 'compare' || t.kind === 'preview')}
     <span class="item muted" title="コメント（未対応 / 全体）">
