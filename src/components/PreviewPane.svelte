@@ -130,7 +130,8 @@
   /** 拡大表示している図 */
   let zoomView = $state<{ svg: string; caption: string } | null>(null);
   /** 変更のあった Mermaid 図：相手側（旧 ⇔ 新）の図のコード */
-  const mmPair = new WeakMap<Element, { other: string; side: 'old' | 'new' }>();
+  /** inline：見え消し（新しい図に、消えた文字も取り消し線で差し込む） */
+  const mmPair = new WeakMap<Element, { other: string; side: 'old' | 'new'; inline?: boolean }>();
 
   const el = (tag: string, cls = '') => {
     const e = document.createElement(tag);
@@ -171,7 +172,7 @@
       // 図は描画してから新旧を比べる（drawMermaid → markMermaidDiff）
       const re = mermaidEl(r);
       const le = mermaidEl(l);
-      if (re) mmPair.set(re, { other: l.mermaid, side: 'new' });
+      if (re) mmPair.set(re, { other: l.mermaid, side: 'new', inline: m === 'inline' });
       if (le) mmPair.set(le, { other: r.mermaid, side: 'old' });
     } else {
       markModified(l.el, r.el, m);
@@ -521,7 +522,7 @@
   }
 
   /** 変更のあった図：相手側の図も描画して比べ、変わった図形の枠と、変わった文字だけに印を付ける */
-  async function markMermaidDiff(block: HTMLElement, holder: HTMLElement, src: string, pair: { other: string; side: 'old' | 'new' }) {
+  async function markMermaidDiff(block: HTMLElement, holder: HTMLElement, src: string, pair: { other: string; side: 'old' | 'new'; inline?: boolean }) {
     const other = await renderMermaid(pair.other, opts.mermaid);
     if (!block.isConnected) return;
     const mine = holder.querySelector('svg');
@@ -529,7 +530,7 @@
     if (mine && theirs) {
       const d = pair.side === 'new' ? diffMermaidSvg(theirs, mine) : diffMermaidSvg(mine, theirs);
       applyMarks(pair.side === 'new' ? d.newMarks : d.oldMarks);
-      applyTextDiff(d.textPairs, pair.side);
+      applyTextDiff(d.textPairs, pair.side, !!pair.inline);
     } else {
       // 相手側の図を描画できない（構文エラーなど）ときは、コードの変更行から推測して印を付ける
       const { added, removed } = pair.side === 'new' ? diffMermaidTerms(pair.other, src) : diffMermaidTerms(src, pair.other);
