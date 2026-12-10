@@ -36,7 +36,7 @@
     { sel: '[data-tour="gitlab-file-area"]', title: 'GitLab：ファイル比較', text: 'Ctrl+Shift+G で開き、ファイルとコミットを選んで［比較］。新しいコミットは［更新］で取得。', need: 'gitlab-file' },
     { sel: '[data-tour="gitlab-history"]', title: 'GitLab：ブランチの流れ', text: '全ブランチを新しい順に表示。● は選択中のファイルを変更したコミット。2 行目で絞り込み。', need: 'gitlab-file' },
     { sel: '[data-tour="gitlab-free-area"]', title: 'GitLab：左右個別指定', text: '左右それぞれ ブランチ → ファイル → コミットを選んで比べます。名前の違うファイルどうしも比べられます。', need: 'gitlab-free' },
-    { sel: '[data-tour="gitlab-mr-area"]', title: 'GitLab：マージリクエスト', text: '選ぶと変更ファイルが番号付きで並び、ダブルクリックで比較します。［フォルダ比較］も押せます。', need: 'gitlab-mr' },
+    { sel: '[data-tour="gitlab-mr-area"]', title: 'GitLab：マージリクエスト', text: '選ぶと変更ファイルが並び、ダブルクリックで比較。タイトルを押すと GitLab の画面が開きます。', need: 'gitlab-mr' },
     { sel: '[data-tour="gitlab-mr-comments"]', title: 'GitLab：MR のコメント', text: '件数は左の一覧に出ます。押すと中身を読み取り、比較の行に付けます。GitLab へは送りません。', need: 'gitlab-mr' },
     { sel: '[data-tour="folder-compare"]', title: 'GitLab：フォルダ比較', text: '☑ で表示を選択。ダブルクリックで中へ、［親フォルダ］で戻る。［ファイルを表示］で中も一覧に。', need: 'gitlab-folder' },
     { sel: '[data-tour="settings"]', title: '設定', text: 'ユーザー名・コメントの分類・文字の大きさなどはここで変えます。' },

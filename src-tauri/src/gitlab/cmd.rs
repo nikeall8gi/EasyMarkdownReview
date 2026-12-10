@@ -272,6 +272,20 @@ pub async fn gitlab_mr_discussions(app: AppHandle, project: String, iid: u64) ->
     run(app, "gitlab_mr_discussions", move |c| c.merge_request_discussions(&project, iid)).await
 }
 
+/// マージリクエストの GitLab の画面を既定のブラウザーで開く。
+/// 開くのは承認済みの GitLab だけ（URL は接続先・プロジェクト・番号から組み立てる）。このアプリ自身は通信しない
+#[tauri::command]
+pub async fn gitlab_open_mr(app: AppHandle, project: String, iid: u64) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let base = base_url(&app.state::<AppState>())?;
+        let approved = ensure_approved(&app, &base)?;
+        let url = api::mr_web_url(approved.base(), &project, iid)?;
+        crate::shell::shell_open(url.as_str())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// ある版のファイルの一覧（サブフォルダまで。パスだけ）。左右別々のファイルを選ぶ比較で使う
 #[tauri::command]
 pub async fn gitlab_files(app: AppHandle, project: String, git_ref: String, op: u64, on_progress: Channel<Progress>) -> Result<Vec<String>, String> {

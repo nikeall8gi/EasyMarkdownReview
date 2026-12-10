@@ -649,6 +649,16 @@
     }
   }
 
+  /** マージリクエストの GitLab の画面を既定のブラウザーで開く */
+  async function openMrPage(iid: number) {
+    if (demoOnly()) return;
+    try {
+      await api.gitlabOpenMr(tab.project, iid);
+    } catch (e) {
+      app.toast(String(e).replace(/^Error: /, ''), 'error');
+    }
+  }
+
   async function openChange(c: GitLabMrChange) {
     if (demoOnly()) return;
     const mr = tab.mr;
@@ -1076,7 +1086,7 @@
           <div class="empty muted mrwait" role="status"><span class="spin"></span>変更されたファイルを読み込んでいます（進み具合は画面下のバー）</div>
         {:else if tab.mr}
           <div class="mrhead">
-            <strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong>
+            <button class="mrlink" title="GitLab のマージリクエストの画面を、既定のブラウザーで開きます" onclick={() => openMrPage(tab.mr!.mr.iid)}><strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong><Icon name="external" size={12} /></button>
             {@render mrMeta(tab.mr.mr)}
             <span class="muted small">{tab.mr.mr.sourceBranch} → {tab.mr.mr.targetBranch}　比較：<code>{tab.mr.baseSha.slice(0, 8)}</code>（マージ先）⇔ <code>{tab.mr.headSha.slice(0, 8)}</code>（変更後）</span>
             {#if mrGeneral.length}
@@ -1624,6 +1634,23 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+  /* MR のタイトル：押すと GitLab の画面をブラウザーで開く */
+  .mrlink {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--brand-fg, var(--accent));
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .mrlink:hover strong {
+    text-decoration: underline;
   }
   .mrnotes {
     max-height: 160px;

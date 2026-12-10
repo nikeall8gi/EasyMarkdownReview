@@ -116,6 +116,7 @@
         ['コミットを日時・作成者で探したい', '一覧の 2 行目の欄で絞り込む、読み込んだ分から探す'],
         ['「差分の上限を超えた」と出る', 'GitLab は件数・行数・大きさで打ち切る、全件を求め直すので漏れはない'],
         ['MR のコメントを見たい', '一覧に件数、［コメント取得］で比較の行に付く'],
+        ['GitLab の MR の画面を見たい', '変更ファイルの上の MR のタイトルを押す、既定のブラウザーで開く'],
         ['取得に時間がかかる', '画面下のバーに件数と残り時間、［中止］ですぐ止まる'],
         ['一度開いた MR をまた開くのが遅い', '2 回目からは PC に保存した一覧を使う、消去は 設定 → 一般'],
         ['フォルダ比較は遅くない？', '変わったフォルダだけ読む、同じフォルダは中を読まず 1 行'],
@@ -416,13 +417,14 @@
                 {/each}
               </div>
               <div class="schanges">
+                <div class="slink">!{SAMPLE_MR_DETAIL.mr.iid} {SAMPLE_MR_DETAIL.mr.title}<Icon name="external" size={12} /></div>
                 <div class="scount muted">全 {SAMPLE_MR_DETAIL.changes.length} 件</div>
                 {#each SAMPLE_MR_DETAIL.changes as ch, i}
                   <div class="mrow"><span class="sno">{i + 1}</span><span class="skind s-{changeKind(ch)}">{changeKind(ch)}</span><Icon name={ch.newPath.endsWith('.md') ? 'fileMd' : 'file'} size={14} />{changeLabel(ch)}</div>
                 {/each}
               </div>
             </div>
-            <p class="cap">ダブルクリックで「マージ先 ⇔ 変更後」を比較、CSV にも書き出せる</p>
+            <p class="cap">ダブルクリックで「マージ先 ⇔ 変更後」を比較、タイトルを押すと GitLab の画面が開く</p>
           </figure>
           <figure class="shot card fshot">
             <figcaption><Icon name="folderCompare" size={16} /><span class="ttl">フォルダ比較</span><span class="muted">コミットを 2 つ選んで［フォルダ比較］</span></figcaption>
@@ -1116,6 +1118,14 @@
   .k-変更 {
     background: #fff4ce;
     color: #8a5a00;
+  }
+  /* MR のタイトル（押すと GitLab の画面。実際の画面と同じ見た目） */
+  .slink {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 600;
+    color: var(--brand-fg, var(--accent));
   }
   /* MR の状態は文字の色で見分ける（実際の画面と同じ） */
   .skind {

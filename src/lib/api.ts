@@ -112,6 +112,8 @@ export const api = {
     invoke<GitLabMrDetail>('gitlab_merge_request', { project, iid, op, onProgress: progressChannel(onProgress) }),
   /** MR のコメント（スレッドごと。読み取りだけ） */
   gitlabMrDiscussions: (project: string, iid: number) => invoke<GitLabMrThread[]>('gitlab_mr_discussions', { project, iid }),
+  /** マージリクエストの GitLab の画面を既定のブラウザーで開く（承認済みの GitLab だけ。アプリ自身は通信しない） */
+  gitlabOpenMr: (project: string, iid: number) => invoke<void>('gitlab_open_mr', { project, iid }),
   /** ある版のファイルの一覧（サブフォルダまで。パスだけ） */
   gitlabFiles: (project: string, gitRef: string, op: number, onProgress?: (p: LoadProgress) => void) =>
     invoke<string[]>('gitlab_files', { project, gitRef, op, onProgress: progressChannel(onProgress) }),

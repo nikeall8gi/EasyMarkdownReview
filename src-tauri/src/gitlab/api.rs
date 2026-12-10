@@ -289,6 +289,13 @@ pub fn check_project(p: &str) -> Result<&str, String> {
     Ok(p)
 }
 
+/// マージリクエストの GitLab の画面の URL。承認した接続先から組み立てる（GitLab が返す web_url は使わない：別の場所を指していても開かない）
+pub fn mr_web_url(base: &Url, project: &str, iid: u64) -> Result<Url, String> {
+    let path = check_project(project)?.split('/').map(encode_component).collect::<Vec<_>>().join("/");
+    let base = base.as_str().trim_end_matches('/');
+    Url::parse(&format!("{}/{}/-/merge_requests/{}", base, path, iid)).map_err(|e| e.to_string())
+}
+
 pub fn check_ref(r: &str) -> Result<&str, String> {
     let r = r.trim();
     if r.is_empty() || r.len() > 255 || r.contains("..") || r.chars().any(|c| c.is_control() || c == ' ' || c == '~' || c == '^' || c == ':' || c == '\\') {
@@ -1172,6 +1179,15 @@ fn token_request(approved: &Approved, body: &str) -> Result<Auth, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mr_web_url_is_built_from_approved_base() {
+        let base = Url::parse("https://git.example.test/gitlab/").unwrap();
+        assert_eq!(mr_web_url(&base, "g/sub/repo", 12).unwrap().as_str(), "https://git.example.test/gitlab/g/sub/repo/-/merge_requests/12");
+        assert_eq!(mr_web_url(&base, "g/a b", 3).unwrap().as_str(), "https://git.example.test/gitlab/g/a%20b/-/merge_requests/3");
+        assert!(mr_web_url(&base, "g/../x", 1).is_err());
+        assert!(mr_web_url(&base, "g/x?y", 1).is_err());
+    }
 
     #[test]
     fn input_checks() {

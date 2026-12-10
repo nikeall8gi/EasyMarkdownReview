@@ -180,7 +180,7 @@ function manyChanges(n: number) {
   });
 }
 async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
-  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
+  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_open_mr', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
   if (net.includes(cmd)) {
     if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
     if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
@@ -285,6 +285,10 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
           { oldPath: 'docs/img.png', newPath: 'docs/img.png', newFile: false, renamedFile: false, deletedFile: false },
         ],
       };
+    case 'gitlab_open_mr':
+      // 開発用：ブラウザーは開かず、開く URL を知らせるだけ
+      console.info(`[模擬] ブラウザーで開く: ${glStatus().url.replace(/\/+$/, '')}/${String(a.project)}/-/merge_requests/${String(a.iid)}`);
+      return null;
     case 'gitlab_mr_discussions': {
       const n = (id: number, name: string, body: string, pos: object | null = null, resolved = false) => ({ id, body, author: { name, username: '' }, createdAt: '2026-12-02T10:00:00+09:00', updatedAt: '2026-12-02T10:00:00+09:00', resolvable: !!pos, resolved, position: pos });
       const at = (oldLine: number | null, newLine: number | null) => ({ oldPath: 'docs/要件定義書.md', newPath: 'docs/要件定義書.md', oldLine, newLine, headSha: SHA.v3 });

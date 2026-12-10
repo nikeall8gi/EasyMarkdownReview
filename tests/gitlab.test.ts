@@ -95,6 +95,14 @@ describe('GitLab の通信は Rust 側の承認を通す', () => {
     for (const args of calls) expect(args).not.toMatch(/url|host/i);
   });
 
+  it('MR のタイトルを押すと GitLab の画面を開く。URL は画面から渡さず、GitLab が返す web_url も使わない', () => {
+    expect(src('../src/lib/api.ts')).toContain("invoke<void>('gitlab_open_mr', { project, iid })");
+    const v = src('../src/components/GitLabView.svelte');
+    expect(v).toContain('onclick={() => openMrPage(tab.mr!.mr.iid)}');
+    expect(v).not.toMatch(/webUrl/);
+    expect(src('../src-tauri/src/gitlab/api.rs')).toMatch(/pub fn mr_web_url\(base: &Url, project: &str, iid: u64\)/);
+  });
+
   it('GitLab のファイルは読み取り専用・保存しない・画像のために通信しない', () => {
     const st = src('../src/lib/state/app.svelte.ts');
     expect(st).toContain("GitLab のファイルは保存できません（読み取り専用）");
