@@ -302,6 +302,9 @@ fn webview_background_networking_disabled_for_all_windows() {
         // Windows のプロキシ自動構成スクリプト（PAC）を社内サーバーへ取りに行かない
         "--no-proxy-server",
         "msSmartScreenProtection",
+        // Windows のアカウント情報を Microsoft 365 へ取りに行かない（2 つとも無効にしないと止まらない）
+        "msOneAuthWAM",
+        "msForceOneAuthWAM",
     ] {
         assert!(popup_args.contains(flag), "WebView 起動オプションに {flag} がありません");
     }
