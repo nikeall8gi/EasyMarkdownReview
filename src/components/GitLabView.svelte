@@ -1090,7 +1090,7 @@
                 {/each}
               </details>
             {/if}
-            {#if mrOverLimit}<span class="muted small" title="GitLab の差分は {tab.mr.mr.changesCount} ファイルで打ち切られるため、内容の変わったフォルダだけを調べて全件を求めました">GitLab の差分の上限（{tab.mr.mr.changesCount}）を超えたため、変わったフォルダを調べて全件を求めました。中身が同じまま移動したファイルは名前変更として表示します</span>{/if}
+            {#if mrOverLimit}<span class="muted small" title="GitLab は、ファイル数（既定 1,000）・変更行の合計（既定 5 万行）・差分の大きさのどれかが上限を超えると、差分を途中（{tab.mr.mr.changesCount}）で打ち切ります。中身が同じまま移動したファイルは名前変更として表示します">GitLab が差分を途中までしか返さなかったため（ファイル数・行数・大きさの上限）、変わったフォルダを調べて全件を求めました</span>{/if}
           </div>
           <FileFilterBar idPrefix="gl-mr" {ext} bind:name={mrName} onExt={setExt} />
           <div class="tablewrap">
