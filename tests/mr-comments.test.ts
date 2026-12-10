@@ -86,6 +86,11 @@ describe('画面：押したときだけ取り、GitLab へは送らない', () 
     expect(gl).toContain('onclick={loadMrComments}');
     expect(gl).toMatch(/if \(tab\.mrThreads && tab\.mr === mr\) applyMrComments\(tab\.mrThreads\)/);
   });
+  it('MR の一覧はコメントの件数を出すだけで、コメントは取りに行かない', () => {
+    expect(gl).toMatch(/\{#if m\.userNotesCount\}<span class="notes"/);
+    const load = gl.slice(gl.indexOf('async function loadMrs'), gl.indexOf('async function openMr'));
+    expect(load).not.toContain('gitlabMrDiscussions');
+  });
   it('MR を選び直すと、前の MR のコメントは使わない', () => {
     expect(gl).toMatch(/tab\.mr = r;\s*tab\.mrThreads = null;/);
   });

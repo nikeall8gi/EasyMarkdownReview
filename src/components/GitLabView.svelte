@@ -592,6 +592,8 @@
 
   /** 行に付いたコメントの数（ファイルごと） */
   const noteCount = $derived(tab.mrThreads ? countByFile(tab.mrThreads) : null);
+  /** MR の変更ファイル：番号・状態・ファイル・コメント（コメントの列は取得したときだけ） */
+  const mrCols = $derived([colW('mr.no', 64), colW('mr.kind', 90), colW('mr.file', 0), ...(noteCount ? [colW('mr.notes', 88)] : [])]);
   const countOf = (c: GitLabMrChange) => (noteCount?.get(c.newPath) ?? 0) + (c.oldPath !== c.newPath ? (noteCount?.get(c.oldPath) ?? 0) : 0);
   const mrGeneral = $derived(tab.mrThreads ? generalThreads(tab.mrThreads) : []);
 
@@ -1035,7 +1037,10 @@
         <div class="tlist">
           {#each tab.mrs ?? [] as m (m.iid)}
             <button class="mrrow" class:sel={tab.mr?.mr.iid === m.iid} onclick={() => openMr(m.iid)}>
-              <span class="iid">!{m.iid}</span>
+              <span class="mrtop">
+                <span class="iid">!{m.iid}</span>
+                {#if m.userNotesCount}<span class="notes" title="コメントの数（中身は MR を開いて［コメント取得］で読み込みます）"><Icon name="comment" size={14} />{m.userNotesCount}</span>{/if}
+              </span>
               <span class="mt">{m.title}</span>
               <span class="muted small br">{m.sourceBranch} → {m.targetBranch}</span>
               {@render mrMeta(m)}
@@ -1068,8 +1073,11 @@
           </div>
           <FileFilterBar idPrefix="gl-mr" {ext} bind:name={mrName} onExt={setExt} />
           <div class="tablewrap">
-            <table class="commits">
-              <thead><tr><th class="num" title="表示中の一覧の通し番号（CSV と同じ番号）">番号</th><th>状態</th><th>ファイル <span class="cnt">{mrCount}</span></th>{#if noteCount}<th class="num" title="ファイルの行に付いたコメントの数">コメント</th>{/if}</tr></thead>
+            <table class="commits fixed" style:width={tableW(mrCols)}>
+              <colgroup>
+                {#each mrCols as w}<col style:width={w ? `${w}px` : null} />{/each}
+              </colgroup>
+              <thead><tr><th class="num" title="表示中の一覧の通し番号（CSV と同じ番号）">番号{@render grip('mr.no')}</th><th>状態{@render grip('mr.kind')}</th><th>ファイル <span class="cnt">{mrCount}</span>{@render grip('mr.file')}</th>{#if noteCount}<th class="num" title="ファイルの行に付いたコメントの数">コメント{@render grip('mr.notes')}</th>{/if}</tr></thead>
               <tbody>
                 {#each changes.slice(0, mrShown) as c, i (c.oldPath + '>' + c.newPath)}
                   <tr class:sel={selectedChange === i} onclick={() => (selectedChange = i)} ondblclick={() => openChange(c)}>
@@ -1398,6 +1406,19 @@
     font-size: 12px;
     color: var(--fg2);
   }
+  .mrtop {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .notes {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 12px;
+    color: var(--fg2);
+    font-variant-numeric: tabular-nums;
+  }
   .pad {
     padding: 10px;
   }
@@ -1656,7 +1677,7 @@
   /* 幅が狭いときはツリー（一覧）と履歴を縦に並べる（後に書いて上の指定より優先） */
   @container (max-width: 760px) {
     .cols {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       grid-template-rows: minmax(220px, 40%) auto;
     }
     .gsplit {

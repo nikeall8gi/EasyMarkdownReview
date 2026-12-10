@@ -189,6 +189,9 @@ pub struct MergeRequest {
     /// 変更ファイルの数（GitLab の差分の上限を超えると "1000+" のように + が付く）
     #[serde(default)]
     pub changes_count: Option<String>,
+    /// コメントの数（一覧の応答に入っている。追加の要求なしで一覧に出せる）
+    #[serde(default)]
+    pub user_notes_count: Option<u64>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -1129,6 +1132,14 @@ mod tests {
         assert!(!mr_truncated(Some("12"), 12));
         assert!(!mr_truncated(None, 1000));
         assert!(!mr_truncated(Some(""), 0));
+    }
+
+    #[test]
+    fn mr_list_carries_comment_count() {
+        let list: Vec<MergeRequest> = serde_json::from_str(r#"[{"iid":1,"title":"a","user_notes_count":3},{"iid":2,"title":"b"}]"#).unwrap();
+        assert_eq!(list[0].user_notes_count, Some(3));
+        assert_eq!(list[1].user_notes_count, None, "古い GitLab で無くても読める");
+        assert_eq!(serde_json::to_value(&list[0]).unwrap()["userNotesCount"], 3);
     }
 
     #[test]

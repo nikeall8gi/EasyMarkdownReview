@@ -202,6 +202,8 @@ export interface GitLabMergeRequest {
   webUrl: string;
   /** 変更ファイルの数（GitLab の差分の上限を超えると "1000+"） */
   changesCount?: string | null;
+  /** コメントの数（一覧の応答に入っている。古い GitLab では無いことがある） */
+  userNotesCount?: number | null;
 }
 
 export interface GitLabMrChange {

@@ -249,10 +249,10 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
     }
     case 'gitlab_merge_requests':
       return [
-        { iid: 12, title: '経費精算 要件定義書 第3版', state: 'opened', sourceBranch: 'feature/keihi-v3', targetBranch: 'main', author: { name: '佐藤 花子', username: 'sato' }, createdAt: '2026-11-30T09:12:00+09:00', updatedAt: '2026-12-03T10:00:00+09:00', webUrl: '' },
-        { iid: 9, title: 'README の誤字修正', state: 'opened', sourceBranch: 'fix/readme', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-27T16:40:00+09:00', updatedAt: '2026-11-28T10:00:00+09:00', webUrl: '' },
+        { iid: 12, title: '経費精算 要件定義書 第3版', state: 'opened', sourceBranch: 'feature/keihi-v3', targetBranch: 'main', author: { name: '佐藤 花子', username: 'sato' }, createdAt: '2026-11-30T09:12:00+09:00', updatedAt: '2026-12-03T10:00:00+09:00', webUrl: '', userNotesCount: 4 },
+        { iid: 9, title: 'README の誤字修正', state: 'opened', sourceBranch: 'fix/readme', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-27T16:40:00+09:00', updatedAt: '2026-11-28T10:00:00+09:00', webUrl: '', userNotesCount: 0 },
         { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-20T13:05:00+09:00', updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '' },
-        { iid: 7, title: '用語集の追加', state: 'merged', sourceBranch: 'feature/glossary', targetBranch: 'main', author: { name: '鈴木 一郎', username: 'suzuki' }, createdAt: '2026-11-10T11:20:00+09:00', updatedAt: '2026-11-14T18:30:00+09:00', mergedAt: '2026-11-14T18:30:00+09:00', webUrl: '' },
+        { iid: 7, title: '用語集の追加', state: 'merged', sourceBranch: 'feature/glossary', targetBranch: 'main', author: { name: '鈴木 一郎', username: 'suzuki' }, createdAt: '2026-11-10T11:20:00+09:00', updatedAt: '2026-11-14T18:30:00+09:00', mergedAt: '2026-11-14T18:30:00+09:00', webUrl: '', userNotesCount: 12 },
       ];
     case 'gitlab_cancel':
       glCancelled.add(Number(a.op));
@@ -432,7 +432,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'pin_taskbar':
       return 'manual';
     case 'app_info':
-      return { appVersion: '1.6.1', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
+      return { appVersion: '1.7.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
     case 'open_popup_preview':
       popupWin = window.open('/?view=popup', 'popup', 'width=900,height=900');
       return null;

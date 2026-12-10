@@ -266,10 +266,10 @@ You can compare things that **differ in branch, file and commit on each side**, 
 
 ### Viewing a merge request's changes
 
-1. Switch to ［マージリクエスト］ (Merge requests) to list open merge requests. You can switch to ［マージ済み］ (Merged) or ［すべて］ (All) and search by title. Each row shows the **author (name and @username), created date and updated date** (merged date for merged ones).
+1. Switch to ［マージリクエスト］ (Merge requests) to list open merge requests. You can switch to ［マージ済み］ (Merged) or ［すべて］ (All) and search by title. Each row shows the **author (name and @username), created date and updated date** (merged date for merged ones), and the **number of comments** (the number next to the speech-bubble icon). The count comes with the list, so no extra requests are made.
 2. Choose one to see the changed files (modified, added, deleted, renamed) **with numbers**, and the count in the list header. While filtered it shows "shown / total". **Double-click** to open the comparison "merge base ⇔ latest in the merge request". If GitLab fails to compute the diff for a large merge request, the changed files are worked out again from a comparison of the merge base and the latest commit. **There is no limit on the number of files.** GitLab stops its diff at 1,000 files ("1000+"); when that happens, only the folders whose contents changed are checked to find every file, and unchanged folders are not read. A notice appears above the list in that case. The list shows 2,000 at a time, with ［さらに表示］ (Show more) and ［すべて表示］ (Show all) for the rest. ［Markdown を一括で開く］ (Open all Markdown) opens every changed Markdown file in tabs.
 3. ［CSV 出力…］ (Export CSV…) asks where to save and writes the shown list (file number, changed file, status) as CSV. The numbers match the screen, and when filtered by extension or name only the shown files are written. It opens directly in Excel. File names starting with `=` and the like get a leading `'` so Excel does not treat them as formulas.
-4. **［コメント取得］ (Get comments)** reads the merge request's comments. Comments on diff lines are attached to those lines when you open the comparison, and appear in the comment list with a **GitLab** badge. Replies go into the response field, and resolved threads are marked done. The changed-file list shows the number of comments per file. Comments not on a line can be read under "MR 全体へのコメント" (Comments on the whole MR) above the list.
+4. **［コメント取得］ (Get comments)** reads the merge request's comments. Comments on diff lines are attached to those lines when you open the comparison, and appear in the comment list with a **GitLab** badge. Replies go into the response field, and resolved threads are marked done. The changed-file list shows the number of comments per file. Drag the right edge of a column header to change the column width (double-click to reset it). Comments not on a line can be read under "MR 全体へのコメント" (Comments on the whole MR) above the list.
    - Comments are fetched only when you click the button. Click it again to fetch them again. The same comment is never added twice.
    - Nothing is sent to GitLab. Editing a comment in the app does not change it on GitLab.
 
@@ -408,6 +408,11 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.7.0 (December 2026)
+
+- The merge request list shows the number of comments on each MR. The count comes with the list, so no extra requests are made
+- In a merge request's changed-file list, drag the right edge of a column header to change the column width
 
 ### 1.6.1 (December 2026)
 

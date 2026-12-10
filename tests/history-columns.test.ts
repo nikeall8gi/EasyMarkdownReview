@@ -67,7 +67,7 @@ describe('列の幅', () => {
   });
   it('履歴・ブランチの流れの列は見出しの右端をドラッグで変えられ、ダブルクリックで戻る', () => {
     const v = src('components/GitLabView.svelte');
-    for (const k of ['hist.hash', 'hist.date', 'hist.author', 'hist.text', 'graph.flow', 'graph.text', 'graph.date', 'graph.author']) {
+    for (const k of ['hist.hash', 'hist.date', 'hist.author', 'hist.text', 'graph.flow', 'graph.text', 'graph.date', 'graph.author', 'mr.no', 'mr.kind', 'mr.file', 'mr.notes']) {
       expect(v).toContain(`grip('${k}')`);
     }
     expect(v).toMatch(/class="colgrip"[^>]*onpointerdown=\{\(e\) => startCol\(e, key\)\}[^>]*ondblclick=\{\(\) => resetCol\(key\)\}/);
