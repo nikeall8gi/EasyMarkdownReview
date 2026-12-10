@@ -2,7 +2,7 @@
 //!
 //! 使う API:
 //! - ファイル（特定コミット）: `GET /projects/:id/repository/files/:path/raw?ref=:sha`
-//! - ファイルの履歴: `GET /projects/:id/repository/commits?ref_name=&path=`
+//! - ファイルの履歴: `GET /projects/:id/repository/commits?ref_name=&path=`（［このブランチのみ］は `ref_name=基準..ブランチ&first_parent=true`）
 //! - フォルダの中身: `GET /projects/:id/repository/tree?ref=&path=`（開いたフォルダの 1 階層だけ。フォルダ比較のときだけ `recursive=true` でサブフォルダまで）
 //! - マージリクエスト: `GET /projects/:id/merge_requests`・`/merge_requests/:iid`・`/merge_requests/:iid/diffs`（失敗時は `/changes`・`/repository/compare`）
 //! - ログイン（ID・パスワード）: `POST /oauth/token`（grant_type=password）
@@ -880,17 +880,24 @@ impl Client {
         Ok((lt, rt, same))
     }
 
-    /// ファイルを変更したコミットの一覧（新しい順・1 ページ 50 件）
-    pub fn file_commits(&self, project: &str, git_ref: &str, path: &str, page: u32) -> Result<CommitPage, ApiError> {
+    /// ファイルを変更したコミットの一覧（新しい順・1 ページ 50 件）。
+    /// base を指定すると、そのブランチに入っていないコミットだけ（［このブランチのみ］）。
+    /// 範囲の指定だけでは、base を取り込んで同じ内容になったファイルの履歴が空になるので、マージは 1 つ目の親（自分のブランチ側）だけをたどる
+    pub fn file_commits(&self, project: &str, git_ref: &str, path: &str, page: u32, base: Option<&str>) -> Result<CommitPage, ApiError> {
         let path = check_path(path)?;
         if path.is_empty() {
             return Err(ApiError::from("ファイルのパスを指定してください".to_string()));
         }
+        let (range, own) = match base.map(check_ref).transpose()? {
+            Some(b) if b != git_ref.trim() => (format!("{}..{}", encode_component(b), encode_component(check_ref(git_ref)?)), "&first_parent=true"),
+            _ => (encode_component(check_ref(git_ref)?), ""),
+        };
         let r = self.get(&format!(
-            "/api/v4/projects/{}/repository/commits?ref_name={}&path={}&per_page=50&page={}",
+            "/api/v4/projects/{}/repository/commits?ref_name={}&path={}{}&per_page=50&page={}",
             Self::proj(project)?,
-            encode_component(check_ref(git_ref)?),
+            range,
             encode_component(&path),
+            own,
             page.max(1)
         ))?;
         let commits: Vec<Commit> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;

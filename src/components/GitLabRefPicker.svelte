@@ -5,6 +5,10 @@
   export function forgetBranches() {
     cache.clear();
   }
+  /** 画面のほかの欄で取ったブランチ一覧を覚える（同じ一覧を二重に取りに行かない） */
+  export function rememberBranches(project: string, names: string[]) {
+    cache.set(project, Promise.resolve(names));
+  }
 </script>
 
 <script lang="ts">
@@ -178,6 +182,10 @@
   }
   .refpick.wide {
     width: 100%;
+  }
+  .refpick.wide .refbtn {
+    height: 32px;
+    font-size: 13px;
   }
   .refbtn {
     flex: 1;

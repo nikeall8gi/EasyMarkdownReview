@@ -160,6 +160,10 @@ export interface GitLabTab {
   commits: GitLabCommit[];
   commitsMore: boolean;
   commitsPage: number;
+  /** 出している履歴を取ったときの［このブランチのみ］の基準（null は絞り込みなし、undefined は未取得） */
+  commitsBase?: string | null;
+  /** ［このブランチのみ］の基準のブランチ（既定は、プロジェクトの既定のブランチ） */
+  base?: string;
   mrState: 'opened' | 'merged' | 'all';
   mrSearch: string;
   mrs: GitLabMergeRequest[] | null;
@@ -1474,6 +1478,7 @@ function sampleGitLabTab(): GitLabTab {
     mode: 'file',
     project: SAMPLE_PROJECT,
     ref: 'main',
+    base: 'main',
     filePath: SAMPLE_FILE,
     leftRef: SAMPLE_FILE_HISTORY[1].id,
     rightRef: SAMPLE_FILE_HISTORY[0].id,

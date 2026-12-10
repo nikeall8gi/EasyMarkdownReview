@@ -242,8 +242,8 @@ pub async fn gitlab_resolve(app: AppHandle, project: String, git_ref: String) ->
 }
 
 #[tauri::command]
-pub async fn gitlab_file_commits(app: AppHandle, project: String, git_ref: String, path: String, page: u32) -> Result<CommitPage, String> {
-    run(app, "gitlab_file_commits", move |c| c.file_commits(&project, &git_ref, &path, page)).await
+pub async fn gitlab_file_commits(app: AppHandle, project: String, git_ref: String, path: String, page: u32, base: Option<String>) -> Result<CommitPage, String> {
+    run(app, "gitlab_file_commits", move |c| c.file_commits(&project, &git_ref, &path, page, base.as_deref())).await
 }
 
 #[tauri::command]

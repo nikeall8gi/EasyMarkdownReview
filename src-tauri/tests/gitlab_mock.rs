@@ -103,6 +103,39 @@ fn repo() -> &'static Repo {
     })
 }
 
+const SQUASH_PROJECT: &str = "grp/squash";
+
+/// feature の変更を main にスカッシュマージし、main でさらに変更したあと、feature に main を取り込んだリポジトリ。
+/// noown は main にすべて入っているブランチ
+fn squash_repo() -> &'static Repo {
+    static R: OnceLock<Repo> = OnceLock::new();
+    R.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("emr-gitlab-squash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-q", "-b", "main"]);
+        let mut lines: Vec<String> = (1..=30).map(|i| format!("{}", i)).collect();
+        let mut save = |at: usize, msg: &str| {
+            lines[at].push('x');
+            write(&dir, "docs/a.md", (lines.join("\n") + "\n").as_bytes());
+            git(&dir, &["add", "-A"]);
+            git(&dir, &["commit", "-q", "-m", msg]);
+        };
+        save(0, "初版");
+        git(&dir, &["checkout", "-q", "-b", "feature"]);
+        save(5, "F1");
+        save(10, "F2");
+        git(&dir, &["checkout", "-q", "main"]);
+        git(&dir, &["merge", "-q", "--squash", "feature"]);
+        git(&dir, &["commit", "-q", "-m", "スカッシュ"]);
+        save(25, "main の変更");
+        git(&dir, &["branch", "noown"]);
+        git(&dir, &["checkout", "-q", "feature"]);
+        git(&dir, &["merge", "-q", "-m", "main を取り込み", "main"]);
+        Repo { dir, base: String::new(), head: String::new(), first: String::new() }
+    })
+}
+
 // ------------------------------------------------------------------ 偽の GitLab サーバー
 
 struct Server {
@@ -188,6 +221,16 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
     let proj = decode(proj);
     if [BIG_PROJECT, BIG_OLD_PROJECT, BIG_DUP_PROJECT, BIG_SAME_TOKEN_PROJECT, BIG_BAD_TOKEN_PROJECT, BIG_NO_PATH_PROJECT].contains(&proj.as_str()) {
         return route_big(&url, sub, &proj);
+    }
+    if proj == SQUASH_PROJECT && sub == "repository/commits" {
+        let r = squash_repo();
+        let (rf, p) = (q("ref_name").unwrap_or_default(), q("path").unwrap_or_default());
+        let mut a = vec!["log", "--format=%H"];
+        if q("first_parent").as_deref() == Some("true") {
+            a.push("--first-parent");
+        }
+        a.extend([rf.as_str(), "--", p.as_str()]);
+        return json(serde_json::Value::Array(git_s(&r.dir, &a).lines().map(|s| commit_json(r, s)).collect()));
     }
     match proj.as_str() {
         "grp/busy" => return status(429),
@@ -743,6 +786,32 @@ fn redirects_are_not_followed() {
     assert_eq!(hits.load(Ordering::SeqCst), 0, "転送先に接続しました");
 }
 
+/// ［このブランチのみ］：スカッシュマージのあとに main を取り込んでいても、main の変更は出さず、ブランチの変更だけを 1 回の要求で求める
+#[test]
+fn own_history_leaves_out_the_base_branch() {
+    let srv = start(false, 0);
+    let c = client(srv.port);
+    let titles = |r: &str, base: Option<&str>| -> Vec<String> { c.file_commits(SQUASH_PROJECT, r, "docs/a.md", 1, base).unwrap().commits.into_iter().map(|c| c.title).collect() };
+    // 絞り込まないと、main の変更が並び、ブランチの元の変更は消える
+    let all = titles("feature", None);
+    assert!(all.contains(&"main の変更".to_string()) && all.contains(&"スカッシュ".to_string()), "{all:?}");
+
+    let n = srv.seen.lock().unwrap().len();
+    assert_eq!(titles("feature", Some("main")), vec!["main を取り込み", "F2", "F1"]);
+    {
+        let seen = srv.seen.lock().unwrap();
+        assert_eq!(seen.len(), n + 1, "要求は 1 回だけ");
+        let t = &seen.last().unwrap().target;
+        assert!(t.contains("ref_name=main..feature&") && t.contains("first_parent=true"), "{t}");
+    }
+    // main にすべて入っているブランチは 0 件
+    assert!(titles("noown", Some("main")).is_empty());
+    // 基準のブランチそのものは絞り込まない
+    assert_eq!(titles("main", Some("main")), titles("main", None));
+    // 基準の名前も検査する
+    assert!(c.file_commits(SQUASH_PROJECT, "feature", "docs/a.md", 1, Some("a..b")).is_err());
+}
+
 #[test]
 fn file_at_commit_and_history() {
     let r = repo();
@@ -757,7 +826,7 @@ fn file_at_commit_and_history() {
     assert_eq!(c.resolve(PROJECT, "nothing").unwrap_err().status, Some(404));
 
     // ファイルの履歴（新しい順）
-    let h = c.file_commits(PROJECT, "main", "docs/a.md", 1).unwrap();
+    let h = c.file_commits(PROJECT, "main", "docs/a.md", 1, None).unwrap();
     assert_eq!(h.commits.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec![r.base.as_str(), r.first.as_str()]);
     assert_eq!(h.commits[0].title, "第2版");
     assert_eq!(h.commits[0].parent_ids, vec![r.first.clone()]);

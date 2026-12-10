@@ -97,6 +97,10 @@ export interface Settings {
   gitlabGraphPin: boolean;
   /** ブランチの流れで、今のブランチに含まれるコミットだけを出す */
   gitlabGraphOnly: boolean;
+  /** ファイルの履歴で、基準のブランチに入っていないコミットだけを出す（［このブランチのみ］。既定はオン） */
+  gitlabOwnOnly: boolean;
+  /** ［このブランチのみ］の基準のブランチ（プロジェクト → ブランチ）。無ければ既定のブランチ */
+  gitlabBases: Record<string, string>;
   /** GitLab から取得した一覧を PC に保存し、次から使う（ディスクのキャッシュ。既定はオン） */
   gitlabCache: boolean;
   /** patch の書き出しの β 版の機能（既定はすべて切） */
@@ -246,6 +250,8 @@ export function defaultSettings(userName = ''): Settings {
     gitlabColWidths: {},
     gitlabGraphPin: true,
     gitlabGraphOnly: false,
+    gitlabOwnOnly: true,
+    gitlabBases: {},
     colWidths: {},
     patchBeta: { renames: false, binary: false, eol: false },
     gitlabCache: true,
@@ -294,6 +300,8 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.gitlabColWidths = sanitizeColWidths(s.gitlabColWidths);
   s.gitlabGraphPin = s.gitlabGraphPin !== false;
   s.gitlabGraphOnly = s.gitlabGraphOnly === true;
+  s.gitlabOwnOnly = s.gitlabOwnOnly !== false;
+  s.gitlabBases = sanitizeBases(s.gitlabBases);
   s.colWidths = sanitizeColWidths(s.colWidths);
   const pb = (s.patchBeta ?? {}) as Partial<Settings['patchBeta']>;
   s.patchBeta = { renames: pb.renames === true, binary: pb.binary === true, eol: pb.eol === true };
@@ -308,6 +316,12 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   if (s.reviewImportSide !== 'left' && s.reviewImportSide !== 'right') s.reviewImportSide = 'left';
   s.diffContext = Math.min(20, Math.max(0, Math.round(Number.isFinite(s.diffContext) ? s.diffContext : 3)));
   return s;
+}
+
+/** プロジェクトごとの基準のブランチ：文字列だけ・20 件まで */
+function sanitizeBases(v: unknown): Record<string, string> {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+  return Object.fromEntries(Object.entries(v).filter(([, b]) => typeof b === 'string' && b.trim()).slice(-20)) as Record<string, string>;
 }
 
 function clamp(v: number, min: number, max: number): number {
