@@ -836,7 +836,7 @@ fn folder_compare_shows_removed_folder() {
     let opts = FolderCompareOptions::default();
     let rows = |res: &FolderCompareResult| res.entries.iter().map(|e| (e.rel_path.clone(), e.is_dir, e.status.clone())).collect::<Vec<_>>();
     // main → feature/review：docs/z/b.md を消したので docs/z フォルダごと無くなる
-    let res = c.compare_folders(PROJECT, "main", "feature/review", "docs", &opts).unwrap();
+    let res = c.compare_folders(PROJECT, "main", "feature/review", "docs", None, &opts).unwrap();
     assert_eq!(
         rows(&res),
         vec![
@@ -862,11 +862,24 @@ fn folder_compare_shows_removed_folder() {
     assert!(c.folder_files(PROJECT, &r.base, "docs", "", true, &opts).is_err());
     assert!(c.folder_files(PROJECT, &r.base, "docs", "../x", true, &opts).is_err());
     // 片側にしか無いフォルダを比べると、中身は片側だけ
-    let z = c.compare_folders(PROJECT, &r.base, &r.head, "docs/z", &opts).unwrap();
+    let z = c.compare_folders(PROJECT, &r.base, &r.head, "docs/z", None, &opts).unwrap();
     assert_eq!(rows(&z), vec![("b.md".to_string(), false, EntryStatus::LeftOnly)]);
     // どちらにも無いフォルダ・不正な指定
-    assert!(c.compare_folders(PROJECT, "main", "feature/review", "nothing", &opts).unwrap_err().message.contains("左右どちらにも"));
-    assert!(c.compare_folders(PROJECT, "main", "feature/review", "../x", &opts).is_err());
+    assert!(c.compare_folders(PROJECT, "main", "feature/review", "nothing", None, &opts).unwrap_err().message.contains("左右どちらにも"));
+    assert!(c.compare_folders(PROJECT, "main", "feature/review", "../x", None, &opts).is_err());
+
+    // 左右個別指定：左右で別のフォルダを比べる（それぞれのフォルダからの相対パスで突き合わせる）
+    let x = c.compare_folders(PROJECT, "main", "main", "docs/z", Some("docs"), &opts).unwrap();
+    let got = rows(&x);
+    assert!(got.contains(&("b.md".to_string(), false, EntryStatus::LeftOnly)), "{:?}", got);
+    assert!(got.contains(&("a.md".to_string(), false, EntryStatus::RightOnly)), "{:?}", got);
+    assert!(got.contains(&("z".to_string(), true, EntryStatus::RightOnly)), "{:?}", got);
+    assert_eq!(x.left_root, format!("gitlab:{}:{}:docs/z", r.base, PROJECT));
+    assert_eq!(x.right_root, format!("gitlab:{}:{}:docs", r.base, PROJECT));
+    // 同じ版の同じフォルダどうしなら、中を読まずにすべて同一
+    let same = c.compare_folders(PROJECT, "main", "main", "docs", Some("docs"), &opts).unwrap();
+    assert!(same.entries.iter().all(|e| e.status == EntryStatus::Identical));
+    assert!(c.compare_folders(PROJECT, "main", "main", "docs", Some("../x"), &opts).is_err());
 }
 
 #[test]
@@ -1079,7 +1092,7 @@ fn over_ten_thousand_changes() {
     assert_eq!(more, 0, "2 回目もフォルダを取りに行った");
 
     // フォルダ比較も 1 万件を超えて比べられる（消えたフォルダ d22 は 1 行）
-    let res = c.compare_folders(BIG_PROJECT, &b.base, &b.head, "docs", &FolderCompareOptions::default()).unwrap();
+    let res = c.compare_folders(BIG_PROJECT, &b.base, &b.head, "docs", None, &FolderCompareOptions::default()).unwrap();
     assert_eq!(res.summary.different, BIG_MODIFIED);
     assert!(res.entries.iter().any(|e| e.rel_path == "d22" && e.is_dir && e.status == EntryStatus::LeftOnly));
     // d23 の 500 件は中身がすべて同じなので、中を読まずに 1 行
@@ -1090,7 +1103,7 @@ fn over_ten_thousand_changes() {
     // リポジトリ全体のフォルダ比較：一度も変わらない archive/（2 万件）は中を読まず 1 行。サブフォルダまで全部は読まない
     let srv2 = start(false, 0);
     let c2 = client(srv2.port);
-    let all = c2.compare_folders(BIG_PROJECT, &b.base, &b.head, "", &FolderCompareOptions::default()).unwrap();
+    let all = c2.compare_folders(BIG_PROJECT, &b.base, &b.head, "", None, &FolderCompareOptions::default()).unwrap();
     assert!(all.entries.iter().any(|e| e.rel_path == "archive" && e.is_dir && e.status == EntryStatus::Identical));
     assert!(all.entries.iter().any(|e| e.rel_path == "new" && e.is_dir && e.status == EntryStatus::RightOnly));
     assert!(all.entries.iter().any(|e| e.rel_path == "moved" && e.is_dir && e.status == EntryStatus::RightOnly));

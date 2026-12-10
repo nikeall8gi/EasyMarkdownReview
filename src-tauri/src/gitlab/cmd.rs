@@ -320,11 +320,12 @@ pub async fn gitlab_compare_folders(
     left_ref: String,
     right_ref: String,
     path: String,
+    right_path: Option<String>,
     options: FolderCompareOptions,
     op: u64,
     on_progress: Channel<Progress>,
 ) -> Result<FolderCompareResult, String> {
-    run_progress(app, "gitlab_compare_folders", op, on_progress, move |c| c.compare_folders(&project, &left_ref, &right_ref, &path, &options)).await
+    run_progress(app, "gitlab_compare_folders", op, on_progress, move |c| c.compare_folders(&project, &left_ref, &right_ref, &path, right_path.as_deref(), &options)).await
 }
 
 /// PC に保存した GitLab の一覧（キャッシュ）の大きさ・件数

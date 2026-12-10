@@ -116,6 +116,7 @@
         ['コミットを日時・作成者で探したい', '一覧の 2 行目の欄で絞り込む、読み込んだ分から探す'],
         ['「差分の上限を超えた」と出る', 'GitLab は件数・行数・大きさで打ち切る、全件を求め直すので漏れはない'],
         ['MR のコメントを見たい', '一覧に件数、［コメント取得］で比較の行に付く'],
+        ['GitLab の別々のフォルダを比べたい', '左右個別指定の一覧で［このフォルダを選ぶ］、左右ともフォルダならフォルダ比較'],
         ['GitLab の MR の画面を見たい', '変更ファイルの上の MR のタイトルを押す、既定のブラウザーで開く'],
         ['取得に時間がかかる', '画面下のバーに件数と残り時間、［中止］ですぐ止まる'],
         ['一度開いた MR をまた開くのが遅い', '2 回目からは PC に保存した一覧を使う、消去は 設定 → 一般'],
@@ -440,7 +441,7 @@
             <p class="cap">消えた・増えたフォルダは 1 行、［ファイルを表示］で中のファイルも一覧に、CSV にも</p>
           </figure>
           <figure class="shot card fshot">
-            <figcaption><Icon name="swap" size={16} /><span class="ttl">左右個別指定</span><span class="muted">左右それぞれ ブランチ → ファイル → コミット</span></figcaption>
+            <figcaption><Icon name="swap" size={16} /><span class="ttl">左右個別指定</span><span class="muted">左右それぞれ ブランチ → ファイル（またはフォルダ）→ コミット</span></figcaption>
             <div class="scr">
               <div class="schanges">
                 <div class="mrow"><span class="kind fst k-変更">左</span><Icon name="branch" size={14} />release/1.0<code>a1b2c3d4</code><Icon name="fileMd" size={14} />docs/仕様.md</div>

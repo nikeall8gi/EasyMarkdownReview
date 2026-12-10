@@ -112,6 +112,10 @@ export interface GitLabFolderSpec {
   leftRef: string;
   rightRef: string;
   path: string;
+  /** 左右個別指定：右のフォルダ（無ければ左と同じ path） */
+  rightPath?: string;
+  /** 左右個別指定で選んだ左右のフォルダ。［親フォルダ］はここまで戻れる */
+  top?: { path: string; rightPath: string };
 }
 
 /** WinMerge の「ファイルまたはフォルダの選択」に相当する画面 */
@@ -179,8 +183,11 @@ export interface GitLabTab {
 /** 左右を別々に指定して比べるときの片側（ブランチ・ファイル・版） */
 export interface GitLabFreeSide {
   ref: string;
+  /** ファイル、または dir のときはフォルダ（空ならリポジトリ全体） */
   path: string;
   sha: string;
+  /** フォルダを選んだ（フォルダ比較になる） */
+  dir?: boolean;
 }
 
 export type Tab = CompareTab | PreviewTab | FolderTab | SelectTab | GitLabTab;
@@ -603,7 +610,7 @@ class AppState {
     try {
       for (const d of dirs) {
         const left = d.status === 'leftOnly';
-        const files = await api.gitlabFolderFiles(g.project, left ? sha.l : sha.r, g.path.trim(), d.relPath, left, options, op, (p) => {
+        const files = await api.gitlabFolderFiles(g.project, left ? sha.l : sha.r, (left ? g.path : (g.rightPath ?? g.path)).trim(), d.relPath, left, options, op, (p) => {
           if (job.isCurrent(op)) t.progress = p;
         });
         // 中止・比べ直しのあとに届いた結果は捨てる
@@ -651,7 +658,7 @@ class AppState {
         job = this.folderJobs.get(id) ?? createGitLabJob();
         this.folderJobs.set(id, job);
         op = job.start();
-        const r = await api.gitlabCompareFolders(g.project, g.leftRef.trim(), g.rightRef.trim(), g.path.trim(), options, op, (p) => {
+        const r = await api.gitlabCompareFolders(g.project, g.leftRef.trim(), g.rightRef.trim(), g.path.trim(), g.rightPath === undefined ? null : g.rightPath.trim(), options, op, (p) => {
           if (job!.isCurrent(op)) t.progress = p;
         });
         // 中止・取り直しで置き換えられた取得の結果は捨てる
@@ -675,7 +682,8 @@ class AppState {
 
   /** フォルダ比較で親フォルダへ戻れるか（GitLab はリポジトリの先頭まで、ローカルはルートフォルダまで） */
   folderCanGoUp(t: FolderTab): boolean {
-    if (t.gitlab) return t.gitlab.path !== '';
+    // 左右で別のフォルダを比べているときは、選んだフォルダまで
+    if (t.gitlab) return t.gitlab.rightPath === undefined ? t.gitlab.path !== '' : !!t.gitlab.top && t.gitlab.path !== t.gitlab.top.path;
     const norm = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase();
     return !!t.base && norm(t.left) !== norm(t.base.left) && norm(t.right) !== norm(t.base.right);
   }
@@ -691,7 +699,10 @@ class AppState {
     if (rel === null && !this.folderCanGoUp(t)) return;
     if (t.gitlab) {
       const g = t.gitlab;
-      g.path = rel === null ? parentFolder(g.path) : g.path ? `${g.path}/${rel}` : rel;
+      const move = (p: string) => (rel === null ? parentFolder(p) : p ? `${p}/${rel}` : rel);
+      g.path = move(g.path);
+      if (g.rightPath !== undefined) g.rightPath = move(g.rightPath);
+      Object.assign(t, gitlabFolderLabels(g));
     } else {
       const join = (root: string) => root.replace(/[\\/]+$/, '') + '\\' + rel!.replace(/\//g, '\\');
       const up = (p: string) => dirname(p.replace(/[\\/]+$/, ''));
@@ -706,7 +717,12 @@ class AppState {
 
   /** GitLab の 2 つの版の同じフォルダを比べる（消えたフォルダ・増えたフォルダも 1 行で分かる） */
   async openGitLabFolderCompare(spec: GitLabFolderSpec) {
-    const g = { ...spec, path: spec.path.replace(/^\/+|\/+$/g, '') };
+    const trim = (p: string) => p.replace(/^\/+|\/+$/g, '');
+    const g: GitLabFolderSpec = { ...spec, path: trim(spec.path) };
+    if (spec.rightPath !== undefined) {
+      g.rightPath = trim(spec.rightPath);
+      g.top = { path: g.path, rightPath: g.rightPath };
+    }
     const tab: FolderTab = {
       id: newId('fld'),
       kind: 'folder',
@@ -1478,9 +1494,11 @@ function tourDoc(name: string, text: string): DocState {
 
 /** GitLab のフォルダ比較：タブ名と、左右の表示用の文字列（プロジェクト@版:フォルダ） */
 export function gitlabFolderLabels(g: GitLabFolderSpec): { title: string; left: string; right: string } {
-  const name = basename(g.path) || basename(g.project);
-  const at = (ref: string) => `${g.project}@${ref.trim()}:${g.path || '/'}`;
-  return { title: `${name}（GitLab）`, left: at(g.leftRef), right: at(g.rightRef) };
+  const rp = g.rightPath ?? g.path;
+  const name = (p: string) => basename(p) || basename(g.project);
+  const at = (ref: string, p: string) => `${g.project}@${ref.trim()}:${p || '/'}`;
+  const title = rp === g.path ? `${name(g.path)}（GitLab）` : `${name(g.path)} ⇔ ${name(rp)}（GitLab）`;
+  return { title, left: at(g.leftRef, g.path), right: at(g.rightRef, rp) };
 }
 
 export function tabDirty(t: Tab): boolean {

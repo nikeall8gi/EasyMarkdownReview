@@ -188,7 +188,8 @@ describe('左右を個別に指定：ブランチを変えたとき', () => {
   });
   it('ファイルの一覧は、まだ選んでいなければ先頭のフォルダから（反対側のフォルダへは飛ばない）', () => {
     const of = f.slice(f.indexOf('async function openFiles'), f.indexOf('function closeFiles'));
-    expect(of).toContain('dir = parentFolder(side(k).path);');
+    // 選んだのがフォルダなら、そのフォルダの中から
+    expect(of).toContain('dir = side(k).dir ? side(k).path : parentFolder(side(k).path);');
     expect(of).not.toContain("side(k === 'l' ? 'r' : 'l').path");
   });
 });

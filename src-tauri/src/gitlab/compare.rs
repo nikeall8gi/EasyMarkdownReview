@@ -45,14 +45,17 @@ fn side(items: &[TreeItem], base: &str, opts: &FolderCompareOptions) -> (BTreeMa
 
 /// 両側のツリー一覧を比べる。base は比べるフォルダ（リポジトリの先頭なら空）。
 /// same：左右で中身がすべて同じフォルダ（中は読んでいない）。「同じフォルダ」として 1 行ずつ出す
-pub fn compare_trees(left: &[TreeItem], right: &[TreeItem], same: &[String], base: &str, opts: &FolderCompareOptions, roots: (String, String), elapsed_ms: u64) -> FolderCompareResult {
-    let (lmap, lids) = side(left, base, opts);
-    let (rmap, rids) = side(right, base, opts);
+/// bases：左右それぞれの比べるフォルダ（左右個別指定では別のフォルダ）。same：中身が同じフォルダ（比べるフォルダからの相対パス）
+pub fn compare_trees(left: &[TreeItem], right: &[TreeItem], same: &[String], bases: (&str, &str), opts: &FolderCompareOptions, roots: (String, String), elapsed_ms: u64) -> FolderCompareResult {
+    let (lmap, lids) = side(left, bases.0, opts);
+    let (rmap, rids) = side(right, bases.1, opts);
     let (mut entries, mut summary) = merge_entries(&lmap, &rmap, |key| Ok(lids.get(key) == rids.get(key)));
-    let prefix = if base.is_empty() { String::new() } else { format!("{}/", base) };
     let mut added = false;
-    for p in same {
-        let Some(rel) = p.strip_prefix(&prefix).filter(|r| !r.is_empty()) else { continue };
+    for rel in same {
+        let rel = rel.as_str();
+        if rel.is_empty() {
+            continue;
+        }
         // 比べないフォルダ（node_modules など）の中は出さない
         if rel.split('/').any(|seg| SKIP_DIRS.contains(&seg)) {
             continue;
@@ -173,7 +176,7 @@ mod tests {
             blob("docs/new/n.md", "n"),
             blob("docs/img.png", "p2"),
         ];
-        let r = compare_trees(&left, &right, &[], "docs", &FolderCompareOptions::default(), ("L".into(), "R".into()), 0);
+        let r = compare_trees(&left, &right, &[], ("docs", "docs"), &FolderCompareOptions::default(), ("L".into(), "R".into()), 0);
         assert_eq!(
             rows(&r),
             vec![
@@ -193,10 +196,28 @@ mod tests {
         // 中身の変わったフォルダ docs と、中身がすべて同じフォルダ docs/keep・docs/keep/deep（中は読んでいない）
         let left = vec![tree("docs"), blob("docs/a.md", "a1"), tree("docs/keep")];
         let right = vec![tree("docs"), blob("docs/a.md", "a2"), tree("docs/keep")];
-        let same = vec!["docs/keep".to_string(), "docs/node_modules/x".to_string(), "other/y".to_string()];
-        let r = compare_trees(&left, &right, &same, "docs", &FolderCompareOptions::default(), (String::new(), String::new()), 0);
+        let same = vec!["keep".to_string(), "node_modules/x".to_string(), String::new()];
+        let r = compare_trees(&left, &right, &same, ("docs", "docs"), &FolderCompareOptions::default(), (String::new(), String::new()), 0);
         assert_eq!(rows(&r), vec![("a.md".into(), false, EntryStatus::Different), ("keep".into(), true, EntryStatus::Identical)]);
         assert_eq!((r.summary.different, r.summary.identical), (1, 1));
+    }
+
+    /// 左右個別指定：左は docs/v1、右は manual/v2 のように別のフォルダを、それぞれからの相対パスで比べる
+    #[test]
+    fn different_folders_on_each_side() {
+        let left = vec![tree("docs/v1"), blob("docs/v1/a.md", "a1"), blob("docs/v1/same.md", "s"), blob("docs/v1/old.md", "o"), tree("docs/v1/keep")];
+        let right = vec![tree("manual/v2"), blob("manual/v2/a.md", "a2"), blob("manual/v2/same.md", "s"), blob("manual/v2/new.md", "n"), tree("manual/v2/keep")];
+        let r = compare_trees(&left, &right, &["keep".to_string()], ("docs/v1", "manual/v2"), &FolderCompareOptions::default(), (String::new(), String::new()), 0);
+        assert_eq!(
+            rows(&r),
+            vec![
+                ("a.md".into(), false, EntryStatus::Different),
+                ("keep".into(), true, EntryStatus::Identical),
+                ("new.md".into(), false, EntryStatus::RightOnly),
+                ("old.md".into(), false, EntryStatus::LeftOnly),
+                ("same.md".into(), false, EntryStatus::Identical),
+            ]
+        );
     }
 
     #[test]
@@ -241,7 +262,7 @@ mod tests {
         let left = vec![blob("README.md", "r"), blob("data.csv", "d1"), tree("node_modules"), blob("node_modules/x.md", "x")];
         let right = vec![blob("README.md", "r"), blob("data.csv", "d2"), tree("docs"), blob("docs/a.md", "a")];
         let opts = FolderCompareOptions { extensions: vec!["csv".into()], ..Default::default() };
-        let r = compare_trees(&left, &right, &[], "", &opts, (String::new(), String::new()), 0);
+        let r = compare_trees(&left, &right, &[], ("", ""), &opts, (String::new(), String::new()), 0);
         // node_modules は比べない・拡張子の指定（csv）に従う・フォルダは拡張子に関係なく出す
         assert_eq!(rows(&r), vec![("data.csv".into(), false, EntryStatus::Different), ("docs".into(), true, EntryStatus::RightOnly)]);
     }

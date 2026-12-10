@@ -768,22 +768,31 @@ impl Client {
         }
     }
 
-    /// 2 つの版（ブランチ・タグ・ハッシュ）の同じフォルダを比べる。ファイルの中身は blob の ID で比べる（中身は取得しない）
-    pub fn compare_folders(&self, project: &str, left_ref: &str, right_ref: &str, path: &str, opts: &FolderCompareOptions) -> Result<FolderCompareResult, ApiError> {
+    /// 2 つの版（ブランチ・タグ・ハッシュ）のフォルダを比べる。ファイルの中身は blob の ID で比べる（中身は取得しない）。
+    /// right_path を指定すると、右は別のフォルダと比べる（左右個別指定。None なら左と同じフォルダ）
+    pub fn compare_folders(&self, project: &str, left_ref: &str, right_ref: &str, path: &str, right_path: Option<&str>, opts: &FolderCompareOptions) -> Result<FolderCompareResult, ApiError> {
         let start = std::time::Instant::now();
         let path = check_path(path)?;
+        let rpath = match right_path {
+            Some(p) => check_path(p)?,
+            None => path.clone(),
+        };
         let sha = |r: &str| -> Result<String, ApiError> {
             let r = check_ref(r)?;
             Ok(if is_full_sha(r) { r.to_lowercase() } else { self.resolve(project, r)?.id })
         };
         let (l, r) = (sha(left_ref)?, sha(right_ref)?);
-        let (lt, rt, same) = self.folders_changed(project, &l, &r, &path)?;
+        let (lt, rt, same) = self.folders_changed(project, &l, &r, &path, &rpath)?;
         if lt.is_empty() && rt.is_empty() {
-            return Err(ApiError::from(if path.is_empty() { "左右どちらにもファイルがありません".to_string() } else { format!("左右どちらにもフォルダ「{}」がありません", path) }));
+            return Err(ApiError::from(match (path.is_empty(), path == rpath) {
+                (true, true) => "左右どちらにもファイルがありません".to_string(),
+                (_, true) => format!("左右どちらにもフォルダ「{}」がありません", path),
+                _ => format!("左のフォルダ「{}」・右のフォルダ「{}」のどちらにもファイルがありません", if path.is_empty() { "/" } else { &path }, if rpath.is_empty() { "/" } else { &rpath }),
+            }));
         }
         let project = check_project(project)?;
-        let roots = (doc_path(project, &l, &path), doc_path(project, &r, &path));
-        Ok(super::compare::compare_trees(&lt, &rt, &same, &path, opts, roots, start.elapsed().as_millis() as u64))
+        let roots = (doc_path(project, &l, &path), doc_path(project, &r, &rpath));
+        Ok(super::compare::compare_trees(&lt, &rt, &same, (&path, &rpath), opts, roots, start.elapsed().as_millis() as u64))
     }
 
     /// フォルダ比較で片側にしか無いフォルダの中のファイル（押したときだけ取る）。
@@ -806,15 +815,22 @@ impl Client {
     /// GitLab はフォルダにも中身から決まる ID を付けるので、左右で ID が同じフォルダは中身もすべて同じ。
     /// そのフォルダは中を読まずに「同じフォルダ」として返し、ID が違うフォルダだけ中へ進む。
     /// 要求は「変わったフォルダの数」くらいで済む（1 つずつ順番に送る。読んだ一覧はコミットごとに覚える）。
-    /// 返すもの：読んだフォルダの直下の項目（左・右）と、中身が同じフォルダのパス
-    fn folders_changed(&self, project: &str, left: &str, right: &str, base: &str) -> Result<(Vec<TreeItem>, Vec<TreeItem>, Vec<String>), ApiError> {
+    /// 左右で別のフォルダ（lbase・rbase）を比べるときは、それぞれのフォルダからの相対パスで突き合わせる。
+    /// 返すもの：読んだフォルダの直下の項目（左・右）と、中身が同じフォルダ（lbase からの相対パス）
+    fn folders_changed(&self, project: &str, left: &str, right: &str, lbase: &str, rbase: &str) -> Result<(Vec<TreeItem>, Vec<TreeItem>, Vec<String>), ApiError> {
         const STAGE: &str = "変わったフォルダを調べています";
         let level = |r: &str, dir: &str| match self.tree_level(project, r, dir) {
             Err(e) if e.status == Some(404) => Ok(Vec::new()),
             x => x,
         };
         let (mut lt, mut rt, mut same) = (Vec::new(), Vec::new(), Vec::new());
-        let mut todo = vec![base.to_string()];
+        let join = |b: &str, rel: &str| match (b.is_empty(), rel.is_empty()) {
+            (true, _) => rel.to_string(),
+            (_, true) => b.to_string(),
+            _ => format!("{}/{}", b, rel),
+        };
+        // lbase・rbase からの相対パスで、読むフォルダを順にたどる
+        let mut todo = vec![String::new()];
         // 調べたフォルダ。同じフォルダを二度調べない（GitLab がフォルダの指定を無視して同じ一覧を返しても、終わらなくなることはない）
         let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut done = 0u64;
@@ -827,18 +843,22 @@ impl Client {
                 continue;
             }
             // そのフォルダの直下の項目だけを見る（パスが合わない項目は GitLab の誤り）
-            let inside = |i: &TreeItem| i.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("") == dir;
-            let l: Vec<TreeItem> = level(left, &dir)?.into_iter().filter(inside).collect();
-            let r: Vec<TreeItem> = level(right, &dir)?.into_iter().filter(inside).collect();
+            let (ld, rd) = (join(lbase, &dir), join(rbase, &dir));
+            fn inside(d: &str) -> impl Fn(&TreeItem) -> bool + '_ {
+                move |i| i.path.rsplit_once('/').map(|(p, _)| p).unwrap_or("") == d
+            }
+            let l: Vec<TreeItem> = level(left, &ld)?.into_iter().filter(inside(&ld)).collect();
+            let r: Vec<TreeItem> = level(right, &rd)?.into_iter().filter(inside(&rd)).collect();
             let rm: std::collections::HashMap<&str, &TreeItem> = r.iter().map(|i| (i.name.as_str(), i)).collect();
             for li in l.iter().filter(|i| i.kind == "tree") {
                 // 比べないフォルダ（node_modules など）は中を読まない
                 if crate::docio::SKIP_DIRS.contains(&li.name.as_str()) {
                     continue;
                 }
+                let rel = join(&dir, &li.name);
                 match rm.get(li.name.as_str()) {
-                    Some(o) if o.kind == "tree" && !li.id.is_empty() && o.id == li.id => same.push(li.path.clone()),
-                    Some(o) if o.kind == "tree" => todo.push(li.path.clone()),
+                    Some(o) if o.kind == "tree" && !li.id.is_empty() && o.id == li.id => same.push(rel),
+                    Some(o) if o.kind == "tree" => todo.push(rel),
                     // 片側にしか無いフォルダは 1 行で出すので、中は読まない
                     _ => {}
                 }

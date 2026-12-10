@@ -124,8 +124,9 @@ export const api = {
   /** PC に保存した GitLab の一覧をすべて消す（戻り値は消した大きさ） */
   gitlabCacheClear: () => invoke<number>('gitlab_cache_clear'),
   /** 2 つの版の同じフォルダを比べる（path が空ならリポジトリ全体） */
-  gitlabCompareFolders: (project: string, leftRef: string, rightRef: string, path: string, options: FolderCompareOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
-    invoke<FolderCompareResult>('gitlab_compare_folders', { project, leftRef, rightRef, path, options, op, onProgress: progressChannel(onProgress) }),
+  /** rightPath：右は別のフォルダと比べる（左右個別指定。null なら左と同じフォルダ） */
+  gitlabCompareFolders: (project: string, leftRef: string, rightRef: string, path: string, rightPath: string | null, options: FolderCompareOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
+    invoke<FolderCompareResult>('gitlab_compare_folders', { project, leftRef, rightRef, path, rightPath, options, op, onProgress: progressChannel(onProgress) }),
   /** 片側にしか無いフォルダ（base からの相対パス rel）の中のファイル。left なら「左のみ」として返す */
   gitlabFolderFiles: (project: string, sha: string, base: string, rel: string, left: boolean, options: FolderCompareOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
     invoke<FolderEntry[]>('gitlab_folder_files', { project, sha, base, rel, left, options, op, onProgress: progressChannel(onProgress) }),

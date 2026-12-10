@@ -164,7 +164,10 @@
     collapsed = [];
     if (body) body.scrollTop = 0;
     await app.moveFolderCompare(tab.id, rel);
-    if (tab.gitlab) glPath = tab.gitlab.path;
+    if (tab.gitlab) {
+      glPath = tab.gitlab.path;
+      glRightPath = tab.gitlab.rightPath ?? '';
+    }
     // 上へ戻ったら、いま出てきたフォルダを選ぶ
     if (from) {
       const i = rows.findIndex((r) => r.e.isDir && r.e.relPath === from);
@@ -184,14 +187,21 @@
   // 入力中の値（Enter・再比較で確定）。画面はタブごとに作り直すので、開いたときの条件から始める
   const g0 = untrack(() => tab.gitlab);
   let glPath = $state(g0?.path ?? '');
+  /** 左右個別指定で、右は別のフォルダを比べているか（左右のフォルダ欄を分ける） */
+  const glSep = g0?.rightPath !== undefined;
+  let glRightPath = $state(g0?.rightPath ?? '');
   let glLeft = $state(g0?.leftRef ?? '');
   let glRight = $state(g0?.rightRef ?? '');
   function recompare() {
     const g = tab.gitlab;
     if (g) {
-      const next = { path: glPath.trim().replace(/^\/+|\/+$/g, ''), leftRef: glLeft.trim(), rightRef: glRight.trim() };
+      const trim = (p: string) => p.trim().replace(/^\/+|\/+$/g, '');
+      const next = { path: trim(glPath), leftRef: glLeft.trim(), rightRef: glRight.trim(), ...(glSep ? { rightPath: trim(glRightPath) } : {}) };
       glPath = next.path;
-      if (next.path !== g.path || next.leftRef !== g.leftRef || next.rightRef !== g.rightRef) {
+      if (glSep) glRightPath = next.rightPath!;
+      if (next.path !== g.path || next.leftRef !== g.leftRef || next.rightRef !== g.rightRef || (glSep && next.rightPath !== g.rightPath)) {
+        // フォルダを入力し直したら、［親フォルダ］で戻れるのはそのフォルダまで
+        if (glSep && (next.path !== g.path || next.rightPath !== g.rightPath)) g.top = { path: next.path, rightPath: next.rightPath! };
         Object.assign(g, next);
         tab.selected = 0;
         if (body) body.scrollTop = 0;
@@ -423,24 +433,28 @@
   {#if tab.gitlab}
     <div class="glbar">
       <span class="gproj" title="GitLab のプロジェクト"><Icon name="branch" size={14} />{tab.gitlab.project}</span>
-      <span class="gfield">
-        <label for="fc-glpath-{tab.id}">フォルダ</label>
-        <input id="fc-glpath-{tab.id}" class="input gpath" spellcheck="false" placeholder="空欄ならリポジトリ全体" title="比べるフォルダ（Enter で比較し直します）" bind:value={glPath} onkeydown={onGlKey} />
-      </span>
+      {#if !glSep}
+        <span class="gfield">
+          <label for="fc-glpath-{tab.id}">フォルダ</label>
+          <input id="fc-glpath-{tab.id}" class="input gpath" spellcheck="false" placeholder="空欄ならリポジトリ全体" title="比べるフォルダ（Enter で比較し直します）" bind:value={glPath} onkeydown={onGlKey} />
+        </span>
+      {/if}
       <span class="gfield">
         <label for="fc-glleft-{tab.id}" title="左（旧）のブランチ・コミット"><span class="lr">左</span></label>
         <GitLabRefPicker id="fc-glleft-{tab.id}" project={tab.gitlab.project} value={glLeft} fixed={glFixed} demo={!!tab.demo} label="左（旧）のブランチ・コミット" onpick={(r) => pickSide('l', r)} />
         {#if glSha?.l && !isSha(glLeft)}<code class="gsha" title={glSha.l}>{glSha.l.slice(0, 8)}</code>{/if}
+        {#if glSep}<input id="fc-glpath-{tab.id}" class="input gpath" spellcheck="false" placeholder="空欄ならリポジトリ全体" aria-label="左（旧）のフォルダ" title="左（旧）のフォルダ（Enter で比較し直します）" bind:value={glPath} onkeydown={onGlKey} />{/if}
       </span>
       <span class="gfield">
         <label for="fc-glright-{tab.id}" title="右（新）のブランチ・コミット"><span class="lr">右</span></label>
         <GitLabRefPicker id="fc-glright-{tab.id}" project={tab.gitlab.project} value={glRight} fixed={glFixed} demo={!!tab.demo} label="右（新）のブランチ・コミット" onpick={(r) => pickSide('r', r)} />
         {#if glSha?.r && !isSha(glRight)}<code class="gsha" title={glSha.r}>{glSha.r.slice(0, 8)}</code>{/if}
+        {#if glSep}<input id="fc-glrpath-{tab.id}" class="input gpath" spellcheck="false" placeholder="空欄ならリポジトリ全体" aria-label="右（新）のフォルダ" title="右（新）のフォルダ（Enter で比較し直します）" bind:value={glRightPath} onkeydown={onGlKey} />{/if}
       </span>
     </div>
   {/if}
   <div class="bar">
-    <button class="btn small" disabled={!canUp || tab.loading} title={canUp ? "親フォルダへ (Backspace)" : "ルートフォルダのため、これより上には戻れません"} onclick={() => move(null)}><Icon name="up" size={14} />親フォルダ</button>
+    <button class="btn small" disabled={!canUp || tab.loading} title={canUp ? "親フォルダへ (Backspace)" : glSep ? "左右個別指定で選んだフォルダより上には戻れません" : "ルートフォルダのため、これより上には戻れません"} onclick={() => move(null)}><Icon name="up" size={14} />親フォルダ</button>
     {#if !tab.gitlab}
       <div class="roots">
         <span class="root" title={tab.left}><span class="lr">左</span>{tab.left}</span>

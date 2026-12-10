@@ -339,10 +339,14 @@ function glCompareFolders(a: Record<string, unknown>, ids: string[]): FolderComp
   const [ls, rs] = [sha(String(a.leftRef)), sha(String(a.rightRef))];
   const tree = glTree;
   const base = String(a.path ?? '');
-  const pre = base ? `${base}/` : '';
+  // 左右個別指定：右は別のフォルダ（null なら左と同じ）
+  const rbase = a.rightPath == null ? base : String(a.rightPath);
   const wanted = (p: string) => glWanted(a, p);
-  const side = (t: Record<string, string>) => new Map(Object.entries(t).filter(([p, id]) => p.startsWith(pre) && (id === 'tree' || wanted(p))).map(([p, id]) => [p.slice(pre.length), id]));
-  const [L, R] = [side(tree(ls)), side(tree(rs))];
+  const side = (t: Record<string, string>, b: string) => {
+    const pre = b ? `${b}/` : '';
+    return new Map(Object.entries(t).filter(([p, id]) => p.startsWith(pre) && (id === 'tree' || wanted(p))).map(([p, id]) => [p.slice(pre.length), id]));
+  };
+  const [L, R] = [side(tree(ls), base), side(tree(rs), rbase)];
   if (L.size === 0 && R.size === 0) throw new Error(base ? `左右どちらにもフォルダ「${base}」がありません` : '左右どちらにもファイルがありません');
   const gone: string[] = [];
   const entries: FolderEntry[] = [];
@@ -358,8 +362,8 @@ function glCompareFolders(a: Record<string, unknown>, ids: string[]): FolderComp
     entries.push({ relPath: k, name, folder: i < 0 ? '' : k.slice(0, i), ext: isDir ? '' : (name.split('.').pop() ?? ''), isDir, status, left: l ? meta : null, right: r ? meta : null, message: null });
   }
   const n = (s: EntryStatus) => entries.filter((e) => e.status === s).length;
-  const root = (s: string) => `gitlab:${s}:${a.project}:${base}`;
-  return { leftRoot: root(ls), rightRoot: root(rs), entries, summary: { identical: n('identical'), different: n('different'), leftOnly: n('leftOnly'), rightOnly: n('rightOnly'), errors: 0 }, elapsedMs: 120 };
+  const root = (s: string, b: string) => `gitlab:${s}:${a.project}:${b}`;
+  return { leftRoot: root(ls, base), rightRoot: root(rs, rbase), entries, summary: { identical: n('identical'), different: n('different'), leftOnly: n('leftOnly'), rightOnly: n('rightOnly'), errors: 0 }, elapsedMs: 120 };
 }
 
 /** 模擬：PC に保存した GitLab の一覧の大きさ */

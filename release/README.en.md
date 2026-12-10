@@ -265,7 +265,8 @@ You can compare things that **differ in branch, file and commit on each side**, 
    - Choose ［ファイル］ by browsing folders; only the folders you open are read. Narrow by name with the box at the top, or use ［サブフォルダも検索］ (Search subfolders too) to search the whole branch. When you choose a file on the left and the right is empty, the same file is filled in on the right. On a side with no file chosen yet, the list opens at the top folder.
    - **Changing ［ブランチ］ empties the file and commit on that side.** Nothing from the previous branch is kept, so choose the file again.
    - ［コミット］ lists the commits on that branch that changed the file, newest first. The default is the latest. Drag the right edge of a column header to change the column width.
-3. Click ［比較］ (Compare). ［左右入れ替え］ (Swap sides) swaps the two sides.
+   - **Folders can be compared too.** Open a folder in the list and click **［このフォルダを選ぶ］ (Choose this folder)** to choose that folder instead of a file. At the top it means the whole repository. The two folders may have different names or locations. ［コミット］ lists the commits that changed the folder; if none is chosen, the latest of the branch is used.
+3. Click ［比較］ (Compare). When both sides are folders, the button becomes ［フォルダ比較］ (Folder compare) and opens the same screen as GitLab folder compare, matching files by their path relative to each folder. The left and right folders can be changed in the bar at the top. ［親フォルダ］ (Parent folder) goes back only as far as the chosen folders. ［左右入れ替え］ (Swap sides) swaps the two sides.
 
 **Drag the border between the two sides** to change their widths. Double-click to reset it. The same works in ［マージリクエスト］ (Merge requests). If long branch names are cut off in a list, widen the left side.
 
@@ -418,6 +419,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ### 1.7.0 (December 2026)
 
+- In ［左右個別指定］ (Choose each side) of GitLab, you can choose a branch and a folder on each side and compare the folders, even when the two folders are different
 - After choosing a merge request, click its title to open the merge request page of GitLab in the browser
 - Fixed the selection being invisible on changed lines in the text compare
 - For merge requests over GitLab's diff limit, GitLab is no longer asked to compute the diff; changed folders are checked from the start, so large merge requests open faster

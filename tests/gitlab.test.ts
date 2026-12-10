@@ -12,6 +12,7 @@ import type { GitLabMrChange } from '../src/lib/types';
 const SRC = import.meta.glob(
   [
     '../src/components/GitLabView.svelte',
+    '../src/components/GitLabFreeCompare.svelte',
     '../src/components/Tour.svelte',
     '../src/components/HelpView.svelte',
     '../src/components/StatusBar.svelte',
@@ -111,6 +112,16 @@ describe('GitLab の通信は Rust 側の承認を通す', () => {
 });
 
 describe('GitLab のフォルダ比較', () => {
+  it('左右個別指定：左右で別のフォルダを選んでフォルダ比較。右のフォルダを渡し、［親フォルダ］は選んだフォルダまで', () => {
+    expect(src('../src/lib/api.ts')).toContain("invoke<FolderCompareResult>('gitlab_compare_folders', { project, leftRef, rightRef, path, rightPath, options");
+    const st = src('../src/lib/state/app.svelte.ts');
+    expect(st).toContain("g.rightPath === undefined ? null : g.rightPath.trim()");
+    expect(st).toContain('t.gitlab.rightPath === undefined ? t.gitlab.path !== \'\' : !!t.gitlab.top && t.gitlab.path !== t.gitlab.top.path');
+    // 片側にしか無いフォルダの中は、その側のフォルダから取る
+    expect(st).toContain('(left ? g.path : (g.rightPath ?? g.path)).trim()');
+    expect(src('../src/components/GitLabFreeCompare.svelte')).toContain('rightRef: r.sha || r.ref, path: l.path, rightPath: r.path');
+  });
+
   it('比較の基準（Rust の doc_path と同じ形式）に相対パスをつなぐと、ファイルを開くパスになる', () => {
     const docs = `gitlab:${SHA}:grp/docs:docs`;
     expect(gitlabJoin(docs, 'z/b.md')).toBe(gitlabDocPath('grp/docs', SHA, 'docs/z/b.md'));
