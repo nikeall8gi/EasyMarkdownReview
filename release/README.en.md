@@ -421,6 +421,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ### 1.7.0 (December 2026)
 
+- Stopped WebView2, a Windows component, from fetching your account name and photo from a Microsoft server while the app is running
 - Added "このブランチのみ" (This branch only) to the file history and ［左右個別指定］ (Choose each side) of GitLab, to leave out the changes made on main even after merging main into the branch. It is on by default; clear it to see the whole history as before
 - In ［左右個別指定］ (Choose each side) of GitLab, the button for choosing a folder is easier to find, and ［選択］ (Choose) in the list picks a folder without opening it
 - In ［左右個別指定］ (Choose each side) of GitLab, you can choose a branch and a folder on each side and compare the folders, even when the two folders are different

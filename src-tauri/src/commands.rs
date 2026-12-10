@@ -18,10 +18,12 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 /// すべての WebView で共通にする WebView2 起動引数。
 /// ウィンドウごとに異なると WebView2 環境の作成に失敗するため、tauri.conf.json と一致させる（テストで検査）。
 /// - msSmartScreenProtection 無効化: 閲覧 URL を Microsoft へ送信させない
+/// - msOneAuthWAM・msForceOneAuthWAM 無効化: WebView2 が Windows のサインイン アカウントの名前と写真を
+///   substrate.office.com へ取りに行くのを止める（oneauth.dll を読み込ませない）。片方だけでは止まらない
 /// - バックグラウンド通信・コンポーネント更新・ドメイン信頼性レポートを無効化
 /// - プロキシを使わない: 画面はネットワークを使わないため。Windows のプロキシ自動構成スクリプト（PAC）を取りに行かせない
 ///   （GitLab 連携は Rust 側の WinHTTP が Windows のプロキシ設定をそのまま使うので影響しない）
-pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-domain-reliability --no-pings --no-proxy-server";
+pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msOneAuthWAM,msForceOneAuthWAM --disable-background-networking --disable-component-update --disable-domain-reliability --no-pings --no-proxy-server";
 
 pub struct AppState {
     pub settings: Mutex<Value>,

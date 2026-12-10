@@ -25,11 +25,13 @@ mise exec -- pnpm test:rust
 2. 別の PowerShell で監視を始める：
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\check-network.ps1 -Watch 60
+   powershell -ExecutionPolicy Bypass -File scripts\check-network.ps1 -Watch 120
    ```
 
 3. 監視中に、ファイルを開く・比較する・Mermaid 図を表示する・コメントを書き出す・取り込む、などを操作する。
 4. ループバック（127.0.0.1 / ::1）以外への接続が出たら失敗（終了コード 1）。原因を調べて直す。
+
+WebView2 は自動で更新され、新しい版が独自の通信を始めることがある。`msedgewebview2.exe` からの接続が出たら、`commands.rs` の `BROWSER_ARGS` と `tauri.conf.json` の `additionalBrowserArgs` に止める指定を足す（同じ値に保つ）。
 
 ## 3. 新しい通信が必要なとき
 
