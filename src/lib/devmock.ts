@@ -232,11 +232,13 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
     }
     case 'gitlab_resolve': {
       const r = String(a.gitRef);
-      const hit = r === 'main' || r === 'feature/keihi-v3' ? commits[0] : commits.find((c) => c.id.startsWith(r));
+      const hit = r === 'main' || r.startsWith('feature/') ? commits[0] : commits.find((c) => c.id.startsWith(r));
       if (!hit) throw new Error('見つかりません（プロジェクト名・パス・ハッシュ・番号を確認してください）');
       return hit;
     }
     case 'gitlab_file_commits':
+      // ［このブランチのみ］：main に無いのは最新の 1 件だけ（task-001 は 1 件も無い）
+      if (a.base) return { commits: a.gitRef === 'feature/task-001' ? [] : commits.slice(0, 1), hasMore: false };
       return { commits, hasMore: false };
     case 'gitlab_all_commits':
       return { commits, hasMore: false };

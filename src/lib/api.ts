@@ -100,8 +100,9 @@ export const api = {
   gitlabBranches: (project: string, search: string) => invoke<GitLabBranch[]>('gitlab_branches', { project, search }),
   gitlabTree: (project: string, gitRef: string, path: string) => invoke<GitLabTreeItem[]>('gitlab_tree', { project, gitRef, path }),
   gitlabResolve: (project: string, gitRef: string) => invoke<GitLabCommit>('gitlab_resolve', { project, gitRef }),
-  gitlabFileCommits: (project: string, gitRef: string, path: string, page: number) =>
-    invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_file_commits', { project, gitRef, path, page }),
+  /** base：このブランチに入っていないコミットだけ（［このブランチのみ］。null なら絞り込まない） */
+  gitlabFileCommits: (project: string, gitRef: string, path: string, page: number, base: string | null) =>
+    invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_file_commits', { project, gitRef, path, page, base }),
   gitlabAllCommits: (project: string, page: number) =>
     invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_all_commits', { project, page }),
   gitlabReadFile: (project: string, sha: string, path: string) => invoke<TextDoc>('gitlab_read_file', { project, sha, path }),

@@ -106,7 +106,7 @@ describe('ファイルの履歴：前のファイルの履歴を残さない', (
   it('履歴タブ：取得前に消し、待つ間に選び直したら古い結果を捨てる', () => {
     const g = src('components/GitLabView.svelte');
     expect(g).toContain('if (!more) clearHistory();');
-    expect(g).toContain("if (!r || tab.project !== project || tab.ref !== ref || tab.filePath.trim() !== path) return;");
+    expect(g).toContain("if (!r || tab.project !== project || tab.ref !== ref || tab.filePath.trim() !== path || histBase !== base) return;");
   });
   it('左右を個別に指定：同じく取得前に消し、古い結果を捨てる', () => {
     const f = src('components/GitLabFreeCompare.svelte');
