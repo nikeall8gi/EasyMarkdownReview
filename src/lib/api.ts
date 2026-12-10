@@ -117,6 +117,10 @@ export const api = {
     invoke<string[]>('gitlab_files', { project, gitRef, op, onProgress: progressChannel(onProgress) }),
   /** 番号 op の進み具合つきの取得を中止する（ほかの取得には影響しない） */
   gitlabCancel: (op: number) => invoke<void>('gitlab_cancel', { op }),
+  /** PC に保存した GitLab の一覧（キャッシュ）の大きさ・件数 */
+  gitlabCacheInfo: () => invoke<{ bytes: number; files: number; enabled: boolean; maxBytes: number }>('gitlab_cache_info'),
+  /** PC に保存した GitLab の一覧をすべて消す（戻り値は消した大きさ） */
+  gitlabCacheClear: () => invoke<number>('gitlab_cache_clear'),
   /** 2 つの版の同じフォルダを比べる（path が空ならリポジトリ全体） */
   gitlabCompareFolders: (project: string, leftRef: string, rightRef: string, path: string, options: FolderCompareOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
     invoke<FolderCompareResult>('gitlab_compare_folders', { project, leftRef, rightRef, path, options, op, onProgress: progressChannel(onProgress) }),

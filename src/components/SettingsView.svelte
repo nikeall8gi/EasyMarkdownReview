@@ -44,7 +44,25 @@
     api.integrationStatus().then((v) => (integ = v)).catch(() => {});
     api.networkStatus().then((v) => (net = v)).catch(() => {});
     api.defaultUserName().then((v) => (defaultUser = v)).catch(() => {});
+    api.gitlabCacheInfo().then((v) => (cache = v)).catch(() => {});
   });
+
+  // ---- GitLab のキャッシュ（PC に保存した一覧）
+  let cache = $state<{ bytes: number; files: number } | null>(null);
+  const mb = (b: number) => (b < 1024 * 1024 ? `${Math.ceil(b / 1024)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
+  async function clearCache() {
+    try {
+      const n = await api.gitlabCacheClear();
+      cache = await api.gitlabCacheInfo();
+      app.toast(`GitLab のキャッシュを消去しました（${mb(n)}）`, 'success', 3000);
+    } catch (e) {
+      app.toast(String(e), 'error');
+    }
+  }
+  async function setCache(on: boolean) {
+    s.gitlabCache = on;
+    await api.saveSettings($state.snapshot(app.settings)).catch(() => {});
+  }
 
   /** 分類のページを切り替える（1 ページに 1 分類だけを表示） */
   function scrollTo(id: string) {
@@ -239,6 +257,17 @@
             },
             'メモリ',
           )}
+        </div>
+        <div class="row">
+          <SettingsArt name="gitlab-cache" />
+          <div class="lbl">
+            <strong>GitLab のキャッシュ</strong>
+            <span>一度開いた MR・フォルダの一覧を PC に保存し、次から速く開く（壊れていたら取り直す）{#if cache}<span class="pcinfo">使用中：{mb(cache.bytes)}・{cache.files} 件</span>{/if}</span>
+          </div>
+          <div class="ctl">
+            <label class="switch"><input type="checkbox" checked={s.gitlabCache} onchange={(e) => setCache(e.currentTarget.checked)} /><span>{s.gitlabCache ? 'オン' : 'オフ'}</span></label>
+            <button class="btn small" disabled={!cache?.files} onclick={clearCache}><Icon name="trash" size={14} />消去</button>
+          </div>
         </div>
       </section>
       {/if}

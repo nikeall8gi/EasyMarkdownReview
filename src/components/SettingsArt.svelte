@@ -93,6 +93,15 @@
     <rect x="8" y="10" width="14" height="17" rx="2" fill="var(--bg2)" stroke="var(--fg3)" /><text x="10" y="40" font-size="8" fill="var(--fg3)">.md</text>
     <rect x="30" y="6" width="76" height="52" rx="4" fill="var(--bg2)" stroke="var(--stroke1)" />
     {#each ['左側として選択', '比較', 'プレビュー'] as t, i}<text x="38" y={22 + i * 14} font-size="9.5" fill={i === 1 ? 'var(--brand)' : 'var(--fg1)'}>{t}</text>{/each}
+  {:else if name === 'gitlab-cache'}
+    <!-- GitLab の一覧を PC に保存して、次は通信せずに開く -->
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <path d="M12 18l8-6 8 6v10H12z" fill="#fc6d26" opacity=".85" /><text x="8" y="44" font-size="8" fill="var(--fg2)">GitLab</text>
+    <path d="M34 24h16" stroke="var(--stroke1)" stroke-dasharray="3 2" stroke-width="1.5" /><path d="M47 20l4 4-4 4" fill="none" stroke="var(--stroke1)" stroke-width="1.5" />
+    <rect x="56" y="12" width="44" height="30" rx="3" fill="var(--bg2)" stroke="var(--stroke1)" />
+    {#each [18, 25, 32] as y}<rect x="61" {y} width="34" height="3" rx="1" fill="var(--stroke2)" />{/each}
+    <circle cx="96" cy="44" r="8" fill="#107c10" /><path d="M92 44l3 3 5-6" fill="none" stroke="#fff" stroke-width="1.8" />
+    <text x="58" y="56" font-size="8" fill="var(--fg2)">PC に保存</text>
   {:else if name === 'patch-rename'}
     <!-- 削除と追加 → 名前の変更 1 つ -->
     <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />

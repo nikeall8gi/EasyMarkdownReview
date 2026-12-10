@@ -117,6 +117,7 @@ pub async fn pick_paths(app: AppHandle, folder: bool, multiple: bool, title: Opt
 pub fn load_settings(state: State<'_, AppState>) -> Value {
     let v = store::load_settings();
     crate::limits::apply_settings(&v);
+    crate::gitlab::diskcache::apply_settings(&v);
     if let Ok(mut s) = state.settings.lock() {
         *s = v.clone();
     }
@@ -127,6 +128,7 @@ pub fn load_settings(state: State<'_, AppState>) -> Value {
 pub fn save_settings(state: State<'_, AppState>, settings: Value) -> Result<(), String> {
     store::save_json(&paths::settings_file(), &settings)?;
     crate::limits::apply_settings(&settings);
+    crate::gitlab::diskcache::apply_settings(&settings);
     if let Ok(mut s) = state.settings.lock() {
         *s = settings;
     }

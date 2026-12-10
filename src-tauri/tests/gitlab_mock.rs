@@ -598,6 +598,7 @@ fn start_on(port: u16, old_gitlab: bool) -> Server {
 fn start_with(l: TcpListener, old_gitlab: bool, redirect_port: u16) -> Server {
     // エラーログはテスト用の場所へ（ユーザーのデータフォルダに書かない）
     emr_lib::applog::use_dir(std::env::temp_dir().join(format!("emr-gitlab-mock-log-{}", std::process::id())));
+    no_disk_cache();
     let port = l.local_addr().unwrap().port();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let seen2 = seen.clone();
@@ -644,6 +645,13 @@ fn counter() -> (u16, Arc<AtomicUsize>) {
     (port, n)
 }
 
+/// ディスクのキャッシュは使わない（要求の回数を数えるテストがあるため。キャッシュそのものは diskcache.rs のテストで確かめる）。
+/// 念のため保存先もユーザーのデータフォルダではなく一時フォルダに
+fn no_disk_cache() {
+    emr_lib::gitlab::diskcache::use_dir(std::env::temp_dir().join(format!("emr-gitlab-mock-cache-{}", std::process::id())));
+    emr_lib::gitlab::diskcache::apply_settings(&serde_json::json!({ "gitlabCache": false }));
+}
+
 fn approved(port: u16) -> Approved {
     approve_with(&format!("http://127.0.0.1:{}", port), |_| true).unwrap().unwrap()
 }
@@ -654,6 +662,7 @@ fn client(port: u16) -> Client {
     let _ = std::fs::create_dir_all(&tmp);
     emr_lib::applog::use_dir(tmp.clone());
     http::use_route_file(tmp.join("gitlab-route.json"));
+    no_disk_cache();
     Client::new(approved(port), Auth::Token(TOKEN.into()))
 }
 

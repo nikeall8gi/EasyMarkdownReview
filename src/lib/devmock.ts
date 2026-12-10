@@ -254,6 +254,13 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
         { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-20T13:05:00+09:00', updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '' },
         { iid: 7, title: '用語集の追加', state: 'merged', sourceBranch: 'feature/glossary', targetBranch: 'main', author: { name: '鈴木 一郎', username: 'suzuki' }, createdAt: '2026-11-10T11:20:00+09:00', updatedAt: '2026-11-14T18:30:00+09:00', mergedAt: '2026-11-14T18:30:00+09:00', webUrl: '', userNotesCount: 12 },
       ];
+    case 'gitlab_cache_info':
+      return { bytes: mockCacheBytes, files: mockCacheBytes ? 42 : 0, enabled: settings.gitlabCache !== false, maxBytes: 256 * 1024 * 1024 };
+    case 'gitlab_cache_clear': {
+      const n = mockCacheBytes;
+      mockCacheBytes = 0;
+      return n;
+    }
     case 'gitlab_cancel':
       glCancelled.add(Number(a.op));
       return null;
@@ -350,6 +357,9 @@ function glCompareFolders(a: Record<string, unknown>, ids: string[]): FolderComp
   const root = (s: string) => `gitlab:${s}:${a.project}:${base}`;
   return { leftRoot: root(ls), rightRoot: root(rs), entries, summary: { identical: n('identical'), different: n('different'), leftOnly: n('leftOnly'), rightOnly: n('rightOnly'), errors: 0 }, elapsedMs: 120 };
 }
+
+/** 模擬：PC に保存した GitLab の一覧の大きさ */
+let mockCacheBytes = 3_400_000;
 
 export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 30));

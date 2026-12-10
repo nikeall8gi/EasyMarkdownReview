@@ -15,6 +15,7 @@ const SRC = import.meta.glob(
     '../src/components/Tour.svelte',
     '../src/components/HelpView.svelte',
     '../src/components/StatusBar.svelte',
+    '../src/components/SettingsView.svelte',
     '../src/lib/api.ts',
     '../src/lib/settings.ts',
     '../src/lib/state/app.svelte.ts',
@@ -201,5 +202,18 @@ describe('ツアー・ヘルプ・README', () => {
     }
     const rel = src('../release/README.md');
     for (const w of ['アクセストークン', 'ID とパスワード', '承認ダイアログ', 'マージリクエスト', 'フォルダツリー', 'read_api']) expect(rel).toContain(w);
+  });
+});
+
+describe('GitLab のキャッシュ（PC に保存した一覧）', () => {
+  it('既定はオン、設定に保存する', () => {
+    expect(defaultSettings().gitlabCache).toBe(true);
+    expect(mergeSettings({ gitlabCache: false }, '').gitlabCache).toBe(false);
+  });
+  it('設定の一般に、オン・オフと使用量・消去', () => {
+    const v = src('../src/components/SettingsView.svelte');
+    expect(v).toContain('<SettingsArt name="gitlab-cache" />');
+    expect(v).toContain('onclick={clearCache}');
+    expect(src('../src/lib/api.ts')).toContain("invoke<number>('gitlab_cache_clear')");
   });
 });

@@ -55,7 +55,7 @@ pub fn run() {
             focus_main(app);
         }))
         .plugin(tauri_plugin_dialog::init())
-        .manage(AppState { settings: Mutex::new({ let s = store::load_settings(); limits::apply_settings(&s); s }), launch: Mutex::new(Some(initial)), gitlab: Mutex::new(Default::default()) })
+        .manage(AppState { settings: Mutex::new({ let s = store::load_settings(); limits::apply_settings(&s); gitlab::diskcache::apply_settings(&s); s }), launch: Mutex::new(Some(initial)), gitlab: Mutex::new(Default::default()) })
         .on_window_event(|window, event| {
             // メインウィンドウを閉じたらポップアップも閉じてプロセスを終了
             if window.label() == "main" {
@@ -118,6 +118,8 @@ pub fn run() {
             gitlab::cmd::gitlab_compare_folders,
             gitlab::cmd::gitlab_files,
             gitlab::cmd::gitlab_cancel,
+            gitlab::cmd::gitlab_cache_info,
+            gitlab::cmd::gitlab_cache_clear,
         ])
         .run(tauri::generate_context!())
         .expect("EasyMarkdownReview の起動に失敗しました");

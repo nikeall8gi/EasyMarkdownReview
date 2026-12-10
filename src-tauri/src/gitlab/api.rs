@@ -412,6 +412,11 @@ fn next_page_token(r: &Response) -> Option<String> {
 /// コミットのハッシュで指定したフォルダの一覧は変わらないので覚えておき、同じ要求を GitLab に二度送らない
 /// （キー：接続先・プロジェクト・ハッシュ・フォルダ・サブフォルダまでか）
 static TREE_CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<Vec<TreeItem>>>>> = std::sync::Mutex::new(None);
+/// 起動中に覚えたフォルダの一覧を忘れる（キャッシュの消去）
+pub fn clear_memory_cache() {
+    *TREE_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// 覚えておく項目数の上限（超えたら忘れる）
 const TREE_CACHE_MAX: usize = 400_000;
 /// keyset のページ分けが正しく動かない接続先（次のページに同じ項目が返ってくる GitLab の不具合）。
@@ -645,14 +650,41 @@ impl Client {
         is_full_sha(git_ref).then(|| format!("{}|{}|{}|{}|{}", self.approved.base().as_str(), project, git_ref.to_lowercase(), path, recursive))
     }
 
+    /// 覚えておいたフォルダの一覧（起動中はメモリ、無ければ PC に保存したもの。壊れていたら使わない）
     fn cached(key: &Option<String>) -> Option<Vec<TreeItem>> {
         let k = key.as_ref()?;
-        let c = TREE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        c.as_ref()?.get(k).map(|v| v.as_ref().clone())
+        {
+            let c = TREE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(v) = c.as_ref().and_then(|m| m.get(k)) {
+                return Some(v.as_ref().clone());
+            }
+        }
+        let dk = format!("tree|{}", k);
+        let raw = super::diskcache::get(&dk)?;
+        match serde_json::from_slice::<Vec<(String, String, String, String)>>(&raw) {
+            Ok(v) => {
+                let items: Vec<TreeItem> = v.into_iter().map(|(name, path, kind, id)| TreeItem { name, path, kind, id }).collect();
+                Self::remember_mem(k.clone(), &items);
+                Some(items)
+            }
+            Err(_) => {
+                super::diskcache::invalidate(&dk);
+                None
+            }
+        }
     }
 
+    /// 覚えておく（メモリと、PC への保存）
     fn remember(key: Option<String>, items: &[TreeItem]) {
         let Some(k) = key else { return };
+        let packed: Vec<(&str, &str, &str, &str)> = items.iter().map(|i| (i.name.as_str(), i.path.as_str(), i.kind.as_str(), i.id.as_str())).collect();
+        if let Ok(b) = serde_json::to_vec(&packed) {
+            super::diskcache::put(&format!("tree|{}", k), &b);
+        }
+        Self::remember_mem(k, items);
+    }
+
+    fn remember_mem(k: String, items: &[TreeItem]) {
         let mut c = TREE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
         let map = c.get_or_insert_with(Default::default);
         let held: usize = map.values().map(|v| v.len()).sum();
@@ -935,6 +967,17 @@ impl Client {
         if !is_full_sha(&base) || !is_full_sha(&head) {
             return Err(ApiError::from("マージリクエストのハッシュが正しくありません".to_string()));
         }
+        // 2 つのコミットが前と同じなら、変更ファイルの一覧も同じ。PC に保存したものを使い、GitLab に取りに行かない
+        let ck = format!("mrchanges|{}|{}|{}|{}", self.approved.base().as_str(), p, base, head);
+        if let Some(raw) = super::diskcache::get(&ck) {
+            match serde_json::from_slice::<Vec<(String, String, bool, bool, bool)>>(&raw) {
+                Ok(v) => {
+                    let changes = v.into_iter().map(|(old_path, new_path, new_file, renamed_file, deleted_file)| MrChange { old_path, new_path, new_file, renamed_file, deleted_file }).collect();
+                    return Ok(MergeRequestDetail { mr, base_sha: base, head_sha: head, changes });
+                }
+                Err(_) => super::diskcache::invalidate(&ck),
+            }
+        }
         // 変更ファイルの一覧。差分の計算でサーバーが失敗する（大きな MR・タイムアウトなど）ことがあるため、
         // 1) /diffs（15.7 以降。1 ページを小さく）→ 2) /changes（15.7 より前）→ 3) 分岐点 ⇔ 最新 の compare の順に試す
         //    /diffs は 1 ページ 100 件で取り、古い GitLab（30 件を超えると HTTP 500）なら 20 件で取り直す
@@ -958,6 +1001,10 @@ impl Client {
             Err(e) => return Err(e),
         };
         let changes = if mr_truncated(mr.changes_count.as_deref(), changes.len()) { self.changes_by_tree(project, &base, &head)? } else { changes };
+        let packed: Vec<(&str, &str, bool, bool, bool)> = changes.iter().map(|c| (c.old_path.as_str(), c.new_path.as_str(), c.new_file, c.renamed_file, c.deleted_file)).collect();
+        if let Ok(b) = serde_json::to_vec(&packed) {
+            super::diskcache::put(&ck, &b);
+        }
         Ok(MergeRequestDetail { mr, base_sha: base, head_sha: head, changes })
     }
 

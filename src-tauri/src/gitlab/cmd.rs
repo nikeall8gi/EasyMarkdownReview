@@ -312,3 +312,16 @@ pub async fn gitlab_compare_folders(
 ) -> Result<FolderCompareResult, String> {
     run_progress(app, "gitlab_compare_folders", op, on_progress, move |c| c.compare_folders(&project, &left_ref, &right_ref, &path, &options)).await
 }
+
+/// PC に保存した GitLab の一覧（キャッシュ）の大きさ・件数
+#[tauri::command]
+pub fn gitlab_cache_info() -> super::diskcache::CacheInfo {
+    super::diskcache::info()
+}
+
+/// PC に保存した GitLab の一覧（キャッシュ）をすべて消す。戻り値は消した大きさ（バイト）
+#[tauri::command]
+pub fn gitlab_cache_clear() -> u64 {
+    api::clear_memory_cache();
+    super::diskcache::clear()
+}

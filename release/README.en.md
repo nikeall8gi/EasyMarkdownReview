@@ -330,7 +330,7 @@ Open with ［ツール］ (Tools) → ［設定］ (Settings) or `Ctrl+,` and ch
 
 | Page | Main contents |
 | --- | --- |
-| 一般 (General) | User name (default comment author), edit mode, theme (default light; dark or follow Windows also available), memory (standard 8 GB / large 16 GB or more) |
+| 一般 (General) | User name (default comment author), edit mode, theme (default light; dark or follow Windows also available), memory (standard 8 GB / large 16 GB or more), GitLab cache (on/off, size, clear) |
 | コメント分類 (Comment categories) | Category names, colors and order |
 | 過去の指摘 (Earlier comments) | Whether to search for earlier review files on open, the folder to save to and search, which side to attach to in a comparison (old / new) |
 | 表示・フォント (Display and fonts) | Fonts and sizes for the UI, text and preview (default Meiryo UI 14 / Cascadia Mono 15 / メイリオ 15; each list previews its fonts, and fonts not on this PC cannot be chosen), wrapping, showing line numbers, whitespace and line breaks, and which bars are shown |
@@ -381,7 +381,8 @@ You can also change text size with `Ctrl` + mouse wheel, or `Ctrl+=` / `Ctrl+-` 
 | Remembered "Select as left" | `%LOCALAPPDATA%\EasyMarkdownReview\select_left.txt` |
 | Error log | `%LOCALAPPDATA%\EasyMarkdownReview\logs\error.log`. Written only when an error occurs, and moved to `error.old.log` when it exceeds 1 MB. Open it from ［設定］ (Settings) → ［バージョン情報］ (About) |
 | GitLab access token | Windows Credential Manager ("EasyMarkdownReview:gitlab:…") |
-| Proxy that reached GitLab | `%LOCALAPPDATA%EasyMarkdownReviewgitlab-route.json`. Only the proxy address, no credentials. Delete it to search again on the next request |
+| Proxy that reached GitLab | `%LOCALAPPDATA%\EasyMarkdownReview\gitlab-route.json`. Only the proxy address, no credentials. Delete it to search again on the next request |
+| GitLab cache | `%LOCALAPPDATA%\EasyMarkdownReview\cache\gitlab\`. Lists of changed files and folders for merge requests you have opened (file names and paths only, no file contents). Only entries for the same commit hashes are used, so an old list is never shown. Damaged entries are deleted and fetched again automatically. Up to 256 MB (standard) or 1 GB (large), removing the oldest first. Clear it in ［設定］ (Settings) → ［一般］ (General) |
 
 Everything is stored only on your own PC. GitLab passwords are not saved. Tokens, passwords and document text are never written to the error log.
 
@@ -417,6 +418,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ### 1.7.0 (December 2026)
 
+- Lists of changed files and folders for merge requests you have opened are saved on your PC, so they open at once next time without asking GitLab. Damaged entries are fetched again automatically, and the cache can be cleared in ［設定］ (Settings) → ［一般］ (General)
 - The notice for merge requests over GitLab's diff limit now makes clear that the limit can be the number of lines or the size, not only the number of files
 - When choosing a merge request with many changes, the previous one no longer stays on screen until loading finishes. It is selected at once and the right side shows that it is loading
 - Fixed the whole text in a Mermaid box (such as a note) turning red when a line was added; only the changed characters are marked. In the strike-through view, removed characters are also shown in the diagram with a strike-through
