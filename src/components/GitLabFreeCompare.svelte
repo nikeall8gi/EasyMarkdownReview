@@ -14,7 +14,7 @@
   import { app, type GitLabFreeSide, type GitLabTab } from '../lib/state/app.svelte';
   import { extMatches, nameMatcher, isMarkdownName } from '../lib/fileFilter';
   import type { GitLabCommit, GitLabTreeItem } from '../lib/types';
-  import { parentFolder } from '../lib/gitlabFolder';
+  import { folderRef, parentFolder } from '../lib/gitlabFolder';
   import { SAMPLE_FILE_HISTORY } from '../lib/gitlabSample';
   import type { LoadProgress as Progress } from '../lib/progress';
   import GitLabRefPicker from './GitLabRefPicker.svelte';
@@ -336,8 +336,10 @@
     if (!ready || !tab.free) return;
     const { l, r } = tab.free;
     if (folders) {
+      // 最新のコミットのままならブランチ名で開く（比較の画面でどのブランチか分かるように。中身は同じ）
+      const at = (k: Key) => folderRef(side(k), commits[k]);
       if (tab.demo) return app.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
-      await app.openGitLabFolderCompare({ project: tab.project, leftRef: l.sha || l.ref, rightRef: r.sha || r.ref, path: l.path, rightPath: r.path });
+      await app.openGitLabFolderCompare({ project: tab.project, leftRef: at('l'), rightRef: at('r'), path: l.path, rightPath: r.path });
       return;
     }
     busy = 'ファイルを取得中';
@@ -434,7 +436,7 @@
         <div class="field top">
           <span class="flabel">コミット</span>
           <div class="hist">
-            <table class="commits" style:width="max(100%, {28 + freeCols.reduce((a, w) => a + (w || 220), 0)}px)">
+            <table class="commits" style:width="max(100%, {28 + freeCols.reduce((a, w) => a + (w || 120), 0)}px)">
               <colgroup><col style:width="28px" />{#each freeCols as w}<col style:width={w ? `${w}px` : null} />{/each}</colgroup>
               <thead><tr><th></th><th>ハッシュ{@render grip('free.hash')}</th><th>日時{@render grip('free.date')}</th><th>作成者{@render grip('free.author')}</th><th>内容{@render grip('free.text')}</th></tr></thead>
               <tbody>

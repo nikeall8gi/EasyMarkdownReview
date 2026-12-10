@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { displayPath, gitlabDocPath, isGitlabPath, NULL_SHA, parseGitlabDocPath, shortName } from '../src/lib/api';
 import { changeKind, changeLabel, csvCell, mrChangesCsv, mrCsvFileName } from '../src/lib/gitlabCsv';
-import { gitlabJoin, mrCompareFolder, rootSha } from '../src/lib/gitlabFolder';
+import { folderRef, gitlabJoin, mrCompareFolder, rootSha } from '../src/lib/gitlabFolder';
 import { defaultSettings, GITLAB_SPLIT_DEFAULT, mergeSettings } from '../src/lib/settings';
 import type { GitLabMrChange } from '../src/lib/types';
 
@@ -119,7 +119,7 @@ describe('GitLab のフォルダ比較', () => {
     expect(st).toContain('t.gitlab.rightPath === undefined ? t.gitlab.path !== \'\' : !!t.gitlab.top && t.gitlab.path !== t.gitlab.top.path');
     // 片側にしか無いフォルダの中は、その側のフォルダから取る
     expect(st).toContain('(left ? g.path : (g.rightPath ?? g.path)).trim()');
-    expect(src('../src/components/GitLabFreeCompare.svelte')).toContain('rightRef: r.sha || r.ref, path: l.path, rightPath: r.path');
+    expect(src('../src/components/GitLabFreeCompare.svelte')).toContain("rightRef: at('r'), path: l.path, rightPath: r.path");
   });
 
   it('比較の基準（Rust の doc_path と同じ形式）に相対パスをつなぐと、ファイルを開くパスになる', () => {
@@ -234,5 +234,15 @@ describe('GitLab のキャッシュ（PC に保存した一覧）', () => {
     expect(v).toContain('<SettingsArt name="gitlab-cache" />');
     expect(v).toContain('onclick={clearCache}');
     expect(src('../src/lib/api.ts')).toContain("invoke<number>('gitlab_cache_clear')");
+  });
+});
+
+describe('左右個別指定のフォルダ比較', () => {
+  const commits = [{ id: 'new' }, { id: 'old' }];
+  it('最新のままならブランチ名、古いコミットを選んでいればハッシュで開く', () => {
+    expect(folderRef({ ref: 'main', sha: 'new' }, commits)).toBe('main');
+    expect(folderRef({ ref: 'main', sha: 'old' }, commits)).toBe('old');
+    expect(folderRef({ ref: 'main', sha: '' }, [])).toBe('main');
+    expect(folderRef({ ref: 'main', sha: 'x' }, [])).toBe('x');
   });
 });
