@@ -141,12 +141,26 @@ function collect(root: ParentNode): Side {
     add({ key: e.key, label: lbl ? labelOf(lbl) : '', els: lbl ? [p, lbl] : [p], texts: lbl ? textEls(lbl) : [], edge: true, pair: e.pair });
   });
   const texts: Item[] = [];
+  /** 1 つの枠（注釈の箱など）に入った複数行の文字は、まとめて 1 つにする（行が増えても枠ごと「追加」にしない） */
+  const byFrame = new Map<Element, Item>();
   root.querySelectorAll('foreignObject, text').forEach((t) => {
     if (used.has(t) || t.closest(AUTO_TEXT) || (isText(t) && t.closest('foreignObject'))) return;
     const label = norm(t.textContent);
     if (!label) return;
     const role = roleOf(t);
-    texts.push({ key: `${role}\u0000${label}`, label, els: targetsOf(t, root), texts: [t], edge: false, role });
+    const els = targetsOf(t, root);
+    const g = els[0] !== t && els.length === 1 ? els[0] : null;
+    const one = g && Array.from(g.children).filter((c) => SHAPES.has(c.tagName.toLowerCase())).length === 1;
+    const same = one ? byFrame.get(g) : undefined;
+    if (same && same.role === role) {
+      same.label += ` / ${label}`;
+      same.key = `${role}\u0000${same.label}`;
+      same.texts.push(t);
+      return;
+    }
+    const it: Item = { key: `${role}\u0000${label}`, label, els, texts: [t], edge: false, role };
+    if (one) byFrame.set(g, it);
+    texts.push(it);
   });
   return { keyed, texts };
 }
@@ -299,8 +313,19 @@ function pushRange(out: Range[], s: string, from: number, to: number) {
   if (from < to && !BLANK.test(s.slice(from, to))) out.push([from, to]);
 }
 
+/** 消えた文字と、新しい文字列の中でそれがあった位置（見え消しで取り消し線つきで差し込む） */
+export interface DelAt {
+  pos: number;
+  text: string;
+}
+
+function pushDelAt(out: DelAt[], pos: number, text: string) {
+  const t = text.trim();
+  if (t && !BLANK.test(t)) out.push({ pos, text: t });
+}
+
 /** 1 行（または数行のまとまり）の中を単語で突き合わせる。off は文字列全体での位置 */
-function wordRanges(a: string, b: string, offA: number, offB: number, del: Range[], ins: Range[], A: string, B: string) {
+function wordRanges(a: string, b: string, offA: number, offB: number, del: Range[], ins: Range[], A: string, B: string, delAt: DelAt[]) {
   const ta = tokenize(a);
   const tb = tokenize(b);
   const ops = diffSeq(
@@ -317,13 +342,18 @@ function wordRanges(a: string, b: string, offA: number, offB: number, del: Range
     while (s1 < e1 && s2 < e2 && a[e1 - 1] === b[e2 - 1]) e1--, e2--;
     pushRange(del, A, offA + s1, offA + e1);
     pushRange(ins, B, offB + s2, offB + e2);
+    pushDelAt(delAt, offB + s2, a.slice(s1, e1));
   });
 }
 
-/** 旧・新の文字列のうち、変わった文字の範囲（[始め, 終わり)）。行で突き合わせ、変わった行の中は単語で、さらに前後の同じ文字を除いて細かくする */
-export function textDiffRanges(a: string, b: string): { del: Range[]; ins: Range[] } {
+/**
+ * 旧・新の文字列のうち、変わった文字の範囲（[始め, 終わり)）。行で突き合わせ、変わった行の中は単語で、さらに前後の同じ文字を除いて細かくする。
+ * delAt は消えた文字と、新しい文字列の中の位置
+ */
+export function textDiffRanges(a: string, b: string): { del: Range[]; ins: Range[]; delAt: DelAt[] } {
   const del: Range[] = [];
   const ins: Range[] = [];
+  const delAt: DelAt[] = [];
   const la = a.split('\n');
   const lb = b.split('\n');
   const starts = (ls: string[]) => {
@@ -337,14 +367,17 @@ export function textDiffRanges(a: string, b: string): { del: Range[]; ins: Range
   eachHunk(diffSeq(la, lb), (as, ae, bs, be) => {
     // まるごと増えた・消えた行は行ごと
     if (as === ae) for (let i = bs; i < be; i++) pushRange(ins, b, sb[i], sb[i] + lb[i].length);
-    else if (bs === be) for (let i = as; i < ae; i++) pushRange(del, a, sa[i], sa[i] + la[i].length);
-    else {
+    else if (bs === be) {
+      for (let i = as; i < ae; i++) pushRange(del, a, sa[i], sa[i] + la[i].length);
+      // 消えた行は、新しい文字列の次の行の頭（最後なら末尾）に置く
+      pushDelAt(delAt, bs < lb.length ? sb[bs] : b.length, la.slice(as, ae).join(' '));
+    } else {
       const ea = sa[ae - 1] + la[ae - 1].length;
       const eb = sb[be - 1] + lb[be - 1].length;
-      wordRanges(a.slice(sa[as], ea), b.slice(sb[bs], eb), sa[as], sb[bs], del, ins, a, b);
+      wordRanges(a.slice(sa[as], ea), b.slice(sb[bs], eb), sa[as], sb[bs], del, ins, a, b, delAt);
     }
   });
-  return { del, ins };
+  return { del, ins, delAt };
 }
 
 interface TextRun {
@@ -373,44 +406,71 @@ function textRuns(els: Element[]): { text: string; runs: TextRun[] } {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-/** 文字の範囲を印の要素（SVG の文字なら tspan、HTML なら span）で包む */
-function wrapRanges(runs: TextRun[], ranges: Range[], cls: string): number {
+/**
+ * 文字の範囲を印の要素（SVG の文字なら tspan、HTML なら span）で包む。
+ * dels があれば、消えた文字をその位置に取り消し線の印で差し込む（見え消し）
+ */
+function wrapRanges(runs: TextRun[], ranges: Range[], cls: string, dels: DelAt[] = [], delCls = ''): number {
   let n = 0;
-  for (const { node, start } of runs) {
+  // 消えた文字は、その位置を含む（または末尾に接する）最初の文字のかたまりに置く
+  const home = dels.map((d) => {
+    const i = runs.findIndex((r) => d.pos <= r.start + r.node.data.length);
+    return i < 0 ? runs.length - 1 : i;
+  });
+  runs.forEach(({ node, start }, ri) => {
     const end = start + node.data.length;
-    const local = ranges
-      .map(([s, e]) => [Math.max(s, start) - start, Math.min(e, end) - start] as Range)
-      .filter(([s, e]) => s < e && !BLANK.test(node.data.slice(s, e)));
-    if (!local.length) continue;
+    type Piece = { s: number; e: number; del?: string };
+    const local: Piece[] = ranges
+      .map(([s, e]) => ({ s: Math.max(s, start) - start, e: Math.min(e, end) - start }))
+      .filter(({ s, e }) => s < e && !BLANK.test(node.data.slice(s, e)));
+    dels.forEach((d, i) => {
+      if (home[i] !== ri) return;
+      const p = Math.min(Math.max(d.pos - start, 0), node.data.length);
+      local.push({ s: p, e: p, del: d.text });
+    });
+    if (!local.length) return;
+    // 同じ位置では、消えた文字を先に（~~旧~~新 の順）
+    local.sort((x, y) => x.s - y.s || (x.del !== undefined ? -1 : 0) - (y.del !== undefined ? -1 : 0));
     const parent = node.parentNode as Element | null;
-    if (!parent) continue;
+    if (!parent) return;
     const doc = node.ownerDocument;
     const svg = parent.namespaceURI === SVG_NS;
     const frag = doc.createDocumentFragment();
-    let pos = 0;
-    for (const [s, e] of local) {
-      if (s > pos) frag.append(doc.createTextNode(node.data.slice(pos, s)));
+    const mark = (text: string, c: string) => {
       const w = svg ? doc.createElementNS(SVG_NS, 'tspan') : doc.createElement('span');
-      w.setAttribute('class', cls);
-      w.textContent = node.data.slice(s, e);
+      w.setAttribute('class', c);
+      w.textContent = text;
       frag.append(w);
-      pos = e;
       n++;
+    };
+    let pos = 0;
+    for (const pc of local) {
+      if (pc.s > pos) frag.append(doc.createTextNode(node.data.slice(pos, pc.s)));
+      pos = Math.max(pos, pc.s);
+      if (pc.del !== undefined) mark(pc.del, delCls);
+      else if (pc.e > pos) {
+        mark(node.data.slice(pos, pc.e), cls);
+        pos = pc.e;
+      }
     }
     if (pos < node.data.length) frag.append(doc.createTextNode(node.data.slice(pos)));
     parent.replaceChild(frag, node);
-  }
+  });
   return n;
 }
 
-/** 文字が変わった図形の、変わった文字だけに印を付ける（side の側の図に付ける）。戻り値は付けた数 */
-export function applyTextDiff(pairs: TextPair[], side: 'old' | 'new'): number {
+/**
+ * 文字が変わった図形の、変わった文字だけに印を付ける（side の側の図に付ける）。戻り値は付けた数。
+ * showDeleted（見え消し）なら、新しい図に消えた文字も取り消し線で差し込む
+ */
+export function applyTextDiff(pairs: TextPair[], side: 'old' | 'new', showDeleted = false): number {
   let n = 0;
   for (const p of pairs) {
     const a = textRuns(p.old);
     const b = textRuns(p.new);
     const r = textDiffRanges(a.text, b.text);
-    n += side === 'new' ? wrapRanges(b.runs, r.ins, TEXT_MARK_CLASS.ins) : wrapRanges(a.runs, r.del, TEXT_MARK_CLASS.del);
+    if (side === 'old') n += wrapRanges(a.runs, r.del, TEXT_MARK_CLASS.del);
+    else n += wrapRanges(b.runs, r.ins, TEXT_MARK_CLASS.ins, showDeleted ? r.delAt : [], TEXT_MARK_CLASS.del);
   }
   return n;
 }

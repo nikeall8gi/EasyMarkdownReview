@@ -93,6 +93,40 @@
     <rect x="8" y="10" width="14" height="17" rx="2" fill="var(--bg2)" stroke="var(--fg3)" /><text x="10" y="40" font-size="8" fill="var(--fg3)">.md</text>
     <rect x="30" y="6" width="76" height="52" rx="4" fill="var(--bg2)" stroke="var(--stroke1)" />
     {#each ['左側として選択', '比較', 'プレビュー'] as t, i}<text x="38" y={22 + i * 14} font-size="9.5" fill={i === 1 ? 'var(--brand)' : 'var(--fg1)'}>{t}</text>{/each}
+  {:else if name === 'gitlab-cache'}
+    <!-- GitLab の一覧を PC に保存して、次は通信せずに開く -->
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <path d="M12 18l8-6 8 6v10H12z" fill="#fc6d26" opacity=".85" /><text x="8" y="44" font-size="8" fill="var(--fg2)">GitLab</text>
+    <path d="M34 24h16" stroke="var(--stroke1)" stroke-dasharray="3 2" stroke-width="1.5" /><path d="M47 20l4 4-4 4" fill="none" stroke="var(--stroke1)" stroke-width="1.5" />
+    <rect x="56" y="12" width="44" height="30" rx="3" fill="var(--bg2)" stroke="var(--stroke1)" />
+    {#each [18, 25, 32] as y}<rect x="61" {y} width="34" height="3" rx="1" fill="var(--stroke2)" />{/each}
+    <circle cx="96" cy="44" r="8" fill="#107c10" /><path d="M92 44l3 3 5-6" fill="none" stroke="#fff" stroke-width="1.8" />
+    <text x="58" y="56" font-size="8" fill="var(--fg2)">PC に保存</text>
+  {:else if name === 'patch-rename'}
+    <!-- 削除と追加 → 名前の変更 1 つ -->
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <path d="M10 14h22l6 6v28H10z" fill="var(--bg2)" stroke="var(--stroke1)" /><text x="13" y="58" font-size="8" fill="var(--fg2)">旧.md</text>
+    <path d="M74 14h22l6 6v28H74z" fill="var(--bg2)" stroke="var(--brand)" /><text x="77" y="58" font-size="8" fill="var(--fg2)">新.md</text>
+    {#each [24, 31, 38] as y}<rect x="14" {y} width="18" height="3" rx="1" fill="var(--stroke1)" /><rect x="78" {y} width={y === 31 ? 12 : 18} height="3" rx="1" fill={y === 31 ? '#d13438' : 'var(--stroke1)'} />{/each}
+    <path d="M44 31h22" stroke="var(--brand)" stroke-width="1.8" /><path d="M62 27l5 4-5 4" fill="none" stroke="var(--brand)" stroke-width="1.8" />
+    <text x="55" y="24" font-size="8" text-anchor="middle" font-weight="600" fill="var(--brand)">rename</text>
+  {:else if name === 'patch-binary'}
+    <!-- 画像 → GIT binary patch の行 -->
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <rect x="10" y="16" width="30" height="30" rx="3" fill="var(--bg2)" stroke="var(--stroke1)" />
+    <circle cx="19" cy="25" r="3" fill="#e0b400" /><path d="M12 43l9-10 6 6 4-4 8 8z" fill="#4caf2e" />
+    <path d="M44 31h10" stroke="var(--fg3)" stroke-width="1.5" /><path d="M51 27l4 4-4 4" fill="none" stroke="var(--fg3)" stroke-width="1.5" />
+    <text x="59" y="20" font-size="7" font-weight="600" fill="var(--fg1)">GIT binary</text>
+    {#each [28, 36, 44] as y, i}<text x="59" y={y + 4} font-size="7" font-family="monospace" fill="var(--fg3)">{['TcmZQz', 'QcmZQz', 'Hc${Nk'][i]}</text>{/each}
+  {:else if name === 'patch-eol'}
+    <!-- CRLF と LF だけの違いも差分に -->
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    {#each [{ y: 22, s: '-', eol: 'CRLF', c: '#d13438' }, { y: 42, s: '+', eol: 'LF', c: '#107c10' }] as l}
+      <text x="9" y={l.y + 4} font-size="11" font-weight="700" fill={l.c}>{l.s}</text>
+      <rect x="20" y={l.y - 2} width="44" height="5" rx="1" fill="var(--stroke1)" />
+      <rect x="70" y={l.y - 7} width={l.eol === 'CRLF' ? 32 : 20} height="13" rx="3" fill={l.c} opacity=".15" />
+      <text x="73" y={l.y + 3} font-size="8" font-weight="600" fill={l.c}>{l.eol}</text>
+    {/each}
   {/if}
 </svg>
 

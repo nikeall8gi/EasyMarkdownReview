@@ -5,6 +5,7 @@
    * - ブランチ・ファイル・コミットはすべて一覧から選ぶ（手入力しない）
    * - ファイルはフォルダをたどって選ぶ。開いたフォルダだけ GitLab から読む（サーバーに負担をかけない）
    * - ［サブフォルダも検索］を押したときだけ、ブランチ全体のファイル一覧を取得する（進み具合を出す）
+   * - 一覧の［このフォルダを選ぶ］で、ファイルの代わりにフォルダを選べる。左右ともフォルダならフォルダ比較（左右で別のフォルダでもよい）
    */
   import { onDestroy, onMount, untrack } from 'svelte';
   import { api, gitlabDocPath } from '../lib/api';
@@ -13,10 +14,11 @@
   import { app, type GitLabFreeSide, type GitLabTab } from '../lib/state/app.svelte';
   import { extMatches, nameMatcher, isMarkdownName } from '../lib/fileFilter';
   import type { GitLabCommit, GitLabTreeItem } from '../lib/types';
-  import { parentFolder } from '../lib/gitlabFolder';
+  import { folderRef, parentFolder } from '../lib/gitlabFolder';
   import { SAMPLE_FILE_HISTORY } from '../lib/gitlabSample';
   import type { LoadProgress as Progress } from '../lib/progress';
   import GitLabRefPicker from './GitLabRefPicker.svelte';
+  import { ColResize } from '../lib/colResize.svelte';
   import Icon from './Icon.svelte';
 
   let { tab }: { tab: GitLabTab } = $props();
@@ -208,7 +210,8 @@
     if (page === 1) {
       // 既定は最新の版。前に選んだ版が一覧にあればそのまま
       if (!r.commits.some((c) => c.id === s.sha)) s.sha = r.commits[0]?.id ?? '';
-      if (r.commits.length === 0) error = `${NAMES[k]}：選択中のファイルの履歴が、このブランチにありません`;
+      // フォルダは履歴が無くてもブランチの最新と比べられる
+      if (r.commits.length === 0 && !s.dir) error = `${NAMES[k]}：選択中のファイルの履歴が、このブランチにありません`;
     }
   }
 
@@ -224,6 +227,7 @@
     s.ref = ref;
     s.path = '';
     s.sha = '';
+    s.dir = false;
     commits[k] = [];
     more[k] = { page: 1, has: false };
     error = '';
@@ -239,7 +243,7 @@
     open = k;
     // 選んであるファイルのフォルダから見せる（まだ選んでいなければ先頭から）
     const ref = side(k).ref;
-    dir = parentFolder(side(k).path);
+    dir = side(k).dir ? side(k).path : parentFolder(side(k).path);
     if (!(await loadLevel(ref, dir)) && dir) {
       // このブランチには無いフォルダ：先頭から
       error = '';
@@ -256,15 +260,30 @@
     const k = open;
     closeFiles();
     if (!k) return;
+    setPath(k, path, false);
+  }
+  /** 一覧で今見ているフォルダを選ぶ（左右ともフォルダならフォルダ比較。先頭ならリポジトリ全体） */
+  function pickFolder() {
+    const k = open;
+    const d = dir;
+    closeFiles();
+    if (k) setPath(k, d, true);
+  }
+  function setPath(k: Key, path: string, isDir: boolean) {
     const s = side(k);
     s.path = path;
+    s.dir = isDir;
     s.sha = '';
+    commits[k] = [];
     void loadCommits(k);
-    // もう片方がまだ空なら、同じファイルを入れておく（ブランチ違いの同じファイルを比べることが多いため）
-    const o = side(k === 'l' ? 'r' : 'l');
-    if (!o.path) {
+    // もう片方がまだ空なら、同じファイル・フォルダを入れておく（ブランチ違いの同じものを比べることが多いため）
+    const ok: Key = k === 'l' ? 'r' : 'l';
+    const o = side(ok);
+    if (!o.path && !o.dir) {
       o.path = path;
-      void loadCommits(k === 'l' ? 'r' : 'l');
+      o.dir = isDir;
+      o.sha = '';
+      void loadCommits(ok);
     }
     document.getElementById(`gl-free-file-${k}`)?.focus();
   }
@@ -308,10 +327,21 @@
     for (const k of ['l', 'r'] as const) if (side(k).path) void loadCommits(k);
   });
 
-  const ready = $derived(!!(tab.free?.l.path && tab.free.l.sha && tab.free.r.path && tab.free.r.sha));
+  /** 左右ともフォルダを選んだ：フォルダ比較（コミットを選ばなければブランチの最新） */
+  const folders = $derived(!!(tab.free?.l.dir && tab.free.r.dir));
+  /** 片方がファイル、もう片方がフォルダ：比べられない */
+  const mixed = $derived(!!tab.free && !!tab.free.l.dir !== !!tab.free.r.dir && (!!tab.free.l.path || !!tab.free.l.dir) && (!!tab.free.r.path || !!tab.free.r.dir));
+  const ready = $derived(folders || !!(tab.free?.l.path && tab.free.l.sha && !tab.free.l.dir && tab.free.r.path && tab.free.r.sha && !tab.free.r.dir));
   async function compare() {
     if (!ready || !tab.free) return;
     const { l, r } = tab.free;
+    if (folders) {
+      // 最新のコミットのままならブランチ名で開く（比較の画面でどのブランチか分かるように。中身は同じ）
+      const at = (k: Key) => folderRef(side(k), commits[k]);
+      if (tab.demo) return app.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
+      await app.openGitLabFolderCompare({ project: tab.project, leftRef: at('l'), rightRef: at('r'), path: l.path, rightPath: r.path });
+      return;
+    }
     busy = 'ファイルを取得中';
     try {
       await app.openCompare(gitlabDocPath(tab.project, l.sha, l.path), gitlabDocPath(tab.project, r.sha, r.path));
@@ -325,7 +355,20 @@
     const p = (n: number) => String(n).padStart(2, '0');
     return Number.isNaN(d.getTime()) ? s : `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   };
+
+  // ---- コミットの一覧の列の幅（見出しの右端をドラッグ。GitLab の履歴と同じ設定に「free.列」で保存）
+  const cr = new ColResize(() => app.settings.gitlabColWidths, (v) => app.update('gitlabColWidths', v));
+  const freeCols = $derived([cr.w('free.hash', 84), cr.w('free.date', 124), cr.w('free.author', 100), cr.w('free.text', 0)]);
+  function startCol(e: PointerEvent, key: string) {
+    const th = (e.currentTarget as HTMLElement).closest('th');
+    if (th) cr.start(e, key, th.getBoundingClientRect().width);
+  }
 </script>
+
+{#snippet grip(key: string)}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <span class="colgrip" class:active={cr.live?.key === key} title="ドラッグで列の幅を変更（ダブルクリックで元に戻す）" onpointerdown={(e) => startCol(e, key)} ondblclick={() => cr.reset(key)}></span>
+{/snippet}
 
 <div class="free">
   {#if error}<div class="err" role="alert"><Icon name="warning" size={16} />{error}</div>{/if}
@@ -340,10 +383,10 @@
           <GitLabRefPicker id="gl-free-ref-{k}" project={tab.project} value={s.ref} label="{NAMES[k]}のブランチ" wide demo={!!tab.demo} onpick={(r) => pickRef(k, r)} />
         </div>
         <div class="field">
-          <label for="gl-free-file-{k}">ファイル</label>
+          <label for="gl-free-file-{k}">{s.dir ? 'フォルダ' : 'ファイル'}</label>
           <div class="fpick">
-            <button id="gl-free-file-{k}" class="input fbtn" title={s.path || 'ファイルを選んでください'} aria-haspopup="listbox" aria-expanded={open === k} onclick={() => openFiles(k)}>
-              <Icon name={isMarkdownName(s.path) ? 'fileMd' : 'file'} size={14} /><span class="fname" class:muted={!s.path}>{s.path || '一覧から選ぶ'}</span><Icon name="chevronDown" size={14} />
+            <button id="gl-free-file-{k}" class="input fbtn" title={s.dir ? s.path || 'リポジトリ全体' : s.path || 'ファイル（またはフォルダ）を選んでください'} aria-haspopup="listbox" aria-expanded={open === k} onclick={() => openFiles(k)}>
+              <Icon name={s.dir ? 'folder' : isMarkdownName(s.path) ? 'fileMd' : 'file'} size={14} class={s.dir ? 'ic-folder' : ''} /><span class="fname" class:muted={!s.path && !s.dir}>{s.dir ? s.path || '/（リポジトリ全体）' : s.path || '一覧から選ぶ'}</span><Icon name="chevronDown" size={14} />
             </button>
             {#if open === k}
               <div class="shade" role="presentation" onmousedown={closeFiles}></div>
@@ -371,6 +414,9 @@
                   {#if query && !deep}
                     <button class="btn subtle small" title="ブランチ全体のファイル一覧を GitLab から取得して探します。ファイルが多いと時間がかかります" onclick={searchDeep}><Icon name="search" size={12} />サブフォルダも検索</button>
                   {/if}
+                  {#if !deep}
+                    <button class="btn subtle small" title="ファイルの代わりにこのフォルダを選びます。左右ともフォルダを選ぶとフォルダ比較になります" onclick={pickFolder}><Icon name="folderCompare" size={12} />このフォルダを選ぶ</button>
+                  {/if}
                   <button class="btn subtle small" title="GitLab から取り直す" onclick={() => (deep ? loadFiles(s.ref, true) : loadLevel(s.ref, dir, true))}><Icon name="refresh" size={12} />更新</button>
                 </div>
                 <div id="gl-free-list" class="fopts" role="listbox" aria-label="ファイル">
@@ -390,19 +436,20 @@
         <div class="field top">
           <span class="flabel">コミット</span>
           <div class="hist">
-            <table class="commits">
-              <thead><tr><th></th><th>ハッシュ</th><th>日時</th><th>作成者</th><th>内容</th></tr></thead>
+            <table class="commits" style:width="max(100%, {28 + freeCols.reduce((a, w) => a + (w || 120), 0)}px)">
+              <colgroup><col style:width="28px" />{#each freeCols as w}<col style:width={w ? `${w}px` : null} />{/each}</colgroup>
+              <thead><tr><th></th><th>ハッシュ{@render grip('free.hash')}</th><th>日時{@render grip('free.date')}</th><th>作成者{@render grip('free.author')}</th><th>内容{@render grip('free.text')}</th></tr></thead>
               <tbody>
                 {#each commits[k] as c (c.id)}
                   <tr class:sel={s.sha === c.id} onclick={() => (s.sha = c.id)}>
                     <td><input type="radio" name="gl-free-sha-{k}" aria-label="このコミットにする" checked={s.sha === c.id} onchange={() => (s.sha = c.id)} /></td>
-                    <td><code>{c.shortId || c.id.slice(0, 8)}</code></td>
-                    <td class="nowrap">{fmtDate(c.committedDate)}</td>
-                    <td class="nowrap">{c.authorName}</td>
+                    <td class="cut"><code>{c.shortId || c.id.slice(0, 8)}</code></td>
+                    <td class="nowrap cut">{fmtDate(c.committedDate)}</td>
+                    <td class="nowrap cut" title={c.authorName}>{c.authorName}</td>
                     <td class="title" title={c.title}>{c.title}</td>
                   </tr>
                 {:else}
-                  <tr><td colspan="5" class="muted pad">{s.path ? (busy ? '読み込み中…' : '選択中のファイルの履歴が、このブランチにありません') : 'ファイルを選ぶと、そのファイルを変更したコミットが新しい順に並びます'}</td></tr>
+                  <tr><td colspan="5" class="muted pad">{s.dir && !s.path ? 'リポジトリ全体は、ブランチの最新と比べます' : s.path ? (busy ? '読み込み中…' : s.dir ? 'このフォルダの履歴が無いため、ブランチの最新と比べます' : '選択中のファイルの履歴が、このブランチにありません') : 'ファイルを選ぶと、そのファイルを変更したコミットが新しい順に並びます'}</td></tr>
                 {/each}
               </tbody>
             </table>
@@ -414,12 +461,15 @@
   </div>
 
   <div class="acts">
-    <button class="btn primary" disabled={!ready || !!busy} onclick={compare}><Icon name="compare" size={16} />比較</button>
+    <button class="btn primary" disabled={!ready || !!busy} onclick={compare}><Icon name={folders ? 'folderCompare' : 'compare'} size={16} />{folders ? 'フォルダ比較' : '比較'}</button>
     <button class="btn" disabled={!!busy} onclick={swap} title="左右の指定を入れ替えます"><Icon name="swap" size={16} />左右入れ替え</button>
     <span class="muted small">
-      {#if tab.free?.l.sha && tab.free.r.sha}
+      {#if mixed}片方がファイル、もう片方がフォルダです。左右ともファイル、または左右ともフォルダを選んでください
+      {:else if folders && tab.free}
+        <code>{tab.free.l.ref}</code>{#if tab.free.l.sha}@<code>{tab.free.l.sha.slice(0, 8)}</code>{/if}:{tab.free.l.path || '/'} ⇔ <code>{tab.free.r.ref}</code>{#if tab.free.r.sha}@<code>{tab.free.r.sha.slice(0, 8)}</code>{/if}:{tab.free.r.path || '/'}
+      {:else if tab.free?.l.sha && tab.free.r.sha}
         <code>{tab.free.l.ref}</code>@<code>{tab.free.l.sha.slice(0, 8)}</code>:{tab.free.l.path} ⇔ <code>{tab.free.r.ref}</code>@<code>{tab.free.r.sha.slice(0, 8)}</code>:{tab.free.r.path}
-      {:else}左右それぞれ、ブランチ → ファイル → コミットの順に選んでください{/if}
+      {:else}左右それぞれ、ブランチ → ファイル（またはフォルダ）→ コミットの順に選んでください{/if}
     </span>
   </div>
 </div>
@@ -580,6 +630,11 @@
     width: 100%;
     border-collapse: collapse;
     font-size: 12px;
+    table-layout: fixed;
+  }
+  .commits td.cut {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .commits th {
     white-space: nowrap;
@@ -589,6 +644,8 @@
     text-align: left;
     font-weight: 600;
     padding: 4px 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .commits td {
     padding: 3px 6px;
@@ -601,7 +658,6 @@
     background: var(--brand-bg2);
   }
   .commits .title {
-    max-width: 260px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -65,6 +65,12 @@ export const api = {
   exportMarkdown: (defaultName: string, content: string, defaultDir: string | null = null) => invoke<string | null>('export_markdown', { defaultName, content, defaultDir }),
   /** CSV を保存する（保存先は Rust 側のダイアログで選ぶ。キャンセルなら null） */
   exportCsv: (defaultName: string, content: string) => invoke<string | null>('export_csv', { defaultName, content }),
+  /** 差分（patch）を保存する。parts はそれぞれの文字コードでバイトにしてつなぐ（保存先は Rust 側のダイアログで選ぶ。キャンセルなら null） */
+  exportPatch: (defaultName: string, parts: { text: string; encoding: string }[]) => invoke<string | null>('export_patch', { defaultName, parts }),
+  /** ファイルの中身（バイトのまま） */
+  readFileBytes: async (path: string) => new Uint8Array(await invoke<ArrayBuffer>('read_file_bytes', { path })),
+  /** 文字列をその文字コードのバイトにする（改行はそのまま） */
+  encodeText: async (text: string, encoding: string, bom: boolean) => new Uint8Array(await invoke<ArrayBuffer>('encode_text', { text, encoding, bom })),
   getSelectedLeft: () => invoke<string | null>('get_selected_left'),
   setSelectedLeft: (path: string | null) => invoke<void>('set_selected_left', { path }),
   openExternal: (url: string) => invoke<boolean>('open_external', { url }),
@@ -106,14 +112,21 @@ export const api = {
     invoke<GitLabMrDetail>('gitlab_merge_request', { project, iid, op, onProgress: progressChannel(onProgress) }),
   /** MR のコメント（スレッドごと。読み取りだけ） */
   gitlabMrDiscussions: (project: string, iid: number) => invoke<GitLabMrThread[]>('gitlab_mr_discussions', { project, iid }),
+  /** マージリクエストの GitLab の画面を既定のブラウザーで開く（承認済みの GitLab だけ。アプリ自身は通信しない） */
+  gitlabOpenMr: (project: string, iid: number) => invoke<void>('gitlab_open_mr', { project, iid }),
   /** ある版のファイルの一覧（サブフォルダまで。パスだけ） */
   gitlabFiles: (project: string, gitRef: string, op: number, onProgress?: (p: LoadProgress) => void) =>
     invoke<string[]>('gitlab_files', { project, gitRef, op, onProgress: progressChannel(onProgress) }),
   /** 番号 op の進み具合つきの取得を中止する（ほかの取得には影響しない） */
   gitlabCancel: (op: number) => invoke<void>('gitlab_cancel', { op }),
+  /** PC に保存した GitLab の一覧（キャッシュ）の大きさ・件数 */
+  gitlabCacheInfo: () => invoke<{ bytes: number; files: number; enabled: boolean; maxBytes: number }>('gitlab_cache_info'),
+  /** PC に保存した GitLab の一覧をすべて消す（戻り値は消した大きさ） */
+  gitlabCacheClear: () => invoke<number>('gitlab_cache_clear'),
   /** 2 つの版の同じフォルダを比べる（path が空ならリポジトリ全体） */
-  gitlabCompareFolders: (project: string, leftRef: string, rightRef: string, path: string, options: FolderCompareOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
-    invoke<FolderCompareResult>('gitlab_compare_folders', { project, leftRef, rightRef, path, options, op, onProgress: progressChannel(onProgress) }),
+  /** rightPath：右は別のフォルダと比べる（左右個別指定。null なら左と同じフォルダ） */
+  gitlabCompareFolders: (project: string, leftRef: string, rightRef: string, path: string, rightPath: string | null, options: FolderCompareOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
+    invoke<FolderCompareResult>('gitlab_compare_folders', { project, leftRef, rightRef, path, rightPath, options, op, onProgress: progressChannel(onProgress) }),
   /** 片側にしか無いフォルダ（base からの相対パス rel）の中のファイル。left なら「左のみ」として返す */
   gitlabFolderFiles: (project: string, sha: string, base: string, rel: string, left: boolean, options: FolderCompareOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
     invoke<FolderEntry[]>('gitlab_folder_files', { project, sha, base, rel, left, options, op, onProgress: progressChannel(onProgress) }),

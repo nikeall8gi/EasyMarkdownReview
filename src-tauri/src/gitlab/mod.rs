@@ -14,6 +14,7 @@ pub mod api;
 pub mod cmd;
 pub mod compare;
 pub mod cred;
+pub mod diskcache;
 pub mod http;
 
 use tauri::Url;

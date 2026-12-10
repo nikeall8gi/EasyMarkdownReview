@@ -38,7 +38,18 @@ struct Repo {
     first: String,
 }
 
+/// この PC の git の設定（safe.bareRepository=explicit など）に左右されないよう、テストの git にだけ設定を足す
+fn git_env() {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    ONCE.get_or_init(|| {
+        std::env::set_var("GIT_CONFIG_COUNT", "1");
+        std::env::set_var("GIT_CONFIG_KEY_0", "safe.bareRepository");
+        std::env::set_var("GIT_CONFIG_VALUE_0", "all");
+    });
+}
+
 fn git(dir: &Path, args: &[&str]) -> Vec<u8> {
+    git_env();
     let out = Command::new("git")
         .args(["-c", "user.name=Tester", "-c", "user.email=tester@example.invalid", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"])
         .args(args)
@@ -97,6 +108,8 @@ fn repo() -> &'static Repo {
 struct Server {
     port: u16,
     seen: Arc<Mutex<Vec<Seen>>>,
+    /// 同時に処理していた要求の数の最大
+    peak: Arc<AtomicUsize>,
 }
 
 fn decode(s: &str) -> String {
@@ -383,6 +396,7 @@ fn fi_put(st: &mut Vec<u8>, path: &str, content: &str) {
 
 fn big() -> &'static Big {
     static B: OnceLock<Big> = OnceLock::new();
+    git_env();
     B.get_or_init(|| {
         let dir = std::env::temp_dir().join(format!("emr-gitlab-big-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -598,22 +612,34 @@ fn start_on(port: u16, old_gitlab: bool) -> Server {
 fn start_with(l: TcpListener, old_gitlab: bool, redirect_port: u16) -> Server {
     // エラーログはテスト用の場所へ（ユーザーのデータフォルダに書かない）
     emr_lib::applog::use_dir(std::env::temp_dir().join(format!("emr-gitlab-mock-log-{}", std::process::id())));
+    no_disk_cache();
+    git_env();
     let port = l.local_addr().unwrap().port();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let seen2 = seen.clone();
+    let peak = Arc::new(AtomicUsize::new(0));
+    let (peak2, busy) = (peak.clone(), Arc::new(AtomicUsize::new(0)));
     std::thread::spawn(move || {
         for s in l.incoming() {
             let Ok(mut s) = s else { continue };
             let seen3 = seen2.clone();
+            let (peak3, busy3) = (peak2.clone(), busy.clone());
             // 本物の GitLab と同じく複数の接続を同時に処理する（1 接続で複数の要求 keep-alive にも答える）
             std::thread::spawn(move || {
                 while let Some(req) = read_request(&mut s) {
                     seen3.lock().unwrap().push(req.clone());
+                    let now = busy3.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak3.fetch_max(now, Ordering::SeqCst);
+                    // 同時に取っていれば分かるよう、ページ番号で取る一覧は少し遅らせる
+                    if req.target.contains("big-dup") && req.target.contains("&page=") {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
                     let delay = TREE_DELAY_MS.load(Ordering::Relaxed);
                     if delay > 0 && req.target.contains("repository/tree") {
                         std::thread::sleep(std::time::Duration::from_millis(delay));
                     }
                     let (code, headers, body) = route(old_gitlab, redirect_port, &req);
+                    busy3.fetch_sub(1, Ordering::SeqCst);
                     let mut resp = format!("HTTP/1.1 {} X\r\nContent-Length: {}\r\n", code, body.len());
                     for (k, v) in headers {
                         resp.push_str(&format!("{}: {}\r\n", k, v));
@@ -626,7 +652,7 @@ fn start_with(l: TcpListener, old_gitlab: bool, redirect_port: u16) -> Server {
             });
         }
     });
-    Server { port, seen }
+    Server { port, seen, peak }
 }
 
 /// 接続されたら数えるだけのサーバー（転送先・承認していない接続先の代わり）
@@ -644,6 +670,13 @@ fn counter() -> (u16, Arc<AtomicUsize>) {
     (port, n)
 }
 
+/// ディスクのキャッシュは使わない（要求の回数を数えるテストがあるため。キャッシュそのものは diskcache.rs のテストで確かめる）。
+/// 念のため保存先もユーザーのデータフォルダではなく一時フォルダに
+fn no_disk_cache() {
+    emr_lib::gitlab::diskcache::use_dir(std::env::temp_dir().join(format!("emr-gitlab-mock-cache-{}", std::process::id())));
+    emr_lib::gitlab::diskcache::apply_settings(&serde_json::json!({ "gitlabCache": false }));
+}
+
 fn approved(port: u16) -> Approved {
     approve_with(&format!("http://127.0.0.1:{}", port), |_| true).unwrap().unwrap()
 }
@@ -654,6 +687,7 @@ fn client(port: u16) -> Client {
     let _ = std::fs::create_dir_all(&tmp);
     emr_lib::applog::use_dir(tmp.clone());
     http::use_route_file(tmp.join("gitlab-route.json"));
+    no_disk_cache();
     Client::new(approved(port), Auth::Token(TOKEN.into()))
 }
 
@@ -802,7 +836,7 @@ fn folder_compare_shows_removed_folder() {
     let opts = FolderCompareOptions::default();
     let rows = |res: &FolderCompareResult| res.entries.iter().map(|e| (e.rel_path.clone(), e.is_dir, e.status.clone())).collect::<Vec<_>>();
     // main → feature/review：docs/z/b.md を消したので docs/z フォルダごと無くなる
-    let res = c.compare_folders(PROJECT, "main", "feature/review", "docs", &opts).unwrap();
+    let res = c.compare_folders(PROJECT, "main", "feature/review", "docs", None, &opts).unwrap();
     assert_eq!(
         rows(&res),
         vec![
@@ -828,11 +862,24 @@ fn folder_compare_shows_removed_folder() {
     assert!(c.folder_files(PROJECT, &r.base, "docs", "", true, &opts).is_err());
     assert!(c.folder_files(PROJECT, &r.base, "docs", "../x", true, &opts).is_err());
     // 片側にしか無いフォルダを比べると、中身は片側だけ
-    let z = c.compare_folders(PROJECT, &r.base, &r.head, "docs/z", &opts).unwrap();
+    let z = c.compare_folders(PROJECT, &r.base, &r.head, "docs/z", None, &opts).unwrap();
     assert_eq!(rows(&z), vec![("b.md".to_string(), false, EntryStatus::LeftOnly)]);
     // どちらにも無いフォルダ・不正な指定
-    assert!(c.compare_folders(PROJECT, "main", "feature/review", "nothing", &opts).unwrap_err().message.contains("左右どちらにも"));
-    assert!(c.compare_folders(PROJECT, "main", "feature/review", "../x", &opts).is_err());
+    assert!(c.compare_folders(PROJECT, "main", "feature/review", "nothing", None, &opts).unwrap_err().message.contains("左右どちらにも"));
+    assert!(c.compare_folders(PROJECT, "main", "feature/review", "../x", None, &opts).is_err());
+
+    // 左右個別指定：左右で別のフォルダを比べる（それぞれのフォルダからの相対パスで突き合わせる）
+    let x = c.compare_folders(PROJECT, "main", "main", "docs/z", Some("docs"), &opts).unwrap();
+    let got = rows(&x);
+    assert!(got.contains(&("b.md".to_string(), false, EntryStatus::LeftOnly)), "{:?}", got);
+    assert!(got.contains(&("a.md".to_string(), false, EntryStatus::RightOnly)), "{:?}", got);
+    assert!(got.contains(&("z".to_string(), true, EntryStatus::RightOnly)), "{:?}", got);
+    assert_eq!(x.left_root, format!("gitlab:{}:{}:docs/z", r.base, PROJECT));
+    assert_eq!(x.right_root, format!("gitlab:{}:{}:docs", r.base, PROJECT));
+    // 同じ版の同じフォルダどうしなら、中を読まずにすべて同一
+    let same = c.compare_folders(PROJECT, "main", "main", "docs", Some("docs"), &opts).unwrap();
+    assert!(same.entries.iter().all(|e| e.status == EntryStatus::Identical));
+    assert!(c.compare_folders(PROJECT, "main", "main", "docs", Some("../x"), &opts).is_err());
 }
 
 #[test]
@@ -881,7 +928,10 @@ fn merge_request_changes() {
         let d4 = c4.merge_request(PROJECT, 4).unwrap();
         let mut ch4: Vec<_> = d4.changes.iter().map(|c| (c.old_path.as_str(), c.new_path.as_str(), c.new_file, c.deleted_file, c.renamed_file)).collect();
         ch4.sort();
-        assert_eq!(ch4, ch, "差分の上限を超えた MR でも全件（名前変更も分かる）");
+        assert_eq!(ch4, ch, "差分の上限を超えた MR でも全件（フォルダごと消えた docs/z の中のファイルも、名前変更も分かる）");
+        // 上限を超えた MR（changes_count に +）は、GitLab に差分を計算させない（/diffs・/changes を呼ばない）
+        let diff_api = srv.seen.lock().unwrap().iter().filter(|s| s.target.contains("/merge_requests/4/")).count();
+        assert_eq!(diff_api, 0, "差分 API を呼んだ");
         let seen = seen.lock().unwrap();
         assert!(seen.iter().any(|p| p.stage.contains("変わったフォルダ") && p.done > 0), "{:?}", *seen);
         assert!(seen.windows(2).all(|w| w[0].stage != w[1].stage || w[0].done <= w[1].done), "件数は増えていく");
@@ -1005,7 +1055,7 @@ fn over_ten_thousand_changes() {
     let trees: Vec<_> = reqs.iter().filter(|s| s.target.contains("repository/tree")).collect();
     println!("変更ファイル {} 件を {:.1} 秒で取得（フォルダの要求 {} 回）", d.changes.len(), elapsed.as_secs_f64(), trees.len());
 
-    // すべての変更ファイル（1000 件で止まらない）
+    // すべての変更ファイル（1000 件で止まらない）。フォルダごと消えた docs/d22・増えた moved/ new/ の中のファイルもすべて入る
     assert_eq!(d.changes.len(), BIG_MODIFIED + BIG_DELETED + BIG_RENAMED + BIG_ADDED);
     let count = |f: &dyn Fn(&api::MrChange) -> bool| d.changes.iter().filter(|c| f(c)).count();
     assert_eq!(count(&|c| c.new_file), BIG_ADDED, "追加");
@@ -1018,6 +1068,8 @@ fn over_ten_thousand_changes() {
     // 変更後の内容も読める
     assert!(c.read_file(BIG_PROJECT, &d.head_sha, &big_path(10_999)).unwrap().text.contains("第2版"));
 
+    // 上限を超えた MR は差分 API を呼ばない
+    assert!(reqs.iter().all(|s| !s.target.contains("/merge_requests/5/")), "差分 API を呼んだ");
     // 中身の変わらないフォルダ（archive/ の 2 万件、docs/d23 の 500 件）は読まない
     assert!(trees.iter().all(|s| !s.target.contains("path=archive") && !s.target.contains("path=docs%2Fd23")), "変わらないフォルダを読んだ");
     // ページは位置で次を指す方式（keyset）。ページ番号で数え直させない
@@ -1040,7 +1092,7 @@ fn over_ten_thousand_changes() {
     assert_eq!(more, 0, "2 回目もフォルダを取りに行った");
 
     // フォルダ比較も 1 万件を超えて比べられる（消えたフォルダ d22 は 1 行）
-    let res = c.compare_folders(BIG_PROJECT, &b.base, &b.head, "docs", &FolderCompareOptions::default()).unwrap();
+    let res = c.compare_folders(BIG_PROJECT, &b.base, &b.head, "docs", None, &FolderCompareOptions::default()).unwrap();
     assert_eq!(res.summary.different, BIG_MODIFIED);
     assert!(res.entries.iter().any(|e| e.rel_path == "d22" && e.is_dir && e.status == EntryStatus::LeftOnly));
     // d23 の 500 件は中身がすべて同じなので、中を読まずに 1 行
@@ -1051,7 +1103,7 @@ fn over_ten_thousand_changes() {
     // リポジトリ全体のフォルダ比較：一度も変わらない archive/（2 万件）は中を読まず 1 行。サブフォルダまで全部は読まない
     let srv2 = start(false, 0);
     let c2 = client(srv2.port);
-    let all = c2.compare_folders(BIG_PROJECT, &b.base, &b.head, "", &FolderCompareOptions::default()).unwrap();
+    let all = c2.compare_folders(BIG_PROJECT, &b.base, &b.head, "", None, &FolderCompareOptions::default()).unwrap();
     assert!(all.entries.iter().any(|e| e.rel_path == "archive" && e.is_dir && e.status == EntryStatus::Identical));
     assert!(all.entries.iter().any(|e| e.rel_path == "new" && e.is_dir && e.status == EntryStatus::RightOnly));
     assert!(all.entries.iter().any(|e| e.rel_path == "moved" && e.is_dir && e.status == EntryStatus::RightOnly));
@@ -1279,7 +1331,10 @@ fn saved_proxy_route_is_used_without_detecting() {
     std::thread::sleep(std::time::Duration::from_secs(2));
     let r2 = c.get("/api/v4/version").unwrap();
     assert!(r2.timing.route.starts_with("前回の経路"), "{}", r2.timing.describe());
-    assert_eq!(http::load_saved_route(&origin).unwrap().proxy, Some(format!("127.0.0.1:{}", srv.port)));
+    // 覚える接続先は 5 件までで、同時に動くほかのテストの接続先に押し出されることがある。残っていれば、置き換わっていないこと
+    if let Some(r) = http::load_saved_route(&origin) {
+        assert_eq!(r.proxy, Some(format!("127.0.0.1:{}", srv.port)));
+    }
 }
 
 /// 前回の経路のプロキシが止まっていたら、探し直した経路で 1 回だけ送り直す（この PC は直接になり、名前が引けずに失敗する）
@@ -1296,4 +1351,21 @@ fn dead_saved_proxy_is_redetected_once() {
     let log = std::fs::read_to_string(emr_lib::applog::log_file()).unwrap_or_default();
     assert!(log.contains("経路：前回の経路（テスト）"), "1 回目は前回の経路");
     assert!(srv.seen.lock().unwrap().iter().all(|s| !s.target.contains("version") || !s.proxied), "止まったプロキシには届かない");
+}
+
+/// 一覧は 1 本ずつ順番に取る（GitLab のサーバーに負担をかけない）。keyset でも、ページ番号の方式に切り替わっても同じ一覧になる
+#[test]
+fn long_lists_are_fetched_one_request_at_a_time() {
+    let b = big();
+    let short = b.head[..12].to_string();
+    let paths = |v: &[api::TreeItem]| v.iter().map(|i| i.path.clone()).collect::<Vec<_>>();
+    let good = start(false, 0);
+    let want = client(good.port).tree_all(BIG_PROJECT, &short, "docs", "ファイルの一覧を取得中").unwrap();
+    assert!(want.len() > 1000, "ページの多い一覧で確かめる");
+    assert_eq!(good.peak.load(Ordering::SeqCst), 1, "keyset");
+
+    let srv = start(false, 0);
+    let got = client(srv.port).tree_all(BIG_DUP_PROJECT, &short, "docs", "ファイルの一覧を取得中").unwrap();
+    assert_eq!(paths(&got), paths(&want), "同じ一覧");
+    assert_eq!(srv.peak.load(Ordering::SeqCst), 1, "ページ番号");
 }

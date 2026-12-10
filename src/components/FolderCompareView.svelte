@@ -11,6 +11,7 @@
   import { describeExtFilter, folderExtOptions, parseExts, pathMatcher, type ExtFilter, type ExtMode } from '../lib/fileFilter';
   import { gitlabJoin, rootSha } from '../lib/gitlabFolder';
   import { folderCompareCsv, folderCsvFileName, statusLabel } from '../lib/folderCsv';
+  import { ColResize } from '../lib/colResize.svelte';
   import Icon from './Icon.svelte';
   import GitLabRefPicker from './GitLabRefPicker.svelte';
 
@@ -163,7 +164,10 @@
     collapsed = [];
     if (body) body.scrollTop = 0;
     await app.moveFolderCompare(tab.id, rel);
-    if (tab.gitlab) glPath = tab.gitlab.path;
+    if (tab.gitlab) {
+      glPath = tab.gitlab.path;
+      glRightPath = tab.gitlab.rightPath ?? '';
+    }
     // 上へ戻ったら、いま出てきたフォルダを選ぶ
     if (from) {
       const i = rows.findIndex((r) => r.e.isDir && r.e.relPath === from);
@@ -183,14 +187,21 @@
   // 入力中の値（Enter・再比較で確定）。画面はタブごとに作り直すので、開いたときの条件から始める
   const g0 = untrack(() => tab.gitlab);
   let glPath = $state(g0?.path ?? '');
+  /** 左右個別指定で、右は別のフォルダを比べているか（左右のフォルダ欄を分ける） */
+  const glSep = g0?.rightPath !== undefined;
+  let glRightPath = $state(g0?.rightPath ?? '');
   let glLeft = $state(g0?.leftRef ?? '');
   let glRight = $state(g0?.rightRef ?? '');
   function recompare() {
     const g = tab.gitlab;
     if (g) {
-      const next = { path: glPath.trim().replace(/^\/+|\/+$/g, ''), leftRef: glLeft.trim(), rightRef: glRight.trim() };
+      const trim = (p: string) => p.trim().replace(/^\/+|\/+$/g, '');
+      const next = { path: trim(glPath), leftRef: glLeft.trim(), rightRef: glRight.trim(), ...(glSep ? { rightPath: trim(glRightPath) } : {}) };
       glPath = next.path;
-      if (next.path !== g.path || next.leftRef !== g.leftRef || next.rightRef !== g.rightRef) {
+      if (glSep) glRightPath = next.rightPath!;
+      if (next.path !== g.path || next.leftRef !== g.leftRef || next.rightRef !== g.rightRef || (glSep && next.rightPath !== g.rightPath)) {
+        // フォルダを入力し直したら、［親フォルダ］で戻れるのはそのフォルダまで
+        if (glSep && (next.path !== g.path || next.rightPath !== g.rightPath)) g.top = { path: next.path, rightPath: next.rightPath! };
         Object.assign(g, next);
         tab.selected = 0;
         if (body) body.scrollTop = 0;
@@ -236,6 +247,11 @@
     } catch (e) {
       app.toast(String(e), 'error');
     }
+  }
+
+  /** 表示中のファイル（絞り込み・☑ のまま）の差分を patch で書き出す。手元のフォルダだけ */
+  function exportPatch() {
+    app.exportFolderPatch(tab, rows.filter((r) => !r.synth).map((r) => r.e));
   }
 
   function select(i: number) {
@@ -302,6 +318,7 @@
       { separator: true },
       { label: '相対パスをコピー', icon: 'copy', action: () => navigator.clipboard.writeText(e.relPath) },
       { label: '表示中の一覧を CSV に書き出す…', icon: 'export', action: exportCsv },
+      ...(tab.gitlab ? [] : [{ label: '表示中のファイルの差分を patch で書き出す…', icon: 'export', action: exportPatch } as MenuItem]),
     ]);
   }
 
@@ -375,6 +392,7 @@
       first: () => jump('first'),
       last: () => jump('last'),
       current: () => open(rows[tab.selected]?.e),
+      exportPatch,
     };
     app.controllers.set(tab.id, ctl);
   });
@@ -382,16 +400,27 @@
     if (app.controllers.get(tab.id) === ctl) app.controllers.delete(tab.id);
   });
 
-  const cols: { k: SortKey; label: string }[] = [
-    { k: 'name', label: '名前' },
-    { k: 'folder', label: 'フォルダ' },
-    { k: 'status', label: '比較結果' },
-    { k: 'lmod', label: '左の更新日時' },
-    { k: 'rmod', label: '右の更新日時' },
-    { k: 'ext', label: '拡張子' },
+  /** 列（def：既定の幅、min：最小の幅 px）。幅は見出しの右端のドラッグで変え、設定 colWidths に「folder.列」で保存する */
+  const cols: { k: SortKey; label: string; def: string; min: number }[] = [
+    { k: 'name', label: '名前', def: 'minmax(180px, 2fr)', min: 180 },
+    { k: 'folder', label: 'フォルダ', def: 'minmax(120px, 2fr)', min: 120 },
+    { k: 'status', label: '比較結果', def: 'minmax(130px, 1.3fr)', min: 130 },
+    { k: 'lmod', label: '左の更新日時', def: '150px', min: 150 },
+    { k: 'rmod', label: '右の更新日時', def: '150px', min: 150 },
+    { k: 'ext', label: '拡張子', def: '70px', min: 70 },
   ];
+  const cr = new ColResize(() => app.settings.colWidths, (v) => app.update('colWidths', v));
+  const ckey = (k: SortKey) => `folder.${k}`;
   // GitLab の一覧には更新日時が無いので列を出さない
   const shownCols = $derived(tab.gitlab ? cols.filter((c) => c.k !== 'lmod' && c.k !== 'rmod') : cols);
+  const colsTpl = $derived(shownCols.map((c) => (cr.has(ckey(c.k)) ? `${cr.w(ckey(c.k), c.min)}px` : c.def)).join(' '));
+  /** 表の最小の幅（これより狭い画面では横にスクロールする） */
+  const minW = $derived(shownCols.reduce((a, c) => a + (cr.has(ckey(c.k)) ? cr.w(ckey(c.k), c.min) : c.min), 0));
+  let head = $state<HTMLDivElement>();
+  function startCol(e: PointerEvent, k: SortKey) {
+    const th = (e.currentTarget as HTMLElement).parentElement;
+    if (th) cr.start(e, ckey(k), th.getBoundingClientRect().width);
+  }
   const filters = [
     { k: 'different', label: '差異', cls: 'different' },
     { k: 'leftOnly', label: '左のみ', cls: 'leftOnly' },
@@ -400,28 +429,32 @@
   ] as const;
 </script>
 
-<div class="fcv" class:gl={!!tab.gitlab} data-tour="folder-compare">
+<div class="fcv" class:gl={!!tab.gitlab} data-tour="folder-compare" style="--cols:{colsTpl};--minw:{minW}px">
   {#if tab.gitlab}
     <div class="glbar">
       <span class="gproj" title="GitLab のプロジェクト"><Icon name="branch" size={14} />{tab.gitlab.project}</span>
-      <span class="gfield">
-        <label for="fc-glpath-{tab.id}">フォルダ</label>
-        <input id="fc-glpath-{tab.id}" class="input gpath" spellcheck="false" placeholder="空欄ならリポジトリ全体" title="比べるフォルダ（Enter で比較し直します）" bind:value={glPath} onkeydown={onGlKey} />
-      </span>
+      {#if !glSep}
+        <span class="gfield">
+          <label for="fc-glpath-{tab.id}">フォルダ</label>
+          <input id="fc-glpath-{tab.id}" class="input gpath" spellcheck="false" placeholder="空欄ならリポジトリ全体" title="比べるフォルダ（Enter で比較し直します）" bind:value={glPath} onkeydown={onGlKey} />
+        </span>
+      {/if}
       <span class="gfield">
         <label for="fc-glleft-{tab.id}" title="左（旧）のブランチ・コミット"><span class="lr">左</span></label>
         <GitLabRefPicker id="fc-glleft-{tab.id}" project={tab.gitlab.project} value={glLeft} fixed={glFixed} demo={!!tab.demo} label="左（旧）のブランチ・コミット" onpick={(r) => pickSide('l', r)} />
         {#if glSha?.l && !isSha(glLeft)}<code class="gsha" title={glSha.l}>{glSha.l.slice(0, 8)}</code>{/if}
+        {#if glSep}<input id="fc-glpath-{tab.id}" class="input gpath" spellcheck="false" placeholder="空欄ならリポジトリ全体" aria-label="左（旧）のフォルダ" title="左（旧）のフォルダ（Enter で比較し直します）" bind:value={glPath} onkeydown={onGlKey} />{/if}
       </span>
       <span class="gfield">
         <label for="fc-glright-{tab.id}" title="右（新）のブランチ・コミット"><span class="lr">右</span></label>
         <GitLabRefPicker id="fc-glright-{tab.id}" project={tab.gitlab.project} value={glRight} fixed={glFixed} demo={!!tab.demo} label="右（新）のブランチ・コミット" onpick={(r) => pickSide('r', r)} />
         {#if glSha?.r && !isSha(glRight)}<code class="gsha" title={glSha.r}>{glSha.r.slice(0, 8)}</code>{/if}
+        {#if glSep}<input id="fc-glrpath-{tab.id}" class="input gpath" spellcheck="false" placeholder="空欄ならリポジトリ全体" aria-label="右（新）のフォルダ" title="右（新）のフォルダ（Enter で比較し直します）" bind:value={glRightPath} onkeydown={onGlKey} />{/if}
       </span>
     </div>
   {/if}
   <div class="bar">
-    <button class="btn small" disabled={!canUp || tab.loading} title={canUp ? "親フォルダへ (Backspace)" : "ルートフォルダのため、これより上には戻れません"} onclick={() => move(null)}><Icon name="up" size={14} />親フォルダ</button>
+    <button class="btn small" disabled={!canUp || tab.loading} title={canUp ? "親フォルダへ (Backspace)" : glSep ? "左右個別指定で選んだフォルダより上には戻れません" : "ルートフォルダのため、これより上には戻れません"} onclick={() => move(null)}><Icon name="up" size={14} />親フォルダ</button>
     {#if !tab.gitlab}
       <div class="roots">
         <span class="root" title={tab.left}><span class="lr">左</span>{tab.left}</span>
@@ -495,15 +528,17 @@
   {:else if tab.error}
     <div class="state err"><Icon name="warning" /> {tab.error}</div>
   {:else if tab.result}
-    <div class="thead" role="row">
+    <div class="thead" role="row" bind:this={head}>
       {#each shownCols as c}
         <button class="th c-{c.k}" role="columnheader" onclick={() => sortBy(c.k)} aria-sort={sortKey === c.k ? (sortAsc ? 'ascending' : 'descending') : 'none'}>
           {c.label}{#if sortKey === c.k}<Icon name={sortAsc ? 'chevronDown' : 'up'} size={12} />{/if}
+          <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+          <span class="colgrip" class:active={cr.live?.key === ckey(c.k)} title="ドラッグで列の幅を変更（ダブルクリックで元に戻す）" onpointerdown={(e) => startCol(e, c.k)} onclick={(e) => e.stopPropagation()} ondblclick={(e) => (e.stopPropagation(), cr.reset(ckey(c.k)))}></span>
         </button>
       {/each}
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div class="tbody" role="grid" tabindex="0" bind:this={body} bind:clientHeight={viewH} onscroll={() => (scrollTop = body.scrollTop)} onkeydown={onKey}>
+    <div class="tbody" role="grid" tabindex="0" bind:this={body} bind:clientHeight={viewH} onscroll={() => ((scrollTop = body.scrollTop), head && (head.scrollLeft = body.scrollLeft))} onkeydown={onKey}>
       {#if rows.length === 0}
         <div class="state muted">
           {tab.result.entries.length === 0 ? (ext.mode === 'all' ? 'ファイルがありません' : `比較対象のファイル（${describeExtFilter(ext)}）がありません`) : tab.nameFilter?.trim() ? '名前に一致する項目はありません' : '表示条件に一致する項目はありません'}
@@ -607,10 +642,6 @@
     display: flex;
     flex-direction: column;
     background: var(--bg1);
-    --cols: minmax(180px, 2fr) minmax(120px, 2fr) minmax(130px, 1.3fr) 150px 150px 70px;
-  }
-  .fcv.gl {
-    --cols: minmax(180px, 2fr) minmax(120px, 2fr) minmax(130px, 1.3fr) 70px;
   }
   .glbar {
     display: flex;
@@ -733,11 +764,16 @@
   .thead {
     display: grid;
     grid-template-columns: var(--cols);
+    overflow: hidden;
     border-bottom: 1px solid var(--stroke1);
     background: var(--bg2);
   }
   .th {
     display: flex;
+    position: relative;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
     align-items: center;
     gap: 4px;
     height: 30px;
@@ -761,6 +797,7 @@
   }
   .spacer {
     position: relative;
+    min-width: var(--minw, 0);
   }
   .tr {
     position: absolute;

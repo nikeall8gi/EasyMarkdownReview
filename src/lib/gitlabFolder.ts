@@ -37,3 +37,8 @@ export function mrCompareFolder(changes: Pick<GitLabMrChange, 'oldPath' | 'newPa
   }
   return parentFolder(common.join('/'));
 }
+
+/** 左右個別指定でフォルダを比べるときの版：一覧の先頭（最新）のままならブランチ名、古いコミットを選んでいればそのハッシュ */
+export function folderRef(s: { ref: string; sha: string }, commits: { id: string }[]): string {
+  return !s.sha || s.sha === commits[0]?.id ? s.ref : s.sha;
+}

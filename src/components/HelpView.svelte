@@ -40,7 +40,7 @@
       ['F4', '行内差異（変わった文字）を選択'],
       ['Ctrl + F2 / F2 / Shift + F2', 'ブックマークの設定・解除 / 次 / 前'],
       ['Ctrl + Shift + F2', 'すべてのブックマークを解除'],
-      ['Ctrl + J', '下のプレビュー差分を開く / 閉じる'],
+      ['Ctrl + J', '下のプレビュー差分を開く / 閉じる（Markdown 以外は閉じて開く）'],
       ['Ctrl + 1 / 2 / 3', '表示の切り替え（比較：テキストのみ / 並列 / 見え消し、1 ファイル：プレビュー / ソース / 分割）'],
     ],
     [
@@ -101,6 +101,7 @@
       items: [
         ['前回の指摘が直ったか確かめたい', '旧と新を比較し、一覧の取り込みボタンで前回の md を読み込む'],
         ['書き出した md をどこに置くか決めたい', '設定 →「過去の指摘」で保存・検索するフォルダを指定'],
+        ['差分を patch で渡したい', 'ツール バーの［patch］、▾ で β の機能、git apply で当てられる'],
       ],
     },
     {
@@ -111,11 +112,14 @@
         ['履歴で「このコミットに…ありません」と出る', '削除・名前変更されたか別ブランチのコミット、● の付いたものを選ぶ'],
         ['ブランチの流れを見たい', '［ブランチの流れ］：全ブランチを新しい順に、● は選択中のファイルの変更'],
         ['フォルダ比較で親フォルダへ戻りたい', '［親フォルダ］か Backspace、ダブルクリックで中へ'],
-        ['自分のブランチを追いやすくしたい', '「〇〇 を左端に固定」で、今のブランチが一番左の線になる'],
+        ['自分のブランチを追いやすくしたい', '「〇〇 を左端に固定」で一番左の線に、「選択中のブランチのみ」で絞る'],
         ['コミットを日時・作成者で探したい', '一覧の 2 行目の欄で絞り込む、読み込んだ分から探す'],
-        ['変更ファイルが 1000 件で止まる？', '止まらない、打ち切られたときはファイル一覧から全件を求める'],
-        ['MR のコメントを見たい', '［コメント取得］で比較の行に付く、GitLab へは送らない'],
+        ['「差分の上限を超えた」と出る', 'GitLab は件数・行数・大きさで打ち切る、全件を求め直すので漏れはない'],
+        ['MR のコメントを見たい', '一覧に件数、［コメント取得］で比較の行に付く'],
+        ['GitLab の別々のフォルダを比べたい', '左右個別指定の一覧で［このフォルダを選ぶ］、左右ともフォルダならフォルダ比較'],
+        ['GitLab の MR の画面を見たい', '変更ファイルの上の MR のタイトルを押す、既定のブラウザーで開く'],
         ['取得に時間がかかる', '画面下のバーに件数と残り時間、［中止］ですぐ止まる'],
+        ['一度開いた MR をまた開くのが遅い', '2 回目からは PC に保存した一覧を使う、消去は 設定 → 一般'],
         ['フォルダ比較は遅くない？', '変わったフォルダだけ読む、同じフォルダは中を読まず 1 行'],
         ['消えたフォルダのファイルを見たい', '行の［ファイルを表示］で一覧に追加、CSV にも出せる'],
         ['新しいファイルに昔の履歴が出る', '同じパスに前にあったファイルの履歴、Git はパスで履歴をたどる'],
@@ -414,13 +418,14 @@
                 {/each}
               </div>
               <div class="schanges">
+                <div class="slink">!{SAMPLE_MR_DETAIL.mr.iid} {SAMPLE_MR_DETAIL.mr.title}<Icon name="external" size={12} /></div>
                 <div class="scount muted">全 {SAMPLE_MR_DETAIL.changes.length} 件</div>
                 {#each SAMPLE_MR_DETAIL.changes as ch, i}
-                  <div class="mrow"><span class="sno">{i + 1}</span><span class="kind k-{changeKind(ch)}">{changeKind(ch)}</span>{changeLabel(ch)}</div>
+                  <div class="mrow"><span class="sno">{i + 1}</span><span class="skind s-{changeKind(ch)}">{changeKind(ch)}</span><Icon name={ch.newPath.endsWith('.md') ? 'fileMd' : 'file'} size={14} />{changeLabel(ch)}</div>
                 {/each}
               </div>
             </div>
-            <p class="cap">ダブルクリックで「マージ先 ⇔ 変更後」を比較、CSV にも書き出せる</p>
+            <p class="cap">ダブルクリックで「マージ先 ⇔ 変更後」を比較、タイトルを押すと GitLab の画面が開く</p>
           </figure>
           <figure class="shot card fshot">
             <figcaption><Icon name="folderCompare" size={16} /><span class="ttl">フォルダ比較</span><span class="muted">コミットを 2 つ選んで［フォルダ比較］</span></figcaption>
@@ -436,7 +441,7 @@
             <p class="cap">消えた・増えたフォルダは 1 行、［ファイルを表示］で中のファイルも一覧に、CSV にも</p>
           </figure>
           <figure class="shot card fshot">
-            <figcaption><Icon name="swap" size={16} /><span class="ttl">左右個別指定</span><span class="muted">左右それぞれ ブランチ → ファイル → コミット</span></figcaption>
+            <figcaption><Icon name="swap" size={16} /><span class="ttl">左右個別指定</span><span class="muted">左右それぞれ ブランチ → ファイル（またはフォルダ）→ コミット</span></figcaption>
             <div class="scr">
               <div class="schanges">
                 <div class="mrow"><span class="kind fst k-変更">左</span><Icon name="branch" size={14} />release/1.0<code>a1b2c3d4</code><Icon name="fileMd" size={14} />docs/仕様.md</div>
@@ -1114,6 +1119,29 @@
   .k-変更 {
     background: #fff4ce;
     color: #8a5a00;
+  }
+  /* MR のタイトル（押すと GitLab の画面。実際の画面と同じ見た目） */
+  .slink {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 600;
+    color: var(--brand-fg, var(--accent));
+  }
+  /* MR の状態は文字の色で見分ける（実際の画面と同じ） */
+  .skind {
+    min-width: 5.5em;
+    font-size: 11px;
+    color: var(--fg2);
+  }
+  .s-追加 {
+    color: var(--success);
+  }
+  .s-削除 {
+    color: var(--danger);
+  }
+  .s-名前変更 {
+    color: var(--renamed);
   }
   .cap {
     margin: 0;

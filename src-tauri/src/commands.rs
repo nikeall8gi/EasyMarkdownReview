@@ -117,6 +117,7 @@ pub async fn pick_paths(app: AppHandle, folder: bool, multiple: bool, title: Opt
 pub fn load_settings(state: State<'_, AppState>) -> Value {
     let v = store::load_settings();
     crate::limits::apply_settings(&v);
+    crate::gitlab::diskcache::apply_settings(&v);
     if let Ok(mut s) = state.settings.lock() {
         *s = v.clone();
     }
@@ -127,6 +128,7 @@ pub fn load_settings(state: State<'_, AppState>) -> Value {
 pub fn save_settings(state: State<'_, AppState>, settings: Value) -> Result<(), String> {
     store::save_json(&paths::settings_file(), &settings)?;
     crate::limits::apply_settings(&settings);
+    crate::gitlab::diskcache::apply_settings(&settings);
     if let Ok(mut s) = state.settings.lock() {
         *s = settings;
     }
@@ -185,6 +187,48 @@ pub async fn export_csv(app: AppHandle, default_name: String, content: String) -
         format!("保存に失敗しました: {}", e)
     })?;
     Ok(Some(path.to_string_lossy().to_string()))
+}
+
+/// patch の 1 つの部分（見出しは UTF-8、本文はそのファイルの文字コード。git と同じくファイルのバイトのまま書く）
+#[derive(serde::Deserialize)]
+pub struct PatchPart {
+    pub text: String,
+    pub encoding: String,
+}
+
+/// 差分を patch（unified diff）として保存（保存先は Rust 側のダイアログでユーザーが選ぶ）
+#[tauri::command]
+pub async fn export_patch(app: AppHandle, default_name: String, parts: Vec<PatchPart>) -> Result<Option<String>, String> {
+    let mut bytes = Vec::new();
+    for p in &parts {
+        bytes.extend(docio::encode_raw(&p.text, &p.encoding, false).map_err(|e| format!("patch を作れません: {}", e))?);
+    }
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("差分を patch で保存")
+        .set_file_name(&default_name)
+        .add_filter("patch（差分）", &["patch", "diff"])
+        .blocking_save_file();
+    let Some(fp) = picked else { return Ok(None) };
+    let path = fp.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, &bytes).map_err(|e| {
+        crate::applog::error("patch の保存", &format!("{} → {}", path.display(), e));
+        format!("保存に失敗しました: {}", e)
+    })?;
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+
+/// ファイルの中身をそのまま返す（patch の git のハッシュ・バイナリの差分に使う）
+#[tauri::command]
+pub fn read_file_bytes(path: String) -> Result<tauri::ipc::Response, String> {
+    docio::read_bytes(Path::new(&path)).map(tauri::ipc::Response::new)
+}
+
+/// 文字列をその文字コードのバイトにする（改行はそのまま。GitLab のファイル・編集中の文書の git のハッシュに使う）
+#[tauri::command]
+pub fn encode_text(text: String, encoding: String, bom: bool) -> Result<tauri::ipc::Response, String> {
+    docio::encode_raw(&text, &encoding, bom).map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]

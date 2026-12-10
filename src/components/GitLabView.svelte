@@ -15,7 +15,7 @@
   import { extMatches, filterTree, isMarkdownName, nameMatcher, type ExtFilter } from '../lib/fileFilter';
   import FileFilterBar from './FileFilterBar.svelte';
   import GraphCell from './GraphCell.svelte';
-  import { branchKind, dateOrder, graphColor, layoutGraph, simplifyGraph } from '../lib/gitGraph';
+  import { branchCommits, branchKind, dateOrder, graphColor, layoutGraph, simplifyGraph } from '../lib/gitGraph';
   import { emptyCommitFilter, fmtCommitDate, isFiltering, matchCommit, type CommitFilter } from '../lib/commitFilter';
   import { dragColumn } from '../lib/colWidths';
   import { changeKind, changeLabel, mrChangesCsv, mrCsvFileName } from '../lib/gitlabCsv';
@@ -137,6 +137,8 @@
   /** ［中止］：画面はすぐ操作できるようにする（通信中の 1 回分は裏で終わり、その結果は捨てる） */
   function cancelBig() {
     if (!job.cancel()) return;
+    // MR の読み込みを止めたら、前に選んでいた MR の表示に戻す
+    mrLoading = null;
     big = null;
     busy = '';
     app.toast('取得を中止しました', 'info', 2500);
@@ -316,7 +318,10 @@
   const graphView = $derived.by(() => {
     const all = tab.graph ?? [];
     const heads = tab.heads ?? {};
-    const keep = filtering ? new Set(all.filter((c) => matchCommit(c, filter, heads[c.id])).map((c) => c.id)) : null;
+    // 選択中のブランチのみ：そのブランチに含まれるコミット（先頭から親をすべてたどったもの。git log ブランチ名 と同じ）
+    const only = app.settings.gitlabGraphOnly && tab.ref ? branchCommits(all, heads, tab.ref) : null;
+    const shown = only ? all.filter((c) => only.has(c.id)) : all;
+    const keep = filtering || only ? new Set(shown.filter((c) => !filtering || matchCommit(c, filter, heads[c.id])).map((c) => c.id)) : null;
     const s = keep ? simplifyGraph(all, keep, heads) : { commits: all, heads };
     return { commits: s.commits, layout: layoutGraph(s.commits, s.heads, app.settings.gitlabGraphPin ? tab.ref : '') };
   });
@@ -561,13 +566,20 @@
     if (r) tab.mrs = r;
   }
 
+  /** 読み込み中の MR（押したらすぐ選んだことにして、右に「読み込み中」を出す。前の MR を出したままにしない） */
+  let mrLoading = $state<GitLabMergeRequest | null>(null);
   async function openMr(iid: number) {
+    // 読み込み中の MR をもう一度押しても、読み込み直さない
+    if (mrLoading?.iid === iid || demoOnly()) return;
+    mrLoading = tab.mrs?.find((m) => m.iid === iid) ?? null;
     const r = await runBig('変更されたファイルを取得中', (op, on) => api.gitlabMergeRequest(tab.project, iid, op, on));
-    if (r) {
-      tab.mr = r;
-      tab.mrThreads = null;
-      selectedChange = -1;
-    }
+    // 別の MR を押した・中止した：この結果は使わない
+    if (mrLoading?.iid !== iid) return;
+    mrLoading = null;
+    // 失敗したときも前の MR には戻さない（エラーを上に表示）
+    tab.mr = r ?? null;
+    tab.mrThreads = null;
+    selectedChange = -1;
   }
 
   // ------------------------------------------------------------------ MR のコメント（読み取りだけ）
@@ -592,6 +604,8 @@
 
   /** 行に付いたコメントの数（ファイルごと） */
   const noteCount = $derived(tab.mrThreads ? countByFile(tab.mrThreads) : null);
+  /** MR の変更ファイル：番号・状態・ファイル・コメント（コメントの列は取得したときだけ） */
+  const mrCols = $derived([colW('mr.no', 64), colW('mr.kind', 90), colW('mr.file', 0), ...(noteCount ? [colW('mr.notes', 88)] : [])]);
   const countOf = (c: GitLabMrChange) => (noteCount?.get(c.newPath) ?? 0) + (c.oldPath !== c.newPath ? (noteCount?.get(c.oldPath) ?? 0) : 0);
   const mrGeneral = $derived(tab.mrThreads ? generalThreads(tab.mrThreads) : []);
 
@@ -608,6 +622,7 @@
     selectedChange = -1;
   });
   const mrTotal = $derived(tab.mr?.changes.length ?? 0);
+
   /** 一度に描く行数（数万件でも画面が固まらないよう少しずつ。CSV はすべて書き出す） */
   const MR_PAGE = 2000;
   let mrShown = $state(MR_PAGE);
@@ -631,6 +646,16 @@
       if (saved) app.toast(`書き出しました（${changes.length} 件）: ${saved}`, 'success', 5000);
     } catch (e) {
       app.toast(String(e), 'error');
+    }
+  }
+
+  /** マージリクエストの GitLab の画面を既定のブラウザーで開く */
+  async function openMrPage(iid: number) {
+    if (demoOnly()) return;
+    try {
+      await api.gitlabOpenMr(tab.project, iid);
+    } catch (e) {
+      app.toast(String(e).replace(/^Error: /, ''), 'error');
     }
   }
 
@@ -922,6 +947,7 @@
           </div>
           {#if tab.histView === 'graph'}
             <label class="chk small" title="今のブランチの流れを一番左の 1 本にします"><input type="checkbox" checked={app.settings.gitlabGraphPin} onchange={(e) => app.update('gitlabGraphPin', e.currentTarget.checked)} />{tab.ref || '今のブランチ'} を左端に固定</label>
+            <label class="chk small" title="{tab.ref || '今のブランチ'} に含まれるコミットだけを出します（マージで入ったコミットも含みます）"><input type="checkbox" checked={app.settings.gitlabGraphOnly} onchange={(e) => app.update('gitlabGraphOnly', e.currentTarget.checked)} />選択中のブランチのみ</label>
             <span class="muted small">● 選択中のファイルを変更したコミット</span>
           {/if}
           {#if filtering}
@@ -962,7 +988,7 @@
                     <td class="cut" title={c.authorName}>{c.authorName}</td>
                   </tr>
                 {:else}
-                  <tr><td colspan="6" class="muted pad">{!tab.graph ? '読み込み中…' : filtering ? '条件に合うコミットがありません（読み込んだ分の中）' : 'コミットがありません'}</td></tr>
+                  <tr><td colspan="6" class="muted pad">{!tab.graph ? '読み込み中…' : filtering ? '条件に合うコミットがありません（読み込んだ分の中）' : app.settings.gitlabGraphOnly ? `読み込んだ分に ${tab.ref} の先頭のコミットがありません。［さらに読み込む］で続きを出すか、「選択中のブランチのみ」を外してください` : 'コミットがありません'}</td></tr>
                 {/each}
               </tbody>
             </table>
@@ -1034,8 +1060,12 @@
         </div>
         <div class="tlist">
           {#each tab.mrs ?? [] as m (m.iid)}
-            <button class="mrrow" class:sel={tab.mr?.mr.iid === m.iid} onclick={() => openMr(m.iid)}>
-              <span class="iid">!{m.iid}</span>
+            <button class="mrrow" class:sel={(mrLoading ? mrLoading.iid : tab.mr?.mr.iid) === m.iid} aria-busy={mrLoading?.iid === m.iid} onclick={() => openMr(m.iid)}>
+              <span class="mrtop">
+                <span class="iid">!{m.iid}</span>
+                {#if mrLoading?.iid === m.iid}<span class="spin" title="読み込み中"></span>{/if}
+                {#if m.userNotesCount}<span class="notes" title="コメントの数（中身は MR を開いて［コメント取得］で読み込みます）"><Icon name="comment" size={14} />{m.userNotesCount}</span>{/if}
+              </span>
               <span class="mt">{m.title}</span>
               <span class="muted small br">{m.sourceBranch} → {m.targetBranch}</span>
               {@render mrMeta(m)}
@@ -1047,9 +1077,16 @@
       </div>
       {@render splitHandle()}
       <div class="hist card">
-        {#if tab.mr}
+        {#if mrLoading}
           <div class="mrhead">
-            <strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong>
+            <strong>!{mrLoading.iid} {mrLoading.title}</strong>
+            {@render mrMeta(mrLoading)}
+            <span class="muted small">{mrLoading.sourceBranch} → {mrLoading.targetBranch}</span>
+          </div>
+          <div class="empty muted mrwait" role="status"><span class="spin"></span>変更されたファイルを読み込んでいます（進み具合は画面下のバー）</div>
+        {:else if tab.mr}
+          <div class="mrhead">
+            <button class="mrlink" title="GitLab のマージリクエストの画面を、既定のブラウザーで開きます" onclick={() => openMrPage(tab.mr!.mr.iid)}><strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong><Icon name="external" size={12} /></button>
             {@render mrMeta(tab.mr.mr)}
             <span class="muted small">{tab.mr.mr.sourceBranch} → {tab.mr.mr.targetBranch}　比較：<code>{tab.mr.baseSha.slice(0, 8)}</code>（マージ先）⇔ <code>{tab.mr.headSha.slice(0, 8)}</code>（変更後）</span>
             {#if mrGeneral.length}
@@ -1064,18 +1101,26 @@
                 {/each}
               </details>
             {/if}
-            {#if mrOverLimit}<span class="muted small" title="GitLab の差分は {tab.mr.mr.changesCount} ファイルで打ち切られるため、内容の変わったフォルダだけを調べて全件を求めました">GitLab の差分の上限（{tab.mr.mr.changesCount}）を超えたため、変わったフォルダを調べて全件を求めました。中身が同じまま移動したファイルは名前変更として表示します</span>{/if}
+            {#if mrOverLimit}<span class="muted small" title="GitLab は、ファイル数（既定 1,000）・変更行の合計（既定 5 万行）・差分の大きさのどれかが上限を超えると、差分を途中（{tab.mr.mr.changesCount}）で打ち切ります。中身が同じまま移動したファイルは名前変更として表示します">GitLab が差分を途中までしか返さなかったため（ファイル数・行数・大きさの上限）、変わったフォルダを調べて全件を求めました</span>{/if}
           </div>
           <FileFilterBar idPrefix="gl-mr" {ext} bind:name={mrName} onExt={setExt} />
           <div class="tablewrap">
-            <table class="commits">
-              <thead><tr><th class="num" title="表示中の一覧の通し番号（CSV と同じ番号）">番号</th><th>状態</th><th>ファイル <span class="cnt">{mrCount}</span></th>{#if noteCount}<th class="num" title="ファイルの行に付いたコメントの数">コメント</th>{/if}</tr></thead>
+            <table class="commits fixed" style:width={tableW(mrCols)}>
+              <colgroup>
+                {#each mrCols as w}<col style:width={w ? `${w}px` : null} />{/each}
+              </colgroup>
+              <thead><tr><th class="num" title="表示中の一覧の通し番号（CSV と同じ番号）">番号{@render grip('mr.no')}</th><th>状態{@render grip('mr.kind')}</th><th>ファイル <span class="cnt">{mrCount}</span>{@render grip('mr.file')}</th>{#if noteCount}<th class="num" title="ファイルの行に付いたコメントの数">コメント{@render grip('mr.notes')}</th>{/if}</tr></thead>
               <tbody>
                 {#each changes.slice(0, mrShown) as c, i (c.oldPath + '>' + c.newPath)}
                   <tr class:sel={selectedChange === i} onclick={() => (selectedChange = i)} ondblclick={() => openChange(c)}>
                     <td class="num">{i + 1}</td>
-                    <td class="nowrap"><span class="kind k-{changeKind(c)}">{changeKind(c)}</span></td>
-                    <td class="title" title={changeLabel(c)}>{changeLabel(c)}</td>
+                    <td class="cut"><span class="kind k-{changeKind(c)}">{changeKind(c)}</span></td>
+                    <td class="title" title={changeLabel(c)}>
+                      <span class="fname">
+                        <Icon name={isMd(c.newPath) || isMd(c.oldPath) ? 'fileMd' : 'file'} size={16} />
+                        <span class="fpath">{changeLabel(c)}</span>
+                      </span>
+                    </td>
                     {#if noteCount}<td class="num">{countOf(c) || ''}</td>{/if}
                   </tr>
                 {:else}
@@ -1247,6 +1292,12 @@
     font-size: 12.5px;
     color: var(--fg2);
   }
+  .mrwait {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
   .spin {
     width: 12px;
     height: 12px;
@@ -1312,12 +1363,6 @@
     border-radius: var(--radius-m);
     background: var(--danger-bg, #fde7e9);
     color: var(--danger-fg, #a4262c);
-    font-size: 13px;
-  }
-  .ck {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
     font-size: 13px;
   }
   .empty {
@@ -1397,6 +1442,19 @@
   .iid {
     font-size: 12px;
     color: var(--fg2);
+  }
+  .mrtop {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .notes {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 12px;
+    color: var(--fg2);
+    font-variant-numeric: tabular-nums;
   }
   .pad {
     padding: 10px;
@@ -1495,33 +1553,6 @@
     outline: 2px solid var(--brand-stroke);
     outline-offset: -1px;
   }
-  /* 見出しの右端：ドラッグで列の幅を変える */
-  .colgrip {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: 7px;
-    cursor: col-resize;
-    touch-action: none;
-  }
-  .colgrip::after {
-    content: '';
-    position: absolute;
-    top: 6px;
-    bottom: 6px;
-    right: 3px;
-    width: 1px;
-    background: var(--stroke2);
-  }
-  .colgrip:hover::after,
-  .colgrip.active::after {
-    top: 0;
-    bottom: 0;
-    right: 2px;
-    width: 3px;
-    background: var(--brand-stroke);
-  }
   .commits td.cut {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1552,9 +1583,6 @@
   }
   .commits tbody tr:hover td {
     background: var(--bg-hover);
-  }
-  .nowrap {
-    white-space: nowrap;
   }
   .title {
     max-width: 0;
@@ -1607,6 +1635,23 @@
     flex-direction: column;
     gap: 2px;
   }
+  /* MR のタイトル：押すと GitLab の画面をブラウザーで開く */
+  .mrlink {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--brand-fg, var(--accent));
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .mrlink:hover strong {
+    text-decoration: underline;
+  }
   .mrnotes {
     max-height: 160px;
     overflow: auto;
@@ -1622,11 +1667,18 @@
     white-space: pre-wrap;
     font-size: 12.5px;
   }
+  /* 状態：枠は付けず、文字の色で見分ける */
   .kind {
     font-size: 12px;
-    padding: 1px 6px;
-    border-radius: 4px;
-    background: var(--bg2);
+  }
+  .k-追加 {
+    color: var(--success);
+  }
+  .k-削除 {
+    color: var(--danger);
+  }
+  .k-名前変更 {
+    color: var(--renamed);
   }
   .commits .num {
     width: 1%;
@@ -1641,14 +1693,17 @@
     font-size: 12px;
     color: var(--fg2);
   }
-  .k-追加 {
-    color: #107c10;
+  /* ファイルの名前（先頭にアイコン） */
+  .fname {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
   }
-  .k-削除 {
-    color: #d13438;
-  }
-  .k-名前変更 {
-    color: #8764b8;
+  .fname .fpath {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   code {
     font-size: 12px;
@@ -1656,7 +1711,7 @@
   /* 幅が狭いときはツリー（一覧）と履歴を縦に並べる（後に書いて上の指定より優先） */
   @container (max-width: 760px) {
     .cols {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       grid-template-rows: minmax(220px, 40%) auto;
     }
     .gsplit {

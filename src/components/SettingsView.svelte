@@ -19,6 +19,7 @@
     { id: 'reviews', label: '過去の指摘', icon: 'import' },
     { id: 'display', label: '表示・フォント', icon: 'font' },
     { id: 'compare', label: '比較', icon: 'compare' },
+    { id: 'patch', label: 'patch', icon: 'export' },
     { id: 'mermaid', label: 'Mermaid 図', icon: 'diagram' },
     { id: 'windows', label: 'Windows 連携', icon: 'windows' },
     { id: 'security', label: 'セキュリティ', icon: 'shield' },
@@ -43,7 +44,25 @@
     api.integrationStatus().then((v) => (integ = v)).catch(() => {});
     api.networkStatus().then((v) => (net = v)).catch(() => {});
     api.defaultUserName().then((v) => (defaultUser = v)).catch(() => {});
+    api.gitlabCacheInfo().then((v) => (cache = v)).catch(() => {});
   });
+
+  // ---- GitLab のキャッシュ（PC に保存した一覧）
+  let cache = $state<{ bytes: number; files: number } | null>(null);
+  const mb = (b: number) => (b < 1024 * 1024 ? `${Math.ceil(b / 1024)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
+  async function clearCache() {
+    try {
+      const n = await api.gitlabCacheClear();
+      cache = await api.gitlabCacheInfo();
+      app.toast(`GitLab のキャッシュを消去しました（${mb(n)}）`, 'success', 3000);
+    } catch (e) {
+      app.toast(String(e), 'error');
+    }
+  }
+  async function setCache(on: boolean) {
+    s.gitlabCache = on;
+    await api.saveSettings($state.snapshot(app.settings)).catch(() => {});
+  }
 
   /** 分類のページを切り替える（1 ページに 1 分類だけを表示） */
   function scrollTo(id: string) {
@@ -239,6 +258,17 @@
             'メモリ',
           )}
         </div>
+        <div class="row">
+          <SettingsArt name="gitlab-cache" />
+          <div class="lbl">
+            <strong>GitLab のキャッシュ</strong>
+            <span>一度開いた MR・フォルダの一覧を PC に保存し、次から速く開く（壊れていたら取り直す）{#if cache}<span class="pcinfo">使用中：{mb(cache.bytes)}・{cache.files} 件</span>{/if}</span>
+          </div>
+          <div class="ctl">
+            <label class="switch"><input type="checkbox" checked={s.gitlabCache} onchange={(e) => setCache(e.currentTarget.checked)} /><span>{s.gitlabCache ? 'オン' : 'オフ'}</span></label>
+            <button class="btn small" disabled={!cache?.files} onclick={clearCache}><Icon name="trash" size={14} />消去</button>
+          </div>
+        </div>
       </section>
       {/if}
 
@@ -413,7 +443,25 @@
         </div>
       </section>
       {/if}
-
+      <!-- patch -->
+      {#if current === 'patch'}
+      <section id="set-patch">
+        <h3>patch</h3>
+        <p class="desc">git apply でそのまま当てられる形で書き出します</p>
+        {#each [
+          { k: 'renames', art: 'patch-rename', title: '名前の変更を検出', sub: '似ているファイルの削除と追加を 1 つに' },
+          { k: 'binary', art: 'patch-binary', title: 'バイナリの中身も書く', sub: '画像なども当てられる形に' },
+          { k: 'eol', art: 'patch-eol', title: '改行コードの違いも書く', sub: 'CRLF と LF だけの違いも差分に' },
+        ] as const as o}
+          <div class="row">
+            <SettingsArt name={o.art} />
+            <div class="lbl"><strong>{o.title}<span class="beta">β</span></strong><span>{o.sub}</span></div>
+            <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.patchBeta[o.k]} onchange={save} /><span>{s.patchBeta[o.k] ? 'オン' : 'オフ'}</span></label></div>
+          </div>
+        {/each}
+        <p class="desc"><span class="beta">β</span> 試用中の機能（既定はオフ）</p>
+      </section>
+      {/if}
       <!-- Mermaid -->
       {#if current === 'mermaid'}
       <section id="set-mermaid">
@@ -678,6 +726,18 @@
     background: var(--bg2);
     border: 1px solid var(--stroke3);
     border-radius: var(--radius-l);
+  }
+  .beta {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--brand-fg);
+    background: var(--brand-bg2);
+    vertical-align: 1px;
   }
   .lbl {
     flex: 1;

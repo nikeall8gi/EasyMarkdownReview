@@ -59,3 +59,42 @@ describe('図の文字の差分サンプル（samples/mermaid-text-diff）', () 
     expect(applyTextDiff(d.textPairs, 'old')).toBe(0);
   });
 });
+
+describe('シーケンス図の注釈（1 つの枠に複数行の文字）', () => {
+  const note = (...lines: string[]) =>
+    parseSvg(`<svg><g><rect class="note"></rect>${lines.map((l) => `<text class="noteText">${l}</text>`).join('')}</g></svg>`)!;
+  const OLD = ['受信件数が 受信停止回数 に到達', 'または 受信タイムアウト 超過で受信処理を終了'];
+  const NEW = ['CRCログ出力完了件数（processed_total）が 受信停止回数 に到達', 'または 受信タイムアウト 超過で受信処理を終了', '※最後のCRCログ出力後にSUMMARYへ進む'];
+
+  it('行が増えても枠ごと「追加」にせず、変わった文字だけに印を付ける', () => {
+    const neu = note(...NEW);
+    const d = diffMermaidSvg(note(...OLD), neu);
+    expect(d.changes.map((c) => c.kind)).toEqual(['chg']);
+    expect(d.newMarks.map(([, k]) => k)).toEqual(['chg']);
+    applyTextDiff(d.textPairs, 'new');
+    expect([...neu.querySelectorAll('.emr-mm-tins')].map((e) => e.textContent)).toEqual(['CRCログ出力完了', '（processed_total）', '※最後のCRCログ出力後にSUMMARYへ進む']);
+    expect(neu.querySelectorAll('.emr-mm-tdel').length).toBe(0);
+  });
+
+  it('見え消しでは、消えた文字を取り消し線で新しい図に差し込む（旧 → 新 の順）', () => {
+    const neu = note(...NEW);
+    const d = diffMermaidSvg(note(...OLD), neu);
+    applyTextDiff(d.textPairs, 'new', true);
+    const first = neu.querySelectorAll('text')[0];
+    expect([...first.children].map((e) => `${e.getAttribute('class')}:${e.textContent}`)).toEqual(['emr-mm-tdel:受信', 'emr-mm-tins:CRCログ出力完了', 'emr-mm-tins:（processed_total）']);
+    expect(first.textContent).toBe('受信CRCログ出力完了件数（processed_total）が 受信停止回数 に到達');
+  });
+
+  it('消えた行は、次の行の頭（最後の行なら末尾）に差し込む', () => {
+    const neu = note('A 行');
+    const d = diffMermaidSvg(note('A 行', '消えた 行'), neu);
+    applyTextDiff(d.textPairs, 'new', true);
+    expect([...neu.querySelectorAll('.emr-mm-tdel')].map((e) => e.textContent)).toEqual(['消えた 行']);
+  });
+
+  it('枠の無い文字（メッセージ）は、これまでどおり 1 つずつ対応付ける', () => {
+    const msgs = (...ls: string[]) => parseSvg(`<svg>${ls.map((l) => `<text class="messageText">${l}</text>`).join('')}</svg>`)!;
+    const d = diffMermaidSvg(msgs('送信', '受信'), msgs('送信', '受信', '終了'));
+    expect(d.changes).toEqual([{ kind: 'add', text: '終了', edge: false }]);
+  });
+});

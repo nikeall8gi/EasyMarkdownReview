@@ -5,16 +5,18 @@
 import { describe, it, expect } from 'vitest';
 import { displayPath, gitlabDocPath, isGitlabPath, NULL_SHA, parseGitlabDocPath, shortName } from '../src/lib/api';
 import { changeKind, changeLabel, csvCell, mrChangesCsv, mrCsvFileName } from '../src/lib/gitlabCsv';
-import { gitlabJoin, mrCompareFolder, rootSha } from '../src/lib/gitlabFolder';
+import { folderRef, gitlabJoin, mrCompareFolder, rootSha } from '../src/lib/gitlabFolder';
 import { defaultSettings, GITLAB_SPLIT_DEFAULT, mergeSettings } from '../src/lib/settings';
 import type { GitLabMrChange } from '../src/lib/types';
 
 const SRC = import.meta.glob(
   [
     '../src/components/GitLabView.svelte',
+    '../src/components/GitLabFreeCompare.svelte',
     '../src/components/Tour.svelte',
     '../src/components/HelpView.svelte',
     '../src/components/StatusBar.svelte',
+    '../src/components/SettingsView.svelte',
     '../src/lib/api.ts',
     '../src/lib/settings.ts',
     '../src/lib/state/app.svelte.ts',
@@ -94,6 +96,14 @@ describe('GitLab の通信は Rust 側の承認を通す', () => {
     for (const args of calls) expect(args).not.toMatch(/url|host/i);
   });
 
+  it('MR のタイトルを押すと GitLab の画面を開く。URL は画面から渡さず、GitLab が返す web_url も使わない', () => {
+    expect(src('../src/lib/api.ts')).toContain("invoke<void>('gitlab_open_mr', { project, iid })");
+    const v = src('../src/components/GitLabView.svelte');
+    expect(v).toContain('onclick={() => openMrPage(tab.mr!.mr.iid)}');
+    expect(v).not.toMatch(/webUrl/);
+    expect(src('../src-tauri/src/gitlab/api.rs')).toMatch(/pub fn mr_web_url\(base: &Url, project: &str, iid: u64\)/);
+  });
+
   it('GitLab のファイルは読み取り専用・保存しない・画像のために通信しない', () => {
     const st = src('../src/lib/state/app.svelte.ts');
     expect(st).toContain("GitLab のファイルは保存できません（読み取り専用）");
@@ -102,6 +112,16 @@ describe('GitLab の通信は Rust 側の承認を通す', () => {
 });
 
 describe('GitLab のフォルダ比較', () => {
+  it('左右個別指定：左右で別のフォルダを選んでフォルダ比較。右のフォルダを渡し、［親フォルダ］は選んだフォルダまで', () => {
+    expect(src('../src/lib/api.ts')).toContain("invoke<FolderCompareResult>('gitlab_compare_folders', { project, leftRef, rightRef, path, rightPath, options");
+    const st = src('../src/lib/state/app.svelte.ts');
+    expect(st).toContain("g.rightPath === undefined ? null : g.rightPath.trim()");
+    expect(st).toContain('t.gitlab.rightPath === undefined ? t.gitlab.path !== \'\' : !!t.gitlab.top && t.gitlab.path !== t.gitlab.top.path');
+    // 片側にしか無いフォルダの中は、その側のフォルダから取る
+    expect(st).toContain('(left ? g.path : (g.rightPath ?? g.path)).trim()');
+    expect(src('../src/components/GitLabFreeCompare.svelte')).toContain("rightRef: at('r'), path: l.path, rightPath: r.path");
+  });
+
   it('比較の基準（Rust の doc_path と同じ形式）に相対パスをつなぐと、ファイルを開くパスになる', () => {
     const docs = `gitlab:${SHA}:grp/docs:docs`;
     expect(gitlabJoin(docs, 'z/b.md')).toBe(gitlabDocPath('grp/docs', SHA, 'docs/z/b.md'));
@@ -201,5 +221,28 @@ describe('ツアー・ヘルプ・README', () => {
     }
     const rel = src('../release/README.md');
     for (const w of ['アクセストークン', 'ID とパスワード', '承認ダイアログ', 'マージリクエスト', 'フォルダツリー', 'read_api']) expect(rel).toContain(w);
+  });
+});
+
+describe('GitLab のキャッシュ（PC に保存した一覧）', () => {
+  it('既定はオン、設定に保存する', () => {
+    expect(defaultSettings().gitlabCache).toBe(true);
+    expect(mergeSettings({ gitlabCache: false }, '').gitlabCache).toBe(false);
+  });
+  it('設定の一般に、オン・オフと使用量・消去', () => {
+    const v = src('../src/components/SettingsView.svelte');
+    expect(v).toContain('<SettingsArt name="gitlab-cache" />');
+    expect(v).toContain('onclick={clearCache}');
+    expect(src('../src/lib/api.ts')).toContain("invoke<number>('gitlab_cache_clear')");
+  });
+});
+
+describe('左右個別指定のフォルダ比較', () => {
+  const commits = [{ id: 'new' }, { id: 'old' }];
+  it('最新のままならブランチ名、古いコミットを選んでいればハッシュで開く', () => {
+    expect(folderRef({ ref: 'main', sha: 'new' }, commits)).toBe('main');
+    expect(folderRef({ ref: 'main', sha: 'old' }, commits)).toBe('old');
+    expect(folderRef({ ref: 'main', sha: '' }, [])).toBe('main');
+    expect(folderRef({ ref: 'main', sha: 'x' }, [])).toBe('x');
   });
 });

@@ -180,7 +180,7 @@ function manyChanges(n: number) {
   });
 }
 async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
-  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
+  const net = ['gitlab_check', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_open_mr', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
   if (net.includes(cmd)) {
     if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
     if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
@@ -249,11 +249,18 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
     }
     case 'gitlab_merge_requests':
       return [
-        { iid: 12, title: '経費精算 要件定義書 第3版', state: 'opened', sourceBranch: 'feature/keihi-v3', targetBranch: 'main', author: { name: '佐藤 花子', username: 'sato' }, createdAt: '2026-11-30T09:12:00+09:00', updatedAt: '2026-12-03T10:00:00+09:00', webUrl: '' },
-        { iid: 9, title: 'README の誤字修正', state: 'opened', sourceBranch: 'fix/readme', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-27T16:40:00+09:00', updatedAt: '2026-11-28T10:00:00+09:00', webUrl: '' },
+        { iid: 12, title: '経費精算 要件定義書 第3版', state: 'opened', sourceBranch: 'feature/keihi-v3', targetBranch: 'main', author: { name: '佐藤 花子', username: 'sato' }, createdAt: '2026-11-30T09:12:00+09:00', updatedAt: '2026-12-03T10:00:00+09:00', webUrl: '', userNotesCount: 4 },
+        { iid: 9, title: 'README の誤字修正', state: 'opened', sourceBranch: 'fix/readme', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-27T16:40:00+09:00', updatedAt: '2026-11-28T10:00:00+09:00', webUrl: '', userNotesCount: 0 },
         { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-20T13:05:00+09:00', updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '' },
-        { iid: 7, title: '用語集の追加', state: 'merged', sourceBranch: 'feature/glossary', targetBranch: 'main', author: { name: '鈴木 一郎', username: 'suzuki' }, createdAt: '2026-11-10T11:20:00+09:00', updatedAt: '2026-11-14T18:30:00+09:00', mergedAt: '2026-11-14T18:30:00+09:00', webUrl: '' },
+        { iid: 7, title: '用語集の追加', state: 'merged', sourceBranch: 'feature/glossary', targetBranch: 'main', author: { name: '鈴木 一郎', username: 'suzuki' }, createdAt: '2026-11-10T11:20:00+09:00', updatedAt: '2026-11-14T18:30:00+09:00', mergedAt: '2026-11-14T18:30:00+09:00', webUrl: '', userNotesCount: 12 },
       ];
+    case 'gitlab_cache_info':
+      return { bytes: mockCacheBytes, files: mockCacheBytes ? 42 : 0, enabled: settings.gitlabCache !== false, maxBytes: 256 * 1024 * 1024 };
+    case 'gitlab_cache_clear': {
+      const n = mockCacheBytes;
+      mockCacheBytes = 0;
+      return n;
+    }
     case 'gitlab_cancel':
       glCancelled.add(Number(a.op));
       return null;
@@ -278,6 +285,10 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
           { oldPath: 'docs/img.png', newPath: 'docs/img.png', newFile: false, renamedFile: false, deletedFile: false },
         ],
       };
+    case 'gitlab_open_mr':
+      // 開発用：ブラウザーは開かず、開く URL を知らせるだけ
+      console.info(`[模擬] ブラウザーで開く: ${glStatus().url.replace(/\/+$/, '')}/${String(a.project)}/-/merge_requests/${String(a.iid)}`);
+      return null;
     case 'gitlab_mr_discussions': {
       const n = (id: number, name: string, body: string, pos: object | null = null, resolved = false) => ({ id, body, author: { name, username: '' }, createdAt: '2026-12-02T10:00:00+09:00', updatedAt: '2026-12-02T10:00:00+09:00', resolvable: !!pos, resolved, position: pos });
       const at = (oldLine: number | null, newLine: number | null) => ({ oldPath: 'docs/要件定義書.md', newPath: 'docs/要件定義書.md', oldLine, newLine, headSha: SHA.v3 });
@@ -328,10 +339,14 @@ function glCompareFolders(a: Record<string, unknown>, ids: string[]): FolderComp
   const [ls, rs] = [sha(String(a.leftRef)), sha(String(a.rightRef))];
   const tree = glTree;
   const base = String(a.path ?? '');
-  const pre = base ? `${base}/` : '';
+  // 左右個別指定：右は別のフォルダ（null なら左と同じ）
+  const rbase = a.rightPath == null ? base : String(a.rightPath);
   const wanted = (p: string) => glWanted(a, p);
-  const side = (t: Record<string, string>) => new Map(Object.entries(t).filter(([p, id]) => p.startsWith(pre) && (id === 'tree' || wanted(p))).map(([p, id]) => [p.slice(pre.length), id]));
-  const [L, R] = [side(tree(ls)), side(tree(rs))];
+  const side = (t: Record<string, string>, b: string) => {
+    const pre = b ? `${b}/` : '';
+    return new Map(Object.entries(t).filter(([p, id]) => p.startsWith(pre) && (id === 'tree' || wanted(p))).map(([p, id]) => [p.slice(pre.length), id]));
+  };
+  const [L, R] = [side(tree(ls), base), side(tree(rs), rbase)];
   if (L.size === 0 && R.size === 0) throw new Error(base ? `左右どちらにもフォルダ「${base}」がありません` : '左右どちらにもファイルがありません');
   const gone: string[] = [];
   const entries: FolderEntry[] = [];
@@ -347,9 +362,12 @@ function glCompareFolders(a: Record<string, unknown>, ids: string[]): FolderComp
     entries.push({ relPath: k, name, folder: i < 0 ? '' : k.slice(0, i), ext: isDir ? '' : (name.split('.').pop() ?? ''), isDir, status, left: l ? meta : null, right: r ? meta : null, message: null });
   }
   const n = (s: EntryStatus) => entries.filter((e) => e.status === s).length;
-  const root = (s: string) => `gitlab:${s}:${a.project}:${base}`;
-  return { leftRoot: root(ls), rightRoot: root(rs), entries, summary: { identical: n('identical'), different: n('different'), leftOnly: n('leftOnly'), rightOnly: n('rightOnly'), errors: 0 }, elapsedMs: 120 };
+  const root = (s: string, b: string) => `gitlab:${s}:${a.project}:${b}`;
+  return { leftRoot: root(ls, base), rightRoot: root(rs, rbase), entries, summary: { identical: n('identical'), different: n('different'), leftOnly: n('leftOnly'), rightOnly: n('rightOnly'), errors: 0 }, elapsedMs: 120 };
 }
+
+/** 模擬：PC に保存した GitLab の一覧の大きさ */
+let mockCacheBytes = 3_400_000;
 
 export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 30));
@@ -413,6 +431,14 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'export_markdown':
       console.info(String(args.content));
       return 'C:\\Docs\\review.md';
+    case 'export_patch':
+      console.info((args.parts as { text: string }[]).map((p) => p.text).join(''));
+      return `C:\\Docs\\${String(args.defaultName)}`;
+    case 'read_file_bytes':
+      if (files[String(args.path)] === undefined) throw new Error(`ファイルを開けません: ${String(args.path)}`);
+      return new TextEncoder().encode(files[String(args.path)]).buffer;
+    case 'encode_text':
+      return new TextEncoder().encode((args.bom ? '\uFEFF' : '') + String(args.text)).buffer;
     case 'export_csv':
       console.info(String(args.content));
       return `C:\\Docs\\${String(args.defaultName)}`;
@@ -432,7 +458,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'pin_taskbar':
       return 'manual';
     case 'app_info':
-      return { appVersion: '1.6.1', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
+      return { appVersion: '1.7.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
     case 'open_popup_preview':
       popupWin = window.open('/?view=popup', 'popup', 'width=900,height=900');
       return null;
