@@ -74,6 +74,7 @@ To also remove your settings and comments, delete the folder listed in [15. Wher
 - In a narrow window, the comment list and then the folder tree fold away automatically. Click a pane button to show one on top; click the middle of the window or press `Esc` to close it. The comment list appears only in comparison and preview tabs.
 - The **lock button** on the toolbar switches between read-only and edit mode.
 - **Drag a tab** to change the order of tabs. You can also right-click a tab and choose ［左へ移動］ (Move left) or ［右へ移動］ (Move right).
+- Lists opened from the menu bar or toolbar stay open when you tick an item, so you can tick several in a row. They close when the pointer leaves them.
 - The menu bar, toolbar, tab bar and status bar can be hidden from the ［表示］ (View) menu. With the menu bar hidden, `Alt+F` and the like still open the menus.
 - The first time, ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) walks you through each part. The chapter buttons jump to the part you want. Even with nothing open, the tour opens sample documents (not files on your PC) to explain the real screens, and closes them again when the tour ends.
 
@@ -427,6 +428,12 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.9.1 (December 2026)
+
+- Lists opened from the menu bar or toolbar now stay open when you tick an item, so you can tick several in a row
+- These lists now close when the pointer leaves them
+- Fixed the compare button in ［左右個別指定］ (Choose each side) being out of view until you scrolled when the history was long. It now also stays visible at the bottom in small windows
 
 ### 1.9.0 (December 2026)
 

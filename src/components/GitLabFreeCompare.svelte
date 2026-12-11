@@ -636,17 +636,18 @@
 </div>
 
 <style>
+  /* スクロールは外側（GitLab の画面全体）と、コミットの一覧の中だけ */
   .free {
     flex: 1;
-    min-height: 0;
-    overflow: auto;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 10px;
   }
   .sides {
-    /* 高さが足りなければ全体をスクロールさせ、欄どうしを重ねない */
+    /* 高さが足りなければ全体をスクロールさせ、欄どうしを重ねない。コミットが多くても伸ばさない（min-height） */
     flex: 1 0 340px;
+    min-height: 0;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-rows: minmax(0, 1fr);
@@ -878,7 +879,14 @@
   .pad {
     padding: 10px 6px;
   }
+  /* 比較ボタンは、スクロールしても常に下に出す（外側の余白 12px のぶんも背景で隠す） */
   .acts {
+    position: sticky;
+    bottom: -12px;
+    z-index: 20;
+    margin: 0 0 -12px;
+    padding: 8px 0 12px;
+    background: var(--bg3);
     display: flex;
     align-items: center;
     gap: 8px;

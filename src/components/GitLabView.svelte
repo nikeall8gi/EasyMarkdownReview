@@ -1482,8 +1482,7 @@
     text-align: center;
   }
   .freewrap {
-    flex: 1;
-    min-height: 0;
+    flex: 1 0 auto;
     display: flex;
   }
   .cols {
@@ -1507,6 +1506,17 @@
     min-height: 0;
     padding: 8px;
     gap: 8px;
+  }
+  /* 比較ボタンは、ウィンドウが小さくて画面をスクロールするときも下に出し続ける */
+  .hist > .acts {
+    position: sticky;
+    bottom: -12px;
+    z-index: 5;
+    flex: none;
+    margin: -8px -8px -8px;
+    padding: 8px;
+    border-radius: 0 0 var(--radius-l) var(--radius-l);
+    background: var(--bg1);
   }
   .tlist {
     flex: 1;

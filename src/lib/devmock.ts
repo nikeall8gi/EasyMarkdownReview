@@ -254,6 +254,9 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
     { id: SHA.v2, shortId: '22222222', title: '第2版（立替経費を追加）', authorName: '山田 太郎', committedDate: '2026-11-20T15:30:00+09:00', parentIds: [SHA.v1] },
     { id: SHA.v1, shortId: '11111111', title: '初版', authorName: '山田 太郎', committedDate: '2026-11-01T09:00:00+09:00', parentIds: [] },
   ];
+  // ?commits=200：履歴が多いときの画面を確かめる
+  const extra = Number(new URLSearchParams(location.search).get('commits') ?? 0);
+  for (let i = 0; i < extra; i++) commits.push({ id: `${i}`.padStart(40, 'a'), shortId: `${i}`.padStart(8, 'a'), title: `以前の変更 ${extra - i}`, authorName: '山田 太郎', committedDate: '2026-10-01T09:00:00+09:00', parentIds: [] });
   switch (cmd) {
     case 'gitlab_status':
       return glStatus();

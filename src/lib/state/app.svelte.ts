@@ -271,6 +271,8 @@ export interface MenuItem {
   disabled?: boolean;
   separator?: boolean;
   danger?: boolean;
+  /** チェックで切り替える項目（選んでもメニューを閉じない） */
+  checked?: boolean;
   action?: () => void;
   /** サブメニュー（右に開く） */
   children?: MenuItem[];
@@ -322,7 +324,8 @@ class AppState {
   /** プレビュー差分を別ウィンドウ（ポップアップ）で表示中か。表示中は比較画面の下のプレビュー差分を隠す */
   popupOpen = $state(false);
   commentDialog = $state<{ tabId: string; anchor: CommentAnchor; editing: ReviewComment | null } | null>(null);
-  contextMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  /** items が関数なら、チェックの切り替えに合わせて作り直す。anchor（開いたボタン）があれば、カーソルが離れたら閉じる */
+  contextMenu = $state<{ x: number; y: number; items: MenuItem[] | (() => MenuItem[]); anchor?: Element } | null>(null);
   codeZoom = $state(100);
   /** 件数の多い取得の進み具合（キーはタブの id）。一覧がずれないよう、画面の中ではなくステータスバーに出す */
   loads = $state<Record<string, { label: string; p: LoadProgress | null; cancel?: () => void }>>({});
@@ -1555,8 +1558,8 @@ class AppState {
     return this.activeId ? this.controllers.get(this.activeId) : undefined;
   }
 
-  openMenu(x: number, y: number, items: MenuItem[]) {
-    this.contextMenu = { x, y, items };
+  openMenu(x: number, y: number, items: MenuItem[] | (() => MenuItem[]), anchor?: Element) {
+    this.contextMenu = { x, y, items, anchor };
   }
 
   zoom(kind: 'code' | 'preview', delta: number | 'reset') {
