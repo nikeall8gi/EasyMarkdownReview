@@ -483,8 +483,13 @@ const TREE_CACHE_MAX: usize = 400_000;
 /// keyset のページ分けが正しく動かない接続先（次のページに同じ項目が返ってくる GitLab の不具合）。
 /// ここに入った接続先では、アプリを閉じるまでページ番号の方式で取る
 static KEYSET_BROKEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// マージリクエストの変更ファイルがこれより多ければ、/diffs を何ページも読まずに Git で求める
+const GIT_CHANGES_MIN: usize = 500;
 /// これより時間のかかった要求はログに残す（秒）
 const SLOW_SECS: f64 = 3.0;
+
+/// フォルダ比較で読んだもの：直下の項目（左・右）と、中身が同じフォルダ
+type Compared = (Vec<TreeItem>, Vec<TreeItem>, Vec<String>);
 
 pub struct Client {
     approved: Approved,
@@ -494,15 +499,13 @@ pub struct Client {
     op: Option<u64>,
     /// Git で一覧を受け取ってよいか（設定）
     git: bool,
-    /// Git で受け取った一覧（コミット → フォルダの一覧）
-    listings: std::sync::Mutex<std::collections::HashMap<String, super::git::Listing>>,
     /// Git を使えなかった理由（進み具合に出す）
     git_note: std::sync::Mutex<String>,
 }
 
 impl Client {
     pub fn new(approved: Approved, auth: Auth) -> Self {
-        Self { approved, auth, progress: None, op: None, git: false, listings: Default::default(), git_note: Default::default() }
+        Self { approved, auth, progress: None, op: None, git: false, git_note: Default::default() }
     }
 
     pub fn with_progress(mut self, f: Option<ProgressFn>) -> Self {
@@ -522,39 +525,70 @@ impl Client {
         self
     }
 
-    /// コミット shas の一覧を Git でまとめて受け取っておく。使えなければ何もしない（API で 1 フォルダずつ読む）
-    fn prepare_listings(&self, project: &str, shas: &[&str]) -> Result<(), ApiError> {
-        if !self.git {
-            return Ok(());
+    /// コミット shas のフォルダの一覧を Git で読む（使わない・使えないときは None）
+    fn read_git<R>(&self, project: &str, shas: &[&str], f: impl FnOnce(&mut super::git::Trees) -> Result<R, super::git::GitError>) -> Result<Option<R>, ApiError> {
+        if shas.contains(&NULL_SHA) {
+            return Ok(None);
         }
-        let mut want: Vec<&str> = shas.iter().copied().filter(|s| *s != NULL_SHA && self.listing(s).is_none()).collect();
-        want.sort_unstable();
-        want.dedup();
-        if want.is_empty() {
-            return Ok(());
+        self.by_git(project, |q, turn| super::git::read(q, shas, turn, f))
+    }
+
+    /// Git で読む。使わない・使えないときは None（理由を覚えて、呼ぶ側は API で続ける）
+    fn by_git<R>(&self, project: &str, f: impl FnOnce(&super::git::Request, &dyn Fn() -> Turn) -> Result<R, super::git::GitError>) -> Result<Option<R>, ApiError> {
+        if !self.git {
+            return Ok(None);
         }
         const STAGE: &str = "ファイルの一覧を受け取っています";
         self.report(STAGE, 0, None);
-        let got = super::git::listings(
-            &self.approved,
-            &self.auth,
+        let q = super::git::Request {
+            approved: &self.approved,
+            auth: &self.auth,
             project,
-            &want,
-            || Turn::wait(self.approved.base().as_str()),
-            &|| self.cancelled(),
-            &|p| self.report(STAGE, p.unwrap_or(0), p.map(|_| 100)),
-        );
-        match got {
-            Ok(m) => self.listings.lock().unwrap_or_else(|e| e.into_inner()).extend(m),
-            Err(super::git::GitError::Cancelled) => return Err(ApiError::from(CANCELLED.to_string())),
-            Err(super::git::GitError::Unusable(why)) => *self.git_note.lock().unwrap_or_else(|e| e.into_inner()) = why,
+            cancelled: &|| self.cancelled(),
+            progress: &|p| self.report(STAGE, p.unwrap_or(0), p.map(|_| 100)),
+        };
+        match f(&q, &|| Turn::wait(self.approved.base().as_str())) {
+            Ok(v) => Ok(Some(v)),
+            Err(super::git::GitError::Cancelled) => Err(ApiError::from(CANCELLED.to_string())),
+            Err(super::git::GitError::Failed(m)) => Err(ApiError::from(m)),
+            Err(super::git::GitError::Unusable(why)) => {
+                *self.git_note.lock().unwrap_or_else(|e| e.into_inner()) = why;
+                Ok(None)
+            }
         }
-        Ok(())
     }
 
-    /// Git で受け取った一覧（無ければ None）
-    fn listing(&self, git_ref: &str) -> Option<super::git::Listing> {
-        self.listings.lock().unwrap_or_else(|e| e.into_inner()).get(&git_ref.to_lowercase()).cloned()
+    /// 2 つのコミットの間で変わったファイルを Git で求める（使えなければ None）
+    fn changes_by_git(&self, project: &str, from: &str, to: &str) -> Result<Option<Vec<MrChange>>, ApiError> {
+        let (from, to) = (from.to_lowercase(), to.to_lowercase());
+        let got = self.by_git(project, |q, turn| super::git::changed(q, &from, &to, turn))?;
+        Ok(got.map(|(before, after)| super::compare::changed_files(&before, &after)))
+    }
+
+    /// ある版のファイルのパスの一覧（サブフォルダまで）
+    pub fn files(&self, project: &str, git_ref: &str) -> Result<Vec<String>, ApiError> {
+        let mut rev = check_ref(git_ref)?.to_string();
+        if self.git {
+            if !is_full_sha(&rev) {
+                rev = self.resolve(project, &rev)?.id;
+            }
+            rev = rev.to_lowercase();
+            let max = crate::limits::max_paths();
+            let got = self.read_git(project, &[&rev], |t| {
+                let mut out: Vec<String> = Vec::new();
+                t.under(&rev, "", |i| {
+                    if i.kind == "blob" {
+                        out.push(i.path);
+                    }
+                    super::git::too_many(out.len(), max, "ファイル")
+                })?;
+                Ok(out)
+            })?;
+            if let Some(v) = got {
+                return Ok(v);
+            }
+        }
+        Ok(self.tree_all(project, &rev, "", &self.with_note("ファイルの一覧を取得中"))?.into_iter().filter(|i| i.kind == "blob").map(|i| i.path).collect())
     }
 
     /// 進み具合の表示に、Git を使えなかった理由を添える（時間がかかる理由が分かるように）
@@ -848,9 +882,6 @@ impl Client {
     /// フォルダの ID は中身から決まるので、ID が同じなら別のコミットで読んだ一覧をそのまま使う
     /// （新しいコミットが入ったあとの比べ直しでも、変わっていないフォルダは取り直さない）
     fn tree_by_id(&self, project: &str, git_ref: &str, dir: &str, id: &str) -> Result<Vec<TreeItem>, ApiError> {
-        if let Some(l) = self.listing(git_ref) {
-            return Ok(l.get(dir).cloned().unwrap_or_default());
-        }
         let key = (!id.is_empty()).then(|| format!("{}|{}|id:{}", self.approved.base().as_str(), project, id));
         if let Some(mut v) = Self::cached(&key) {
             for i in v.iter_mut() {
@@ -870,9 +901,33 @@ impl Client {
         Ok(v)
     }
 
+    /// 直下の項目が 100 件を超えるフォルダは、何ページも読まずに Git で読む（100 件以下・Git を使えないときは None）
+    fn big_level(&self, project: &str, git_ref: &str, path: &str) -> Result<Option<Vec<TreeItem>>, ApiError> {
+        let path = check_path(path)?;
+        let key = self.cache_key(project, git_ref, &path, false);
+        if !self.git || Self::cached(&key).is_some() {
+            return Ok(None);
+        }
+        let mut q = format!("/api/v4/projects/{}/repository/tree?ref={}", Self::proj(project)?, encode_component(check_ref(git_ref)?));
+        if !path.is_empty() {
+            q.push_str(&format!("&path={}", encode_component(&path)));
+        }
+        let p = Pages { per_page: 100, max_pages: Some(1), max_items: usize::MAX, stage: None, hint: None, keyset: true };
+        let (items, more) = self.get_pages::<TreeItem>(&q, &p)?;
+        if !more {
+            Self::remember(key, &items);
+            return Ok(Some(items));
+        }
+        let rev = if is_full_sha(git_ref) { git_ref.to_string() } else { self.resolve(project, git_ref)?.id }.to_lowercase();
+        self.read_git(project, &[&rev], |t| t.level(&rev, &path, ""))
+    }
+
     /// フォルダの 1 階層だけを取得（フォルダが先、名前順）
     pub fn tree(&self, project: &str, git_ref: &str, path: &str) -> Result<Vec<TreeItem>, ApiError> {
-        let mut items = self.tree_level(project, git_ref, path)?;
+        let mut items = match self.big_level(project, git_ref, path)? {
+            Some(v) => v,
+            None => self.tree_level(project, git_ref, path)?,
+        };
         items.retain(|i| i.kind == "tree" || i.kind == "blob");
         items.sort_by(|a, b| (a.kind != "tree").cmp(&(b.kind != "tree")).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
         Ok(items)
@@ -892,21 +947,6 @@ impl Client {
     /// tree_all と同じ。stage が None なら進み具合を知らせない。hint は全体の数の目安（もう片方の版の件数など）で、GitLab が件数を返さないときの進み具合に使う
     fn tree_all_hint(&self, project: &str, git_ref: &str, path: &str, stage: Option<&str>, hint: Option<u64>) -> Result<Vec<TreeItem>, ApiError> {
         let path = check_path(path)?;
-        if let Some(l) = self.listing(git_ref) {
-            // フォルダの中だけを順にたどる
-            let (mut out, mut todo) = (Vec::new(), vec![path]);
-            while let Some(d) = todo.pop() {
-                for i in l.get(&d).into_iter().flatten() {
-                    if i.kind == "tree" {
-                        todo.push(i.path.clone());
-                    }
-                    out.push(i.clone());
-                }
-            }
-            // フォルダを、その中のファイルより先に並べる
-            out.sort_by(|a, b| a.path.cmp(&b.path));
-            return Ok(out);
-        }
         let key = self.cache_key(project, git_ref, &path, true);
         if let Some(v) = Self::cached(&key) {
             return Ok(v);
@@ -947,8 +987,12 @@ impl Client {
             Ok(if is_full_sha(r) { r.to_lowercase() } else { self.resolve(project, r)?.id })
         };
         let (l, r) = (sha(left_ref)?, sha(right_ref)?);
-        self.prepare_listings(project, &[&l, &r])?;
-        let (lt, rt, same) = self.folders_changed(project, &l, &r, &path, &rpath)?;
+        let stage = "変わったフォルダを調べています";
+        let got = self.read_git(project, &[&l, &r], |t| self.folders_changed(stage, 100, &path, &rpath, |left, dir, id| t.level(if left { &l } else { &r }, dir, id)))?;
+        let (lt, rt, same) = match got {
+            Some(v) => v,
+            None => self.folders_changed(&self.with_note(stage), 1, &path, &rpath, |left, dir, id| self.tree_by_id(project, if left { &l } else { &r }, dir, id))?,
+        };
         if lt.is_empty() && rt.is_empty() {
             return Err(ApiError::from(match (path.is_empty(), path == rpath) {
                 (true, true) => "左右どちらにもファイルがありません".to_string(),
@@ -972,9 +1016,20 @@ impl Client {
         }
         let full = if base.is_empty() { rel.clone() } else { format!("{}/{}", base, rel) };
         if is_full_sha(sha) {
-            self.prepare_listings(project, &[&sha.to_lowercase()])?;
+            let sha = sha.to_lowercase();
+            let got = self.read_git(project, &[&sha], |t| {
+                let mut out: Vec<TreeItem> = Vec::new();
+                t.under(&sha, &full, |i| {
+                    out.push(i);
+                    super::git::too_many(out.len(), crate::limits::max_list_items(), "ファイルとフォルダ")
+                })?;
+                Ok(out)
+            })?;
+            if let Some(items) = got {
+                return Ok(super::compare::one_side_files(&items, &base, opts, left));
+            }
         }
-        let items = self.tree_all_hint(project, sha, &full, Some("フォルダ内のファイルを取得中"), None)?;
+        let items = self.tree_all_hint(project, sha, &full, Some(&self.with_note("フォルダ内のファイルを取得中")), None)?;
         let under = |i: &TreeItem| i.path.len() > full.len() + 1 && i.path.starts_with(&full) && i.path.as_bytes()[full.len()] == b'/';
         let items: Vec<TreeItem> = items.into_iter().filter(under).collect();
         Ok(super::compare::one_side_files(&items, &base, opts, left))
@@ -986,8 +1041,8 @@ impl Client {
     /// 要求は「変わったフォルダの数」くらいで済む（1 つずつ順番に送る。読んだ一覧はコミットごとに覚える）。
     /// 左右で別のフォルダ（lbase・rbase）を比べるときは、それぞれのフォルダからの相対パスで突き合わせる。
     /// 返すもの：読んだフォルダの直下の項目（左・右）と、中身が同じフォルダ（lbase からの相対パス）
-    fn folders_changed(&self, project: &str, left: &str, right: &str, lbase: &str, rbase: &str) -> Result<(Vec<TreeItem>, Vec<TreeItem>, Vec<String>), ApiError> {
-        let stage = &self.with_note("変わったフォルダを調べています");
+    /// read：フォルダの直下を読む（左か・パス・ID）。every：何フォルダごとに進み具合を知らせるか
+    fn folders_changed<E: From<ApiError>>(&self, stage: &str, every: u64, lbase: &str, rbase: &str, mut read: impl FnMut(bool, &str, &str) -> Result<Vec<TreeItem>, E>) -> Result<Compared, E> {
         let (mut lt, mut rt, mut same) = (Vec::new(), Vec::new(), Vec::new());
         let join = |b: &str, rel: &str| match (b.is_empty(), rel.is_empty()) {
             (true, _) => rel.to_string(),
@@ -1002,13 +1057,13 @@ impl Client {
         self.report(stage, 0, None);
         while let Some((dir, lid, rid)) = todo.pop() {
             if self.cancelled() {
-                return Err(ApiError::from(CANCELLED.to_string()));
+                return Err(E::from(ApiError::from(CANCELLED.to_string())));
             }
             if !visited.insert(dir.clone()) {
                 continue;
             }
-            let l = self.tree_by_id(project, left, &join(lbase, &dir), &lid)?;
-            let r = self.tree_by_id(project, right, &join(rbase, &dir), &rid)?;
+            let l = read(true, &join(lbase, &dir), &lid)?;
+            let r = read(false, &join(rbase, &dir), &rid)?;
             let rm: std::collections::HashMap<&str, &TreeItem> = r.iter().map(|i| (i.name.as_str(), i)).collect();
             for li in l.iter().filter(|i| i.kind == "tree") {
                 // 比べないフォルダ（node_modules など）は中を読まない
@@ -1028,14 +1083,16 @@ impl Client {
             // 件数の上限はアプリのメモリ保護のため（GitLab 側の上限ではない）。途中までで比べると「消えた」と誤って出るので比べない
             let max = crate::limits::max_list_items();
             if lt.len().max(rt.len()) > max {
-                return Err(ApiError::from(format!(
+                return Err(E::from(ApiError::from(format!(
                     "変わったファイルとフォルダが多すぎて比べられません。比べられるのは {} 件までです{}。比べるフォルダを絞ってください",
                     max,
                     if crate::limits::large() || !crate::limits::large_available() { "" } else { "。設定の「メモリ」を大容量にすると増やせます" }
-                )));
+                ))));
             }
             done += 1;
-            self.report(stage, done, None);
+            if done % every == 0 {
+                self.report(stage, done, None);
+            }
         }
         Ok((lt, rt, same))
     }
@@ -1184,7 +1241,12 @@ impl Client {
         // MR の情報の changes_count に「+」が付いている（GitLab の差分の上限を超えた）ときは、差分 API を呼ばない。
         // GitLab に重い差分の計算をさせても途中までしか返らないので、最初からフォルダの一覧（ID）を突き合わせる（フォルダ比較と同じ）
         let over_limit = mr.changes_count.as_deref().is_some_and(|c| c.trim().ends_with('+'));
-        let changes = if over_limit {
+        // 変更が多いときも、/diffs を何ページも読むより Git の方が速い（中身を変えて移動したファイルは、削除と追加になる）
+        let many = mr.changes_count.as_deref().and_then(|c| c.trim().parse::<usize>().ok()).is_some_and(|n| n > GIT_CHANGES_MIN);
+        let fast = if many { self.changes_by_git(project, &base, &head)? } else { None };
+        let changes = if let Some(c) = fast {
+            c
+        } else if over_limit {
             self.changes_by_tree(project, &base, &head)?
         } else {
             let got = match self.get_pages::<MrChange>(&diffs, &page(100)) {
@@ -1221,7 +1283,9 @@ impl Client {
     /// 読むのは中身の変わったフォルダだけで、要求は 1 つずつ順番に送る（サーバーに負担をかけない）。
     /// フォルダごと増えた・消えたフォルダは、たどり終えてから中のファイルをまとめて読む
     pub fn changes_by_tree(&self, project: &str, from: &str, to: &str) -> Result<Vec<MrChange>, ApiError> {
-        self.prepare_listings(project, &[&from.to_lowercase(), &to.to_lowercase()])?;
+        if let Some(v) = self.changes_by_git(project, from, to)? {
+            return Ok(v);
+        }
         let stage = &self.with_note("変わったフォルダを調べています");
         let (mut before, mut after): (Vec<TreeItem>, Vec<TreeItem>) = (Vec::new(), Vec::new());
         // フォルダごと消えた・増えたフォルダ
@@ -1285,7 +1349,7 @@ impl Client {
                     return Err(ApiError::from(CANCELLED.to_string()));
                 }
                 k += 1;
-                let stage = format!("フォルダごと追加・削除されたファイルを取得中（{} / {} フォルダ）", k, all);
+                let stage = self.with_note(&format!("フォルダごと追加・削除されたファイルを取得中（{} / {} フォルダ）", k, all));
                 out.extend(self.tree_all_hint(project, rev, &d.path, Some(&stage), None)?.into_iter().filter(|i| under(&d.path, i)));
             }
         }

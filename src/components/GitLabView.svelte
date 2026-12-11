@@ -6,6 +6,7 @@
    * - フォルダ比較は、比べるフォルダ以下の一覧だけを取得する（ファイルの中身は取得しない）
    * - 取得した内容はタブに保持し、タブを切り替えても再取得しない
    */
+  import { frozen } from '../lib/bulk';
   import { onMount, untrack } from 'svelte';
   import { api, gitlabDocPath, NULL_SHA } from '../lib/api';
   import { createGitLabJob } from '../lib/gitlabJob';
@@ -658,7 +659,7 @@
     if (mrLoading?.iid !== iid) return;
     mrLoading = null;
     // 失敗したときも前の MR には戻さない（エラーを上に表示）
-    tab.mr = r ?? null;
+    tab.mr = r ? { ...r, changes: frozen(r.changes) } : null;
     tab.mrThreads = null;
     selectedChange = -1;
   }
@@ -704,13 +705,23 @@
   });
   const mrTotal = $derived(tab.mr?.changes.length ?? 0);
 
-  /** 一度に描く行数（数万件でも画面が固まらないよう少しずつ。CSV はすべて書き出す） */
-  const MR_PAGE = 2000;
-  let mrShown = $state(MR_PAGE);
+  /** 変更ファイルの一覧は、見えている行だけを描く（10 万件でも固まらない） */
+  let mrWrap = $state<HTMLDivElement | null>(null);
+  let mrTop = $state(0);
+  let mrViewH = $state(600);
+  let mrRowH = $state(29);
+  const mrFrom = $derived(Math.max(0, Math.min(changes.length, Math.floor(mrTop / mrRowH)) - 20));
+  const mrTo = $derived(Math.min(changes.length, Math.ceil((mrTop + mrViewH) / mrRowH) + 20));
+  const onMrScroll = () => {
+    if (!mrWrap) return;
+    mrTop = mrWrap.scrollTop;
+    const h = mrWrap.querySelector('tr.file')?.getBoundingClientRect().height;
+    if (h) mrRowH = h;
+  };
+  // 一覧を開き直した・行が変わったとき、今の位置と行の高さを読み直す
   $effect(() => {
-    void tab.mr;
-    void changes.length;
-    mrShown = MR_PAGE;
+    void changes;
+    if (mrWrap) untrack(onMrScroll);
   });
   /** 件数の表示（絞り込んでいるときは「表示中 / 全体」。件数の上限なし） */
   const mrCount = $derived(`${changes.length === mrTotal ? '' : `${changes.length.toLocaleString('ja-JP')} 件 / `}全 ${mrTotal.toLocaleString('ja-JP')} 件`);
@@ -1204,18 +1215,20 @@
                 {/each}
               </details>
             {/if}
-            {#if mrOverLimit}<span class="muted small" title="GitLab は、ファイル数（既定 1,000）・変更行の合計（既定 5 万行）・差分の大きさのどれかが上限を超えると、差分を途中（{tab.mr.mr.changesCount}）で打ち切ります。中身が同じまま移動したファイルは名前変更として表示します">GitLab が差分を途中までしか返さなかったため（ファイル数・行数・大きさの上限）、変わったフォルダを調べて全件を求めました</span>{/if}
+            {#if mrOverLimit}<span class="muted small" title="GitLab は、ファイル数（既定 1,000）・変更行の合計（既定 5 万行）・差分の大きさのどれかが上限を超えると、差分を途中（{tab.mr.mr.changesCount}）で打ち切ります。中身が同じまま移動したファイルは名前変更として表示します">GitLab が差分を途中までしか返さなかったため（ファイル数・行数・大きさの上限）、ファイルの一覧を突き合わせて全件を求めました</span>{/if}
           </div>
           <FileFilterBar idPrefix="gl-mr" {ext} bind:name={mrName} onExt={setExt} />
-          <div class="tablewrap">
-            <table class="commits fixed" style:width={tableW(mrCols)}>
+          <div class="tablewrap" bind:this={mrWrap} bind:clientHeight={mrViewH} onscroll={onMrScroll}>
+            <table class="commits fixed mrtbl" style:width={tableW(mrCols)}>
               <colgroup>
                 {#each mrCols as w}<col style:width={w ? `${w}px` : null} />{/each}
               </colgroup>
               <thead><tr><th class="num" title="表示中の一覧の通し番号（CSV と同じ番号）">番号{@render grip('mr.no')}</th><th>状態{@render grip('mr.kind')}</th><th>ファイル <span class="cnt">{mrCount}</span>{@render grip('mr.file')}</th>{#if noteCount}<th class="num" title="ファイルの行に付いたコメントの数">コメント{@render grip('mr.notes')}</th>{/if}</tr></thead>
               <tbody>
-                {#each changes.slice(0, mrShown) as c, i (c.oldPath + '>' + c.newPath)}
-                  <tr class:sel={selectedChange === i} onclick={() => (selectedChange = i)} ondblclick={() => openChange(c)}>
+                {#if mrFrom > 0}<tr class="gap" style:height="{mrFrom * mrRowH}px"><td colspan={noteCount ? 4 : 3}></td></tr>{/if}
+                {#each changes.slice(mrFrom, mrTo) as c, k (c.oldPath + '>' + c.newPath)}
+                  {@const i = mrFrom + k}
+                  <tr class="file" class:sel={selectedChange === i} onclick={() => (selectedChange = i)} ondblclick={() => openChange(c)}>
                     <td class="num">{i + 1}</td>
                     <td class="cut"><span class="kind k-{changeKind(c)}">{changeKind(c)}</span></td>
                     <td class="title" title={changeLabel(c)}>
@@ -1229,15 +1242,7 @@
                 {:else}
                   <tr><td colspan={noteCount ? 4 : 3} class="muted pad">{mrTotal === 0 ? '変更されたファイルはありません' : `条件に合う変更ファイルはありません。絞り込みを解除すると全 ${mrTotal} 件を表示します`}</td></tr>
                 {/each}
-                {#if changes.length > mrShown}
-                  <tr>
-                    <td colspan={noteCount ? 4 : 3} class="muted pad">
-                      {mrShown.toLocaleString('ja-JP')} 件まで表示しています（残り {(changes.length - mrShown).toLocaleString('ja-JP')} 件）
-                      <button class="btn small" onclick={() => (mrShown += MR_PAGE)}>さらに {MR_PAGE.toLocaleString('ja-JP')} 件表示</button>
-                      <button class="btn subtle small" onclick={() => (mrShown = changes.length)}>すべて表示</button>
-                    </td>
-                  </tr>
-                {/if}
+                {#if mrTo < changes.length}<tr class="gap" style:height="{(changes.length - mrTo) * mrRowH}px"><td colspan={noteCount ? 4 : 3}></td></tr>{/if}
               </tbody>
             </table>
           </div>
@@ -1669,6 +1674,19 @@
   .commits td {
     padding: 4px 8px;
     border-bottom: 1px solid var(--stroke3);
+  }
+  /* 変更ファイルの一覧：行の高さをそろえる（見えている行だけを描くため） */
+  .mrtbl tr.file td {
+    height: 28px;
+    padding-top: 0;
+    padding-bottom: 0;
+    white-space: nowrap;
+  }
+  .commits.mrtbl tr.gap td,
+  .commits.mrtbl tr.gap:hover td {
+    padding: 0;
+    border: 0;
+    background: none;
   }
   /* 左・右に選んだ行（どちらかは先頭の ○ で分かる） */
   .commits tr.l td,

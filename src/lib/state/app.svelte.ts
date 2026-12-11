@@ -2,6 +2,7 @@
  * アプリ全体の状態（タブ・設定・コメント・ダイアログ）。
  * CodeMirror などの重いオブジェクトはリアクティブにせず controllers に保持する。
  */
+import { frozen } from '../bulk';
 import { createGitLabJob, type GitLabJob } from '../gitlabJob';
 import { moveItem } from '../tabOrder';
 import { placePanes } from '../panes';
@@ -675,6 +676,22 @@ class AppState {
     t.error = '';
     t.progress = null;
     let added = 0;
+    // 受け取ったファイルはためておき、1 秒ごとにまとめて一覧へ足す（1 フォルダごとに描き直すと、件数が多いほど遅くなる）
+    const have = new Set(result.entries.map((e) => e.relPath));
+    let pending: { files: FolderEntry[]; left: boolean; dir: string }[] = [];
+    let flushedAt = Date.now();
+    const flush = () => {
+      if (pending.length === 0 || t.result !== result) return;
+      result.entries = frozen(result.entries.concat(...pending.map((p) => p.files)));
+      for (const p of pending) {
+        if (p.left) result.summary.leftOnly += p.files.length;
+        else result.summary.rightOnly += p.files.length;
+      }
+      t.expanded = [...(t.expanded ?? []), ...pending.map((p) => p.dir)];
+      pending = [];
+      flushedAt = Date.now();
+      t.version++;
+    };
     try {
       for (const d of dirs) {
         const left = d.status === 'leftOnly';
@@ -683,19 +700,19 @@ class AppState {
         });
         // 中止・比べ直しのあとに届いた結果は捨てる
         if (!job.isCurrent(op) || t.result !== result) return;
-        const have = new Set(result.entries.map((e) => e.relPath));
         const fresh = files.filter((f) => !have.has(f.relPath));
-        result.entries.push(...fresh);
-        if (left) result.summary.leftOnly += fresh.length;
-        else result.summary.rightOnly += fresh.length;
+        for (const f of fresh) have.add(f.relPath);
         added += fresh.length;
-        t.expanded = [...(t.expanded ?? []), d.relPath];
-        t.version++;
+        pending.push({ files: fresh, left, dir: d.relPath });
+        if (Date.now() - flushedAt > 1000) flush();
       }
+      flush();
       this.toast(added ? `${added} 件のファイルを一覧に追加しました` : '比べる対象のファイルはありませんでした', 'info', 2500);
     } catch (e) {
       if (job.isCurrent(op)) this.toast(String(e).replace(/^Error: /, ''), 'error');
     } finally {
+      // 中止・失敗しても、受け取れた分は一覧に残す
+      flush();
       if (job.isCurrent(op)) {
         job.end(op);
         t.loading = false;
@@ -731,7 +748,7 @@ class AppState {
         : await api.compareFolders(t.left, t.right, options, op, onProgress);
       // 中止・取り直しで置き換えられた比較の結果は捨てる
       if (!job.isCurrent(op)) return;
-      t.result = r;
+      t.result = { ...r, entries: frozen(r.entries) };
     } catch (e) {
       if (!job.isCurrent(op)) return;
       t.error = String(e).replace(/^Error: /, '');

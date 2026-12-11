@@ -299,10 +299,7 @@ pub async fn gitlab_open_mr(app: AppHandle, project: String, iid: u64) -> Result
 /// ある版のファイルの一覧（サブフォルダまで。パスだけ）。左右別々のファイルを選ぶ比較で使う
 #[tauri::command]
 pub async fn gitlab_files(app: AppHandle, project: String, git_ref: String, op: u64, on_progress: Channel<Progress>) -> Result<Vec<String>, String> {
-    run_progress(app, "gitlab_files", op, on_progress, move |c| {
-        Ok(c.tree_all(&project, &git_ref, "", "ファイルの一覧を取得中")?.into_iter().filter(|i| i.kind == "blob").map(|i| i.path).collect())
-    })
-    .await
+    run_progress(app, "gitlab_files", op, on_progress, move |c| c.files(&project, &git_ref)).await
 }
 
 /// フォルダ比較で片側にしか無いフォルダの中のファイル（押したときだけ取る）

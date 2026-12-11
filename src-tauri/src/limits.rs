@@ -44,6 +44,11 @@ pub fn max_list_items() -> usize {
     if large() { 2_000_000 } else { 300_000 }
 }
 
+/// ファイルのパスだけの一覧（［サブフォルダも検索］）の件数の上限。1 件が小さいので多めにできる
+pub fn max_paths() -> usize {
+    if large() { 2_000_000 } else { 1_000_000 }
+}
+
 /// PC に載っているメモリ（取得できなければ None）
 pub fn total_memory_bytes() -> Option<u64> {
     #[cfg(windows)]
