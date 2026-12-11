@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { closeOnLeave } from '../lib/closeOnLeave';
   import type { MenuItem } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
 
-  let { x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void } = $props();
+  let { x, y, items: source, anchor, onClose }: { x: number; y: number; items: MenuItem[] | (() => MenuItem[]); anchor?: Element; onClose: () => void } = $props();
+  const items = $derived(typeof source === 'function' ? source() : source);
   let menu: HTMLDivElement;
   let subEl = $state<HTMLDivElement | null>(null);
   let pos = $state({ left: 0, top: 0 });
@@ -13,6 +15,11 @@
   let subAt = $state({ x: 0, y: 0, left: 0 });
   let subPos = $state({ left: 0, top: 0 });
   const btns: HTMLButtonElement[] = [];
+
+  // ボタンから開いたメニューは、カーソルが離れたら閉じる
+  $effect(() => {
+    if (anchor) return closeOnLeave(() => [anchor, menu, subEl], onClose);
+  });
 
   $effect(() => {
     const w = menu.offsetWidth;
@@ -50,7 +57,8 @@
       if (i >= 0) openSub(i, true);
       return;
     }
-    onClose();
+    // チェックの項目は、続けて選べるよう閉じない
+    if (it.checked === undefined) onClose();
     it.action?.();
   }
 
@@ -94,7 +102,8 @@
         class="item"
         class:danger={it.danger}
         class:focus={i === focusIdx || i === subOpen}
-        role="menuitem"
+        role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+        aria-checked={it.checked}
         aria-haspopup={it.children ? 'menu' : undefined}
         aria-expanded={it.children ? i === subOpen : undefined}
         disabled={it.disabled}
@@ -106,7 +115,7 @@
           else subOpen = -1;
         }}
       >
-        <span class="ic">{#if it.icon}<Icon name={it.icon} size={16} />{/if}</span>
+        <span class="ic">{#if it.checked}<Icon name="check" size={16} />{:else if it.icon}<Icon name={it.icon} size={16} />{/if}</span>
         <span class="lbl">{it.label}</span>
         {#if it.shortcut}<span class="sc">{it.shortcut}</span>{/if}
         {#if it.children}<span class="arrow"><Icon name="chevronRight" size={12} /></span>{/if}
@@ -120,8 +129,8 @@
       {#if ch.separator}
         <div class="sep"></div>
       {:else}
-        <button class="item" class:danger={ch.danger} class:focus={k === subFocus} role="menuitem" disabled={ch.disabled} onclick={() => run(ch)} onmouseenter={() => (subFocus = k)}>
-          <span class="ic">{#if ch.icon}<Icon name={ch.icon} size={16} />{/if}</span>
+        <button class="item" class:danger={ch.danger} class:focus={k === subFocus} role={ch.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={ch.checked} disabled={ch.disabled} onclick={() => run(ch)} onmouseenter={() => (subFocus = k)}>
+          <span class="ic">{#if ch.checked}<Icon name="check" size={16} />{:else if ch.icon}<Icon name={ch.icon} size={16} />{/if}</span>
           <span class="lbl">{ch.label}</span>
           {#if ch.shortcut}<span class="sc">{ch.shortcut}</span>{/if}
         </button>

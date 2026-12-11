@@ -1,7 +1,7 @@
 <script lang="ts">
   /** Fluent 2 のコマンドバー */
   import { api, basename, shortName } from '../lib/api';
-  import { app, isDocTab, tabDirty, type MenuItem, type ViewMenuItem } from '../lib/state/app.svelte';
+  import { app, isDocTab, tabDirty, type MenuItem } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
 
   let { onFind, onPopup, onSettings }: { onFind: (replace: boolean) => void; onPopup: () => void; onSettings?: (section: string) => void } = $props();
@@ -17,9 +17,15 @@
   });
   const counter = $derived(t && t.diffCount > 0 ? `${t.diffIndex >= 0 ? t.diffIndex + 1 : '-'} / ${t.diffCount}` : none);
 
+  /** ボタンの下にメニューを出す（カーソルが離れたら閉じる） */
+  function drop(e: MouseEvent, items: MenuItem[] | (() => MenuItem[])) {
+    const b = e.currentTarget as HTMLElement;
+    const r = b.getBoundingClientRect();
+    app.openMenu(r.left, r.bottom + 4, items, b);
+  }
+
   function openMenu(e: MouseEvent) {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    app.openMenu(r.left, r.bottom + 4, [
+    drop(e, [
       { label: 'ファイルまたはフォルダを選んで比較…', icon: 'compare', shortcut: 'Ctrl+O', action: () => app.openSelect() },
       { label: 'プレビューで開く…', icon: 'book', action: openFiles },
       { separator: true },
@@ -71,23 +77,21 @@
   }
 
   function optionsMenu(e: MouseEvent) {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const s = app.settings;
-    const ck = (b: boolean) => (b ? 'check' : undefined);
-    app.openMenu(r.left, r.bottom + 4, [
-      { label: '空白の変更を無視', icon: ck(s.ignoreWhitespace === 'change'), action: () => app.update('ignoreWhitespace', s.ignoreWhitespace === 'change' ? 'none' : 'change') },
-      { label: '空白をすべて無視', icon: ck(s.ignoreWhitespace === 'all'), action: () => app.update('ignoreWhitespace', s.ignoreWhitespace === 'all' ? 'none' : 'all') },
-      { label: '大文字・小文字を無視', icon: ck(s.ignoreCase), action: () => app.update('ignoreCase', !s.ignoreCase) },
-      { label: '空行を無視', icon: ck(s.ignoreBlankLines), action: () => app.update('ignoreBlankLines', !s.ignoreBlankLines) },
+    drop(e, () => [
+      { label: '空白の変更を無視', checked: s.ignoreWhitespace === 'change', action: () => app.update('ignoreWhitespace', s.ignoreWhitespace === 'change' ? 'none' : 'change') },
+      { label: '空白をすべて無視', checked: s.ignoreWhitespace === 'all', action: () => app.update('ignoreWhitespace', s.ignoreWhitespace === 'all' ? 'none' : 'all') },
+      { label: '大文字・小文字を無視', checked: s.ignoreCase, action: () => app.update('ignoreCase', !s.ignoreCase) },
+      { label: '空行を無視', checked: s.ignoreBlankLines, action: () => app.update('ignoreBlankLines', !s.ignoreBlankLines) },
       { separator: true },
-      { label: '同じ行を折りたたむ', icon: ck(s.collapseUnchanged), action: () => app.update('collapseUnchanged', !s.collapseUnchanged) },
-      { label: '右端で折り返す', icon: ck(s.wordWrap), action: () => app.update('wordWrap', !s.wordWrap) },
+      { label: '同じ行を折りたたむ', checked: s.collapseUnchanged, action: () => app.update('collapseUnchanged', !s.collapseUnchanged) },
+      { label: '右端で折り返す', checked: s.wordWrap, action: () => app.update('wordWrap', !s.wordWrap) },
       { separator: true },
-      { label: '変化点を点滅しない', icon: ck(s.blinkMode === 'off'), action: () => app.update('blinkMode', 'off') },
-      { label: '変化点を数回点滅', icon: ck(s.blinkMode === 'finite'), action: () => app.update('blinkMode', 'finite') },
-      { label: '変化点を点滅し続ける', icon: ck(s.blinkMode === 'infinite'), action: () => app.update('blinkMode', 'infinite') },
+      { label: '変化点を点滅しない', checked: s.blinkMode === 'off', action: () => app.update('blinkMode', 'off') },
+      { label: '変化点を数回点滅', checked: s.blinkMode === 'finite', action: () => app.update('blinkMode', 'finite') },
+      { label: '変化点を点滅し続ける', checked: s.blinkMode === 'infinite', action: () => app.update('blinkMode', 'infinite') },
       { separator: true },
-      { label: '追加を緑で表示（削除は赤）', icon: ck(s.diffColors === 'redgreen'), action: () => app.update('diffColors', s.diffColors === 'redgreen' ? 'red' : 'redgreen') },
+      { label: '追加を緑で表示（削除は赤）', checked: s.diffColors === 'redgreen', action: () => app.update('diffColors', s.diffColors === 'redgreen' ? 'red' : 'redgreen') },
     ]);
   }
 
@@ -99,15 +103,14 @@
   }
   /** patch の ▾：書き出しと β の機能の切り替え */
   function patchMenu(e: MouseEvent) {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const b = app.settings.patchBeta;
-    const flip = (k: keyof typeof b) => app.update('patchBeta', { ...b, [k]: !b[k] });
-    app.openMenu(r.left, r.bottom + 4, [
+    type Beta = typeof app.settings.patchBeta;
+    const beta = (k: keyof Beta) => ({ checked: app.settings.patchBeta[k], action: () => app.update('patchBeta', { ...app.settings.patchBeta, [k]: !app.settings.patchBeta[k] }) });
+    drop(e, () => [
       { label: '差分を patch で出力…', icon: 'export', action: exportPatch },
       { separator: true },
-      { label: '名前の変更を検出（β）', icon: b.renames ? 'check' : undefined, action: () => flip('renames') },
-      { label: 'バイナリの中身も書く（β）', icon: b.binary ? 'check' : undefined, action: () => flip('binary') },
-      { label: '改行コードの違いも書く（β）', icon: b.eol ? 'check' : undefined, action: () => flip('eol') },
+      { label: '名前の変更を検出（β）', ...beta('renames') },
+      { label: 'バイナリの中身も書く（β）', ...beta('binary') },
+      { label: '改行コードの違いも書く（β）', ...beta('eol') },
       { separator: true },
       { label: 'patch の設定…', icon: 'settings', action: () => onSettings?.('patch') },
     ]);
@@ -115,9 +118,7 @@
 
   /** フォルダ比較の［表示］：ツリー表示・表示する結果・サブフォルダの開閉 */
   function folderMenu(e: MouseEvent) {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const conv = (m: ViewMenuItem): MenuItem => ({ label: m.label, separator: m.separator, disabled: m.disabled, shortcut: m.shortcut, action: m.action, icon: m.checked ? 'check' : undefined, children: m.children?.map(conv) });
-    app.openMenu(r.left, r.bottom + 4, (app.controller()?.viewMenu?.() ?? []).map(conv));
+    drop(e, () => app.controller()?.viewMenu?.() ?? []);
   }
   const treeOn = $derived(app.settings.folderView.tree);
   /** 隠している項目があるか（気づけるよう、ボタンに色を付ける） */
@@ -125,10 +126,9 @@
 
   /** ブックマークのメニュー：付ける・外す、次・前、付いている行の一覧（クリックで移動） */
   function bookmarkMenu(e: MouseEvent) {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const c = app.controller();
     const list = c?.bookmarks?.() ?? [];
-    app.openMenu(r.left, r.bottom + 4, [
+    drop(e, [
       { label: 'カーソルのある行に付ける／外す', icon: 'bookmark', shortcut: 'Ctrl+F2', action: () => c?.toggleBookmark?.() },
       { label: '次のブックマーク', icon: 'down', shortcut: 'F2', disabled: !list.length, action: () => c?.nextBookmark?.(1) },
       { label: '前のブックマーク', icon: 'up', shortcut: 'Shift+F2', disabled: !list.length, action: () => c?.nextBookmark?.(-1) },

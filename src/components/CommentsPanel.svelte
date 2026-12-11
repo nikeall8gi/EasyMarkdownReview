@@ -62,7 +62,8 @@
   async function importMenu(e: MouseEvent) {
     if (!tab) return;
     const t = tab;
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const btn = e.currentTarget as HTMLElement;
+    const r = btn.getBoundingClientRect();
     const files = await app.findReviewFiles(t, importSide);
     const sideItems =
       t.kind === 'compare'
@@ -80,7 +81,7 @@
       { separator: true },
       { label: 'ファイルを選んで取り込む…', icon: 'file', action: () => app.pickAndImportReview(t) },
       { label: 'フォルダを選んで探す…', icon: 'folderOpen', action: () => pickFolder(t, r) },
-    ]);
+    ], btn);
   }
 
   async function pickFolder(t: DocTab, r: DOMRect) {

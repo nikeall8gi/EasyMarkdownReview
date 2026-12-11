@@ -27,6 +27,7 @@
    * Alt+F / E / V / T / H で開き、←→↑↓・Enter・Esc で操作できる。
    */
   import { api, basename, isTauri, shortName } from '../lib/api';
+  import { closeOnLeave } from '../lib/closeOnLeave';
   import { app, isDocTab, tabDirty } from '../lib/state/app.svelte';
   import { DEFAULT_FONTS } from '../lib/settings';
 
@@ -305,9 +306,18 @@
   function run(it: MItem) {
     if (it.disabled || it.separator) return;
     if (it.children) return;
-    close();
+    // チェックの項目は、続けて選べるよう閉じない
+    if (it.checked === undefined) close();
     it.action?.();
   }
+
+  // カーソルが離れたら閉じる
+  $effect(() => {
+    if (open >= 0 && bar) {
+      const el = bar;
+      return closeOnLeave(() => el.querySelectorAll('.top, .drop'), close);
+    }
+  });
 
   function onKey(e: KeyboardEvent) {
     if (open < 0) return;
@@ -392,7 +402,8 @@
                 <button
                   class="item"
                   class:focus={j === focusIdx}
-                  role="menuitem"
+                  role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                  aria-checked={it.checked}
                   disabled={it.disabled}
                   onclick={() => (it.children ? ((subOpen = j), (subFocus = -1)) : run(it))}
                   onmousemove={() => {
@@ -411,7 +422,7 @@
                       {#if ch.separator}
                         <div class="sep"></div>
                       {:else}
-                        <button class="item" class:focus={k === subFocus} role="menuitem" disabled={ch.disabled} onclick={() => run(ch)} onmousemove={() => (subFocus = k)}>
+                        <button class="item" class:focus={k === subFocus} role={ch.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={ch.checked} disabled={ch.disabled} onclick={() => run(ch)} onmousemove={() => (subFocus = k)}>
                           <span class="ck">{ch.checked ? '✓' : ''}</span>
                           <span class="lbl">{ch.label}</span>
                           <span class="sc">{ch.shortcut ?? ''}</span>

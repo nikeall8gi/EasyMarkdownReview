@@ -654,7 +654,7 @@
   {/if}
 
   {#if app.contextMenu}
-    <ContextMenu x={app.contextMenu.x} y={app.contextMenu.y} items={app.contextMenu.items} onClose={() => (app.contextMenu = null)} />
+    <ContextMenu x={app.contextMenu.x} y={app.contextMenu.y} items={app.contextMenu.items} anchor={app.contextMenu.anchor} onClose={() => (app.contextMenu = null)} />
   {/if}
 
   <Tour />

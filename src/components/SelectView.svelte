@@ -79,7 +79,7 @@
     app.openMenu(r.left, r.bottom + 2, [
       { label: 'ファイルを選択…', icon: 'fileMd', action: () => pick(false) },
       { label: 'フォルダを選択…', icon: 'folderOpen', action: () => pick(true) },
-    ]);
+    ], btn);
   }
 
   function swap() {
@@ -99,12 +99,13 @@
   }
 
   function compareMenu(e: MouseEvent) {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const btn = e.currentTarget as HTMLElement;
+    const r = btn.getBoundingClientRect();
     app.openMenu(r.left, r.bottom + 2, [
       { label: 'テキスト比較で開く', icon: 'code', action: () => ((view = 'text'), compare('text')) },
       { label: 'プレビューを並べて開く', icon: 'columns', action: () => ((view = 'side'), compare('side')) },
       { label: '見え消しで開く', icon: 'strike', action: () => ((view = 'inline'), compare('inline')) },
-    ]);
+    ], btn);
   }
 
   /** WinMerge と同じ Alt+英字のアクセスキー */
