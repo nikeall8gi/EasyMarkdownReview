@@ -93,6 +93,16 @@
     <rect x="8" y="10" width="14" height="17" rx="2" fill="var(--bg2)" stroke="var(--fg3)" /><text x="10" y="40" font-size="8" fill="var(--fg3)">.md</text>
     <rect x="30" y="6" width="76" height="52" rx="4" fill="var(--bg2)" stroke="var(--stroke1)" />
     {#each ['左側として選択', '比較', 'プレビュー'] as t, i}<text x="38" y={22 + i * 14} font-size="9.5" fill={i === 1 ? 'var(--brand)' : 'var(--fg1)'}>{t}</text>{/each}
+  {:else if name === 'git-list'}
+    <!-- 名前の一覧だけを受け取り、ファイルの中身は受け取らない -->
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <rect x="8" y="8" width="46" height="36" rx="3" fill="var(--bg2)" stroke="var(--stroke1)" />
+    {#each [15, 23, 31] as y, i}<rect x="13" {y} width="5" height="5" rx="1" fill="var(--brand)" opacity=".7" /><rect x="21" y={y + 1} width={i === 1 ? 20 : 27} height="3" rx="1" fill="var(--stroke2)" />{/each}
+    <circle cx="51" cy="44" r="8" fill="#107c10" /><path d="M47 44l3 3 5-6" fill="none" stroke="#fff" stroke-width="1.8" />
+    <path d="M70 10h16l8 8v26H70z" fill="var(--bg2)" stroke="var(--stroke1)" opacity=".6" />
+    {#each [22, 29, 36] as y}<rect x="75" {y} width="14" height="3" rx="1" fill="var(--stroke2)" opacity=".6" />{/each}
+    <circle cx="94" cy="44" r="8" fill="var(--fg3)" /><path d="M91 41l6 6M97 41l-6 6" stroke="var(--bg1)" stroke-width="1.8" />
+    <text x="12" y="58" font-size="8" fill="var(--fg2)">一覧</text><text x="70" y="58" font-size="8" fill="var(--fg2)">中身</text>
   {:else if name === 'gitlab-cache'}
     <!-- GitLab の一覧を PC に保存して、次は通信せずに開く -->
     <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />

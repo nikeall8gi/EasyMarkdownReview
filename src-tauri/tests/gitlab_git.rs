@@ -1,0 +1,275 @@
+//! Git で一覧だけを受け取るフォルダ比較を、この PC の中だけで動く Git サーバー（git http-backend）で確かめる。
+//! 127.0.0.1 だけで待ち受け、外部とは通信しない。
+#![cfg(windows)]
+
+use emr_lib::folder::{EntryStatus, FolderCompareOptions};
+use emr_lib::gitlab::api::{self, Client};
+use emr_lib::gitlab::{approve_with, diskcache, git, http, Auth};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const PROJECT: &str = "grp/sub/docs";
+const OK: u8 = 0;
+const FORBIDDEN: u8 = 1;
+const HANG: u8 = 2;
+
+fn run(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(["-c", "user.name=Tester", "-c", "user.email=tester@example.invalid", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", "-c", "safe.bareRepository=all"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {:?}: {}", args, String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let p = dir.join(rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, text).unwrap();
+}
+
+struct Server {
+    port: u16,
+    seen: Arc<Mutex<Vec<(String, String)>>>,
+    mode: Arc<AtomicU8>,
+    /// 応答しないままの接続を、相手（Git）が切った回数
+    dropped: Arc<AtomicU8>,
+}
+
+fn serve(root: PathBuf) -> Server {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mode = Arc::new(AtomicU8::new(OK));
+    let dropped = Arc::new(AtomicU8::new(0));
+    let (seen2, mode2, dropped2) = (seen.clone(), mode.clone(), dropped.clone());
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let Ok(mut s) = s else { continue };
+            let (seen, mode, dropped, root) = (seen2.clone(), mode2.clone(), dropped2.clone(), root.clone());
+            std::thread::spawn(move || {
+                let mut rd = BufReader::new(s.try_clone().unwrap());
+                let mut line = String::new();
+                if rd.read_line(&mut line).unwrap_or(0) == 0 {
+                    return;
+                }
+                let mut it = line.split_whitespace();
+                let (method, target) = (it.next().unwrap_or("").to_string(), it.next().unwrap_or("").to_string());
+                let mut headers: Vec<(String, String)> = Vec::new();
+                loop {
+                    let mut h = String::new();
+                    if rd.read_line(&mut h).unwrap_or(0) == 0 || h.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = h.split_once(':') {
+                        headers.push((k.trim().to_ascii_lowercase(), v.trim().to_string()));
+                    }
+                }
+                let get = |k: &str| headers.iter().find(|h| h.0 == k).map(|h| h.1.clone()).unwrap_or_default();
+                seen.lock().unwrap().push((target.clone(), get("authorization")));
+                if get("expect").eq_ignore_ascii_case("100-continue") {
+                    let _ = s.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
+                }
+                let mut body = Vec::new();
+                if get("transfer-encoding").contains("chunked") {
+                    loop {
+                        let mut n = String::new();
+                        rd.read_line(&mut n).unwrap();
+                        let n = usize::from_str_radix(n.trim(), 16).unwrap();
+                        let mut b = vec![0; n + 2];
+                        rd.read_exact(&mut b).unwrap();
+                        if n == 0 {
+                            break;
+                        }
+                        body.extend_from_slice(&b[..n]);
+                    }
+                } else {
+                    body = vec![0; get("content-length").parse().unwrap_or(0)];
+                    rd.read_exact(&mut body).unwrap();
+                }
+                let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+                let git_path = path.contains(".git/");
+                let reply = |s: &mut std::net::TcpStream, status: &str, kind: &str, b: &[u8]| {
+                    let _ = s.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", b.len()).as_bytes());
+                    let _ = s.write_all(b);
+                };
+                if !git_path {
+                    return reply(&mut s, "200 OK", "application/json", b"[]");
+                }
+                match mode.load(Ordering::SeqCst) {
+                    FORBIDDEN => return reply(&mut s, "403 Forbidden", "text/plain", b"Access denied"),
+                    HANG => {
+                        let mut b = [0u8; 1];
+                        let _ = rd.read(&mut b);
+                        dropped.fetch_add(1, Ordering::SeqCst);
+                        return;
+                    }
+                    _ => {}
+                }
+                let mut c = Command::new("git")
+                    .args(["-c", "safe.bareRepository=all", "-c", "safe.directory=*", "http-backend"])
+                    .env("GIT_PROJECT_ROOT", &root)
+                    .env("GIT_HTTP_EXPORT_ALL", "1")
+                    .env("PATH_INFO", path)
+                    .env("QUERY_STRING", query)
+                    .env("REQUEST_METHOD", &method)
+                    .env("CONTENT_TYPE", get("content-type"))
+                    .env("CONTENT_LENGTH", body.len().to_string())
+                    .env("HTTP_CONTENT_ENCODING", get("content-encoding"))
+                    .env("GIT_PROTOCOL", get("git-protocol"))
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                let mut stdin = c.stdin.take().unwrap();
+                let w = std::thread::spawn(move || {
+                    let _ = stdin.write_all(&body);
+                });
+                let out = c.wait_with_output().unwrap().stdout;
+                let _ = w.join();
+                let cut = out.windows(4).position(|w| w == b"\r\n\r\n").expect("http-backend の応答");
+                let head = String::from_utf8_lossy(&out[..cut]).to_string();
+                let pick = |k: &str| head.lines().find_map(|l| l.strip_prefix(k).map(|v| v.trim().to_string()));
+                reply(&mut s, &pick("Status:").unwrap_or("200 OK".into()), &pick("Content-Type:").unwrap_or("text/plain".into()), &out[cut + 4..]);
+            });
+        }
+    });
+    Server { port, seen, mode, dropped }
+}
+
+#[test]
+fn folder_compare_by_git_listing() {
+    let tmp = std::env::temp_dir().join(format!("emr-gitlab-git-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let work = tmp.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    emr_lib::applog::use_dir(tmp.clone());
+    http::use_route_file(tmp.join("route.json"));
+    diskcache::use_dir(tmp.join("cache"));
+    git::use_dir(tmp.join("git"));
+
+    // フォルダの数（大きな規模で測るときは EMR_FOLDERS=12500 など）
+    let n: usize = std::env::var("EMR_FOLDERS").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
+    // 左：300 フォルダ × 4 ファイル。右：全フォルダの 1 ファイルを変え、フォルダを 1 つ消して 1 つ足す
+    run(&work, &["init", "-q", "-b", "main"]);
+    for d in 0..n {
+        for f in 0..4 {
+            write(&work, &format!("資料/章{d:03}/節 {f}.md"), &format!("本文 {d}-{f}"));
+        }
+    }
+    write(&work, "同じ/a.md", "same");
+    write(&work, "消す/深い/b.md", "gone");
+    run(&work, &["add", "-A"]);
+    run(&work, &["commit", "-q", "-m", "left"]);
+    let left = run(&work, &["rev-parse", "HEAD"]);
+    for d in 0..n {
+        write(&work, &format!("資料/章{d:03}/節 0.md"), "変更後");
+    }
+    std::fs::remove_dir_all(work.join("消す")).unwrap();
+    write(&work, "増えた/c.md", "new");
+    run(&work, &["add", "-A"]);
+    run(&work, &["commit", "-q", "-m", "right"]);
+    let right = run(&work, &["rev-parse", "HEAD"]);
+    let bare = tmp.join("srv").join("grp").join("sub").join("docs.git");
+    std::fs::create_dir_all(bare.parent().unwrap()).unwrap();
+    run(&tmp, &["clone", "-q", "--bare", work.to_str().unwrap(), bare.to_str().unwrap()]);
+    run(&bare, &["--git-dir", ".", "config", "uploadpack.allowFilter", "true"]);
+    run(&bare, &["--git-dir", ".", "config", "uploadpack.allowAnySHA1InWant", "true"]);
+
+    let sv = serve(tmp.join("srv"));
+    let approved = approve_with(&format!("http://127.0.0.1:{}", sv.port), |_| true).unwrap().unwrap();
+    let client = || Client::new(approved.clone(), Auth::Token("glpat-secret".into())).with_git(true);
+    let opts = FolderCompareOptions::default();
+    let take = || std::mem::take(&mut *sv.seen.lock().unwrap());
+
+    // 1. Git だけで比べる（API は呼ばない）
+    let t0 = Instant::now();
+    let r = client().compare_folders(PROJECT, &left, &right, "", None, &opts).unwrap();
+    println!("受け取りと比較: {:?}", t0.elapsed());
+    assert_eq!(r.summary.different as usize, n);
+    assert_eq!(r.summary.identical as usize, n * 3 + 1, "変わらない ファイルと、同じフォルダ 1 つ");
+    let row = |p: &str| r.entries.iter().find(|e| e.rel_path == p).map(|e| (e.is_dir, e.status.clone()));
+    assert_eq!(row("消す"), Some((true, EntryStatus::LeftOnly)));
+    assert_eq!(row("増えた"), Some((true, EntryStatus::RightOnly)));
+    assert_eq!(row("同じ"), Some((true, EntryStatus::Identical)));
+    let s = take();
+    assert!(s.iter().all(|x| x.0.starts_with("/grp/sub/docs.git/")), "Git 以外の要求: {s:?}");
+    assert!(s.len() <= 4, "要求が多い: {s:?}");
+    assert!(s.iter().all(|x| x.1.starts_with("Basic ")), "トークンを渡していない");
+
+    // 2. ファイルの中身は受け取っていない・トークンを書き残していない
+    let saved = git::stored();
+    println!("保存した大きさ: {} KB・要求 {} 回", saved[0].bytes / 1024, s.len());
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].project, PROJECT);
+    let dir = tmp.join("git").join(&saved[0].id);
+    let objects = run(&tmp, &["--git-dir", dir.to_str().unwrap(), "cat-file", "--batch-all-objects", "--batch-check"]);
+    assert!(objects.contains(" tree ") && !objects.contains(" blob "), "中身まで受け取っている");
+    let config = std::fs::read_to_string(dir.join("config")).unwrap();
+    assert!(!config.contains("glpat") && !config.contains("Basic"), "{config}");
+
+    // 3. 2 回目と、片側だけのフォルダの中は通信しない。MR の変更ファイルも同じ一覧から求める
+    client().compare_folders(PROJECT, &left, &right, "資料", None, &opts).unwrap();
+    let inside = client().folder_files(PROJECT, &left, "", "消す", true, &opts).unwrap();
+    assert_eq!(inside.iter().map(|e| e.rel_path.as_str()).collect::<Vec<_>>(), vec!["消す/深い/b.md"]);
+    assert_eq!(client().changes_by_tree(PROJECT, &left, &right).unwrap().len(), n + 2);
+    assert!(take().is_empty(), "2 回目は通信しない");
+
+    // 4. 消すと、次はまた受け取る
+    assert!(git::delete(Some(&saved[0].id)).unwrap() > 0);
+    assert!(git::stored().is_empty() && !dir.exists());
+    client().compare_folders(PROJECT, &left, &right, "", None, &opts).unwrap();
+    assert!(!take().is_empty());
+    assert!(git::delete(None).unwrap() > 0);
+    assert!(git::stored().is_empty());
+
+    // 5. ［中止］ですぐ止まり、Git も残らない。止めたあとは使える
+    sv.mode.store(HANG, Ordering::SeqCst);
+    let op = 7_700_001;
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
+        api::request_cancel(op);
+    });
+    let t0 = Instant::now();
+    let e = client().with_op(Some(op)).compare_folders(PROJECT, &left, &right, "", None, &opts).unwrap_err();
+    assert_eq!(e.message, api::CANCELLED);
+    assert!(t0.elapsed() < Duration::from_secs(4), "中止が遅い: {:?}", t0.elapsed());
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(sv.dropped.load(Ordering::SeqCst), 1, "Git の通信が残っている");
+    api::finish_op(op);
+    sv.mode.store(OK, Ordering::SeqCst);
+    client().compare_folders(PROJECT, &left, &right, "", None, &opts).unwrap();
+    git::delete(None).unwrap();
+    take();
+
+    // 6. 権限が無ければ API に戻り、しばらく Git を試さない
+    sv.mode.store(FORBIDDEN, Ordering::SeqCst);
+    let _ = client().compare_folders(PROJECT, &left, &right, "", None, &opts);
+    assert!(take().iter().any(|x| x.0.starts_with("/api/v4/")), "API に戻っていない");
+    assert!(git::status().last_error.contains("read_repository"));
+    let _ = client().compare_folders(PROJECT, &left, &right, "", None, &opts);
+    assert!(take().iter().all(|x| x.0.starts_with("/api/v4/")), "断られたのに Git を試している");
+    assert!(git::stored().is_empty(), "使えなかったデータを残さない");
+
+    // 7. 中身の省略に対応していないサーバーでは使わない
+    sv.mode.store(OK, Ordering::SeqCst);
+    git::forget_failures();
+    run(&bare, &["--git-dir", ".", "config", "uploadpack.allowFilter", "false"]);
+    let _ = client().compare_folders(PROJECT, &left, &right, "", None, &opts);
+    assert!(git::status().last_error.contains("未対応"), "{}", git::status().last_error);
+
+    // 8. 設定がオフなら Git を使わない
+    git::forget_failures();
+    take();
+    let _ = client().with_git(false).compare_folders(PROJECT, &left, &right, "", None, &opts);
+    assert!(take().iter().all(|x| x.0.starts_with("/api/v4/")));
+    let log = std::fs::read_dir(&tmp).unwrap().flatten().filter(|e| e.path().is_file()).map(|e| std::fs::read_to_string(e.path()).unwrap_or_default()).collect::<String>();
+    assert!(!log.contains("glpat-secret") && !log.contains("Basic "), "ログにトークンがある");
+}

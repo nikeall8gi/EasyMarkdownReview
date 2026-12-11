@@ -234,7 +234,7 @@ Compare files on your in-house GitLab **without cloning** (only the files you ne
 
 1. In ［接続設定］ (Connection settings), enter the **GitLab URL** (the address you use to open GitLab in a browser).
 2. Choose how to sign in.
-   - **Access token**: in GitLab, create a token with the `read_api` scope under User settings → Access tokens, paste it and click ［保存］ (Save). It is stored in Windows **Credential Manager**, so you don't need to enter it again.
+   - **Access token**: in GitLab, create a token with the `read_api` and `read_repository` scopes under User settings → Access tokens, paste it and click ［保存］ (Save). It is stored in Windows **Credential Manager**, so you don't need to enter it again.
    - **ID and password**: sign in with your GitLab user ID and password. **The ID and password are not saved**; you are signed out when the app closes. If you use two-factor authentication, or your administrator has disabled this method, use an access token.
 3. Click ［接続確認］ (Test connection). When the GitLab version and your user name appear, you are ready.
 
@@ -414,12 +414,20 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | Only the first GitLab request after starting is slow | Automatic proxy detection may be taking long. The app remembers the proxy that worked and uses it right away from the next start, without searching. If the proxy changes and the connection fails, it searches again on the spot. The error log records how long proxy detection took and which route was used |
 | I want the error details | ［設定］ (Settings) → ［バージョン情報］ (About) → エラーログ (Error log) → ［ファイルを開く］ (Open file). GitLab responses (HTTP status and body) are recorded too |
 | GitLab says "認証に失敗しました" (Authentication failed) | Check the access token's expiry and scope (`read_api`), or sign in again in ［接続設定］ (Connection settings) |
+| GitLab folder compare is slow | Open ［設定］ (Settings) → ［サーバーデータ］ (Server data). If Git is not installed, click ［Git をダウンロード］ (Download Git), install it and click ［再確認］ (Check again). If the `read_repository` permission is missing, create a token that has it |
 | The preview at the bottom is missing | Press `Ctrl+J` (the middle of the three buttons at the right end of the toolbar). Comparisons of non-Markdown files open with it closed |
 | The preview does not follow scrolling | Turn on ［スクロールを連動］ (Sync scrolling) in the bottom pane (［テキスト比較とスクロール連動］ (Sync with text compare) in the pop-up) |
 | Text is too small or too large | `Ctrl` + mouse wheel, or ［設定］ (Settings) → ［表示・フォント］ (Display and fonts) |
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.8.0 (December 2026)
+
+- Comparing large GitLab folders is faster. Git fetches only the list of file names, so even 50,000 files take a few requests. Changes of 10,000 files or more are listed in full
+- The changed files of merge requests over GitLab's diff limit are found the same way
+- On the first start, the app suggests downloading Git if it is not installed. The app still works without Git
+- Added ［サーバーデータ］ (Server data) to ［設定］ (Settings). Data fetched from GitLab and kept on your PC can be deleted at any time
 
 ### 1.7.0 (December 2026)
 

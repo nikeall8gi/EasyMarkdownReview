@@ -18,6 +18,8 @@ const SRC = import.meta.glob(
     '../src/components/StatusBar.svelte',
     '../src/components/SettingsView.svelte',
     '../src/lib/api.ts',
+    '../src/lib/git.ts',
+    '../src/App.svelte',
     '../src/lib/settings.ts',
     '../src/lib/state/app.svelte.ts',
     '../src-tauri/src/gitlab/api.rs',
@@ -229,11 +231,31 @@ describe('GitLab のキャッシュ（PC に保存した一覧）', () => {
     expect(defaultSettings().gitlabCache).toBe(true);
     expect(mergeSettings({ gitlabCache: false }, '').gitlabCache).toBe(false);
   });
-  it('設定の一般に、オン・オフと使用量・消去', () => {
+  it('設定のサーバーデータに、オン・オフと使用量・削除', () => {
     const v = src('../src/components/SettingsView.svelte');
     expect(v).toContain('<SettingsArt name="gitlab-cache" />');
     expect(v).toContain('onclick={clearCache}');
     expect(src('../src/lib/api.ts')).toContain("invoke<number>('gitlab_cache_clear')");
+  });
+});
+
+describe('サーバーデータ（Git で受け取った一覧）', () => {
+  const v = src('../src/components/SettingsView.svelte');
+  it('Git での比較は既定でオン、Git の案内はまだ', () => {
+    expect(defaultSettings().gitCompare).toBe(true);
+    expect(defaultSettings().gitAsked).toBe(false);
+    expect(mergeSettings({ gitCompare: false, gitAsked: true }, '')).toMatchObject({ gitCompare: false, gitAsked: true });
+  });
+  it('プロジェクトごとの削除と、すべて削除ができる', () => {
+    expect(v).toContain("id: 'server', label: 'サーバーデータ'");
+    expect(v).toContain('deleteServer(r.id)');
+    expect(v).toContain('deleteServer(null)');
+  });
+  it('はじめての起動で、Git が無いときだけ勧める', () => {
+    const g = src('../src/lib/git.ts');
+    expect(src('../src/App.svelte')).toContain('void suggestGit()');
+    expect(g).toContain('if (app.settings.gitAsked) return');
+    expect(g).toContain('if (g.usable) return');
   });
 });
 

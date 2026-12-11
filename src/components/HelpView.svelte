@@ -131,8 +131,10 @@
       icon: 'refresh',
       items: [
         ['取得に時間がかかる', '画面下のバーに進み具合、［中止］ですぐ止まる'],
-        ['フォルダ比較は遅くない？', '変わったフォルダだけ読む、比べ直しは覚えた分を読まない'],
-        ['一度開いた MR をまた開くのが遅い', '2 回目からは PC に保存した一覧を使う、消去は 設定 → 一般'],
+        ['フォルダ比較は遅くない？', 'Git で一覧だけをまとめて受け取る、5 万ファイルでも要求は数回'],
+        ['フォルダ比較が速くならない', '設定 →「サーバーデータ」で、Git の有無と使えない理由を確認'],
+        ['PC に残ったデータを消したい', '設定 →「サーバーデータ」の［削除］、いつでも消せる'],
+        ['一度開いた MR をまた開くのが遅い', '2 回目からは PC に保存した一覧を使う'],
         ['「差分の上限を超えた」と出る', 'GitLab は件数・行数・大きさで打ち切る、全件を求め直すので漏れはない'],
         ['もっと大きな一覧・ファイルを扱いたい', '16GB 以上の PC なら 設定 →「メモリ」を大容量に'],
       ],
@@ -377,7 +379,7 @@
             <span class="no">1</span>
             <span class="big"><Icon name="settings" size={24} /></span>
             <h3>接続設定</h3>
-            <p>URL と、トークン（<code>read_api</code>）か ID・パスワード</p>
+            <p>URL と、トークン（<code>read_api</code>・<code>read_repository</code>）か ID・パスワード</p>
           </div>
           <span class="arrow" aria-hidden="true"><Icon name="chevronRight" size={22} /></span>
           <div class="fstep card small-step">
@@ -469,13 +471,12 @@
             <figcaption><Icon name="branch" size={16} /><span class="ttl">通信を減らすしくみ</span><span class="muted">フォルダ比較</span></figcaption>
             <div class="scr">
               <div class="schanges">
-                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />設計<span class="kind fst k-変更">違う → 読む</span></div>
-                <div class="mrow lv2"><Icon name="folder" size={14} class="ic-folder" />画面<span class="kind fst k-変更">違う → 読む</span></div>
-                <div class="mrow lv2 done"><Icon name="folder" size={14} class="ic-folder" />帳票<span class="kind fst">同じ → 読まない</span></div>
-                <div class="mrow done"><Icon name="folder" size={14} class="ic-folder" />画像（5,000 ファイル）<span class="kind fst">同じ → 読まない</span></div>
+                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />ファイル名と ID の一覧<span class="kind fst k-変更">受け取る</span></div>
+                <div class="mrow done"><Icon name="folder" size={14} class="ic-folder" />ファイルの中身<span class="kind fst">受け取らない</span></div>
+                <div class="mrow done"><Icon name="folder" size={14} class="ic-folder" />過去の履歴<span class="kind fst">受け取らない</span></div>
               </div>
             </div>
-            <p class="cap">要求は 1 つずつ、一度読んだフォルダは覚える、［中止］ですぐ止まる</p>
+            <p class="cap">ID が同じなら同じファイル、Git が無ければ変わったフォルダだけ読む</p>
           </figure>
         </div>
         <div class="tips">

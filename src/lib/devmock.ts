@@ -1,6 +1,7 @@
 /**
  * 開発用モック（`pnpm dev` をブラウザで開いたときだけ使用。本番ビルドには含まれない）。
  */
+import { LIST_STAGE } from './progress';
 import type { DirEntryInfo, EntryStatus, FolderCompareResult, FolderEntry, TextDoc } from './types';
 
 const OLD = `# 経費精算システム 要件定義書
@@ -221,6 +222,13 @@ async function glFolders(a: Record<string, unknown>, stage: string, folders: num
   ch?.onmessage?.({ stage, done: 0, total: null });
   await glRequests(folders * 2, Number(a.op), (i) => i % 2 === 0 && ch?.onmessage?.({ stage, done: i / 2, total: null }));
 }
+/** フォルダ比較の取得の模擬：Git が使えれば一覧を要求 2 回で受け取る。使えなければ（?nogit）1 フォルダずつ */
+async function glListing(a: Record<string, unknown>, folders: number) {
+  if (new URLSearchParams(location.search).has('nogit')) return glFolders(a, 'Git が入っていない：変わったフォルダを調べています', folders);
+  const ch = a.onProgress as GlChannel;
+  ch?.onmessage?.({ stage: LIST_STAGE, done: 0, total: null });
+  await glRequests(2, Number(a.op), (i) => ch?.onmessage?.({ stage: LIST_STAGE, done: i * 50, total: 100 }));
+}
 /** 大量の変更ファイル（進み具合の表示の確認用） */
 function manyChanges(n: number) {
   return Array.from({ length: n }, (_, i) => {
@@ -313,6 +321,17 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
         { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-20T13:05:00+09:00', updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '' },
         { iid: 7, title: '用語集の追加', state: 'merged', sourceBranch: 'feature/glossary', targetBranch: 'main', author: { name: '鈴木 一郎', username: 'suzuki' }, createdAt: '2026-11-10T11:20:00+09:00', updatedAt: '2026-11-14T18:30:00+09:00', mergedAt: '2026-11-14T18:30:00+09:00', webUrl: '', userNotesCount: 12 },
       ];
+    case 'gitlab_git_status': {
+      const no = new URLSearchParams(location.search).has('nogit');
+      return { installed: !no, usable: !no, version: no ? '' : '2.41.0', lastError: new URLSearchParams(location.search).get('giterr') ?? '' };
+    }
+    case 'gitlab_server_data':
+      return mockServerData;
+    case 'gitlab_server_data_delete': {
+      const gone = mockServerData.filter((d) => a.id === null || d.id === a.id);
+      mockServerData = mockServerData.filter((d) => !gone.includes(d));
+      return gone.reduce((n, d) => n + d.bytes, 0);
+    }
     case 'gitlab_cache_info':
       return { bytes: mockCacheBytes, files: mockCacheBytes ? 42 : 0, enabled: settings.gitlabCache !== false, maxBytes: 256 * 1024 * 1024 };
     case 'gitlab_cache_clear': {
@@ -330,7 +349,7 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
     case 'gitlab_merge_request':
       if (Number(a.iid) === 15) {
         await glPages(a, '変更ファイルを取得中', 1000);
-        await glFolders(a, '変わったフォルダを調べています（差分の上限を超えたため）', 25);
+        await glListing(a, 25);
         return { mr: { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-20T13:05:00+09:00', updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '', changesCount: '1000+' }, baseSha: SHA.v2, headSha: SHA.v3, changes: manyChanges(2500) };
       }
       return {
@@ -360,7 +379,7 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
     }
     case 'gitlab_compare_folders': {
       const key = `cmp|${a.leftRef}|${a.rightRef}|${a.path}|${a.rightPath}`;
-      if (!glKnown.has(key)) await glFolders(a, '変わったフォルダを調べています', 12);
+      if (!glKnown.has(key)) await glListing(a, 12);
       if ([a.leftRef, a.rightRef].every((r) => /^[0-9a-f]{40}$/.test(String(r)))) glKnown.add(key);
       return glCompareFolders(a, commits.map((c) => c.id));
     }
@@ -430,6 +449,10 @@ function glCompareFolders(a: Record<string, unknown>, ids: string[]): FolderComp
 
 /** 模擬：PC に保存した GitLab の一覧の大きさ */
 let mockCacheBytes = 3_400_000;
+let mockServerData = [
+  { id: '0123456789abcdef', project: '文書管理/経費精算', bytes: 4_580_000, used: Date.parse('2026-12-11T09:00:00+09:00') },
+  { id: 'fedcba9876543210', project: '文書管理/とても長いグループ名/とても長いプロジェクト名', bytes: 820_000, used: Date.parse('2026-12-08T15:00:00+09:00') },
+];
 
 export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 30));
@@ -520,7 +543,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'pin_taskbar':
       return 'manual';
     case 'app_info':
-      return { appVersion: '1.7.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
+      return { appVersion: '1.8.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
     case 'open_popup_preview':
       popupWin = window.open('/?view=popup', 'popup', 'width=900,height=900');
       return null;

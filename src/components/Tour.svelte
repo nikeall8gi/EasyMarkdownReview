@@ -47,7 +47,7 @@
     { sel: '[data-tour="folder-compare"]', title: 'GitLab：フォルダ比較', text: '☑ で表示を選択。ダブルクリックで中へ、［親フォルダ］で戻る。［ファイルを表示］で中も一覧に。', need: 'gitlab-folder' },
     { sel: '[data-tour="status"]', title: '進み具合と中止', text: '時間のかかる取得は、ここに進み具合と［中止］が出ます。' },
     { ch: '設定', sel: '[data-tour="editmode"]', title: '閲覧専用と編集モード', text: '鍵を押すと編集モードになり、差分のコピーや保存ができます。' },
-    { sel: '[data-tour="settings"]', title: '設定', text: 'ユーザー名・コメントの分類・文字の大きさなどはここで変えます。' },
+    { sel: '[data-tour="settings"]', title: '設定', text: '名前や文字の大きさを変えます。GitLab から受け取ったデータの削除もここです。' },
     { sel: '[data-tour="help"]', title: '使い方', text: '困ったときは F1 またはこのボタンで、図入りの使い方を開けます。' },
   ];
 

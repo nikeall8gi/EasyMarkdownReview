@@ -46,6 +46,14 @@ function progressChannel(on?: (p: LoadProgress) => void): unknown {
   return { onmessage: (p: LoadProgress) => on?.(p) };
 }
 
+/** Git で受け取ったデータ（used は最後に使った時刻） */
+export interface ServerData {
+  id: string;
+  project: string;
+  bytes: number;
+  used: number;
+}
+
 export const api = {
   takeLaunchRequest: () => invoke<LaunchRequest | null>('take_launch_request'),
   readTextFile: (path: string) => invoke<TextDoc>('read_text_file', { path }),
@@ -126,6 +134,12 @@ export const api = {
   gitlabCacheInfo: () => invoke<{ bytes: number; files: number; enabled: boolean; maxBytes: number }>('gitlab_cache_info'),
   /** PC に保存した GitLab の一覧をすべて消す（戻り値は消した大きさ） */
   gitlabCacheClear: () => invoke<number>('gitlab_cache_clear'),
+  /** Git が入っているか。retry：使えなかった記録を消して、次の比較でもう一度試す */
+  gitlabGitStatus: (retry: boolean) => invoke<{ installed: boolean; usable: boolean; version: string; lastError: string }>('gitlab_git_status', { retry }),
+  /** Git で受け取って PC に残しているデータ（プロジェクトごと） */
+  gitlabServerData: () => invoke<ServerData[]>('gitlab_server_data'),
+  /** Git で受け取ったデータを消す（id が null ならすべて。戻り値は消した大きさ） */
+  gitlabServerDataDelete: (id: string | null) => invoke<number>('gitlab_server_data_delete', { id }),
   /** 2 つの版の同じフォルダを比べる（path が空ならリポジトリ全体） */
   /** rightPath：右は別のフォルダと比べる（左右個別指定。null なら左と同じフォルダ） */
   gitlabCompareFolders: (project: string, leftRef: string, rightRef: string, path: string, rightPath: string | null, options: FolderCompareOptions, op: number, onProgress?: (p: LoadProgress) => void) =>

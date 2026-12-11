@@ -70,6 +70,8 @@ describe('フロントエンドのソースに外部通信コードがない', (
       for (const m of code.matchAll(/(?:https?|wss?|ftp):\/\/[^\s'"`)<>\\]+/gi)) {
         const url = m[0];
         if (URL_ALLOWED.some((re) => re.test(url))) continue;
+        // Git の配布元：読み込みには使わず、Windows の確認画面で許可されたときだけ既定のブラウザーで開く
+        if (/lib[\\/]git\.ts$/.test(f.path) && url === 'https://git-scm.com/download/win' && code.includes('api.openExternal(GIT_URL)')) continue;
         bad.push(`${f.path}: ${url}`);
       }
     }

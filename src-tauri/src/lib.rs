@@ -122,6 +122,9 @@ pub fn run() {
             gitlab::cmd::gitlab_cancel,
             gitlab::cmd::gitlab_cache_info,
             gitlab::cmd::gitlab_cache_clear,
+            gitlab::cmd::gitlab_git_status,
+            gitlab::cmd::gitlab_server_data,
+            gitlab::cmd::gitlab_server_data_delete,
         ])
         .run(tauri::generate_context!())
         .expect("EasyMarkdownReview の起動に失敗しました");

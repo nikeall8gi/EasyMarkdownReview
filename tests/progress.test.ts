@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { EtaEstimator, formatCount, formatRemaining, ratioOf } from '../src/lib/progress';
+import { EtaEstimator, formatCount, formatRemaining, LIST_STAGE, ratioOf } from '../src/lib/progress';
 
 describe('大量取得の進み具合', () => {
   it('件数と割合を出す（全体が分からなければ件数だけ）', () => {
     expect(formatCount({ stage: 'x', done: 1234, total: 5600 })).toBe('1,234 / 5,600 件（22%）');
     expect(formatCount({ stage: 'x', done: 1234, total: null })).toBe('1,234 件');
+    // Git で一覧を受け取る段階は割合だけ（件数ではない）
+    expect(formatCount({ stage: LIST_STAGE, done: 45, total: 100 })).toBe('45%');
+    expect(formatCount({ stage: LIST_STAGE, done: 0, total: null })).toBe('');
     expect(ratioOf({ stage: 'x', done: 50, total: 0 })).toBeNull();
     expect(ratioOf({ stage: 'x', done: 120, total: 100 })).toBe(1);
   });

@@ -205,6 +205,29 @@ fn gitlab_network_is_confined() {
     assert!(!store.to_lowercase().contains("token"));
 }
 
+/// Git を動かすのは git.rs だけで、承認済みの GitLab から読み取る（fetch）だけであること
+#[test]
+fn git_is_confined_to_reading_from_approved_gitlab() {
+    let mut files = Vec::new();
+    rust_files(&crate_dir().join("src"), &mut files);
+    for p in &files {
+        let src = production_source(p);
+        if rel(p) != "gitlab/git.rs" {
+            assert!(!src.contains("Command::new(git)") && !src.contains("git.exe"), "{} から Git を動かしています", rel(p));
+        }
+    }
+    let src = production_source(&crate_dir().join("src/gitlab/git.rs"));
+    // 取得先は承認済みの接続先から組み立て、転送・ほかの通信方式・保存された別のログインを使わない
+    assert!(src.contains("fn remote_url(approved: &Approved,"));
+    for need in ["\"http.followRedirects\".into(), \"false\".into()", "\"protocol.allow\".into(), \"never\".into()", "\"credential.helper\".into(), String::new()", "\"http.sslVerify\".into(), \"true\".into()", "--filter=blob:none"] {
+        assert!(src.contains(need), "{need} がありません");
+    }
+    for bad in ["\"push\"", "send-pack", "\"clone\"", "\"pull\"", "\"checkout\"", "sslVerify\".into(), \"false\""] {
+        assert!(!src.contains(bad), "git.rs に {bad} があります");
+    }
+    assert_eq!(src.matches("\"fetch\"").count(), 1);
+}
+
 fn config() -> serde_json::Value {
     serde_json::from_str(&read("tauri.conf.json")).expect("tauri.conf.json が不正です")
 }

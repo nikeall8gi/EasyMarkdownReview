@@ -1,4 +1,4 @@
-//! GitLab REST API v4 の呼び出し（読み取りのみ。clone はしない）。
+//! GitLab REST API v4 の呼び出し（読み取りのみ）。
 //!
 //! 使う API:
 //! - プロジェクトの一覧: `GET /projects?membership=true`（参加しているものだけ。［一覧］を押したときに 1 回）
@@ -492,11 +492,17 @@ pub struct Client {
     progress: Option<ProgressFn>,
     /// 中止できる取得の番号（None なら中止しない小さな取得）
     op: Option<u64>,
+    /// Git で一覧を受け取ってよいか（設定）
+    git: bool,
+    /// Git で受け取った一覧（コミット → フォルダの一覧）
+    listings: std::sync::Mutex<std::collections::HashMap<String, super::git::Listing>>,
+    /// Git を使えなかった理由（進み具合に出す）
+    git_note: std::sync::Mutex<String>,
 }
 
 impl Client {
     pub fn new(approved: Approved, auth: Auth) -> Self {
-        Self { approved, auth, progress: None, op: None }
+        Self { approved, auth, progress: None, op: None, git: false, listings: Default::default(), git_note: Default::default() }
     }
 
     pub fn with_progress(mut self, f: Option<ProgressFn>) -> Self {
@@ -508,6 +514,53 @@ impl Client {
     pub fn with_op(mut self, op: Option<u64>) -> Self {
         self.op = op;
         self
+    }
+
+    /// Git で一覧を受け取る方式を使う（使えないときは API の方式に戻る）
+    pub fn with_git(mut self, on: bool) -> Self {
+        self.git = on;
+        self
+    }
+
+    /// コミット shas の一覧を Git でまとめて受け取っておく。使えなければ何もしない（API で 1 フォルダずつ読む）
+    fn prepare_listings(&self, project: &str, shas: &[&str]) -> Result<(), ApiError> {
+        if !self.git {
+            return Ok(());
+        }
+        let mut want: Vec<&str> = shas.iter().copied().filter(|s| *s != NULL_SHA && self.listing(s).is_none()).collect();
+        want.sort_unstable();
+        want.dedup();
+        if want.is_empty() {
+            return Ok(());
+        }
+        const STAGE: &str = "ファイルの一覧を受け取っています";
+        self.report(STAGE, 0, None);
+        let got = super::git::listings(
+            &self.approved,
+            &self.auth,
+            project,
+            &want,
+            || Turn::wait(self.approved.base().as_str()),
+            &|| self.cancelled(),
+            &|p| self.report(STAGE, p.unwrap_or(0), p.map(|_| 100)),
+        );
+        match got {
+            Ok(m) => self.listings.lock().unwrap_or_else(|e| e.into_inner()).extend(m),
+            Err(super::git::GitError::Cancelled) => return Err(ApiError::from(CANCELLED.to_string())),
+            Err(super::git::GitError::Unusable(why)) => *self.git_note.lock().unwrap_or_else(|e| e.into_inner()) = why,
+        }
+        Ok(())
+    }
+
+    /// Git で受け取った一覧（無ければ None）
+    fn listing(&self, git_ref: &str) -> Option<super::git::Listing> {
+        self.listings.lock().unwrap_or_else(|e| e.into_inner()).get(&git_ref.to_lowercase()).cloned()
+    }
+
+    /// 進み具合の表示に、Git を使えなかった理由を添える（時間がかかる理由が分かるように）
+    fn with_note(&self, stage: &str) -> String {
+        let why = self.git_note.lock().unwrap_or_else(|e| e.into_inner());
+        if why.is_empty() { stage.to_string() } else { format!("{}：{}", why, stage) }
     }
 
     fn cancelled(&self) -> bool {
@@ -795,6 +848,9 @@ impl Client {
     /// フォルダの ID は中身から決まるので、ID が同じなら別のコミットで読んだ一覧をそのまま使う
     /// （新しいコミットが入ったあとの比べ直しでも、変わっていないフォルダは取り直さない）
     fn tree_by_id(&self, project: &str, git_ref: &str, dir: &str, id: &str) -> Result<Vec<TreeItem>, ApiError> {
+        if let Some(l) = self.listing(git_ref) {
+            return Ok(l.get(dir).cloned().unwrap_or_default());
+        }
         let key = (!id.is_empty()).then(|| format!("{}|{}|id:{}", self.approved.base().as_str(), project, id));
         if let Some(mut v) = Self::cached(&key) {
             for i in v.iter_mut() {
@@ -836,6 +892,21 @@ impl Client {
     /// tree_all と同じ。stage が None なら進み具合を知らせない。hint は全体の数の目安（もう片方の版の件数など）で、GitLab が件数を返さないときの進み具合に使う
     fn tree_all_hint(&self, project: &str, git_ref: &str, path: &str, stage: Option<&str>, hint: Option<u64>) -> Result<Vec<TreeItem>, ApiError> {
         let path = check_path(path)?;
+        if let Some(l) = self.listing(git_ref) {
+            // フォルダの中だけを順にたどる
+            let (mut out, mut todo) = (Vec::new(), vec![path]);
+            while let Some(d) = todo.pop() {
+                for i in l.get(&d).into_iter().flatten() {
+                    if i.kind == "tree" {
+                        todo.push(i.path.clone());
+                    }
+                    out.push(i.clone());
+                }
+            }
+            // フォルダを、その中のファイルより先に並べる
+            out.sort_by(|a, b| a.path.cmp(&b.path));
+            return Ok(out);
+        }
         let key = self.cache_key(project, git_ref, &path, true);
         if let Some(v) = Self::cached(&key) {
             return Ok(v);
@@ -876,6 +947,7 @@ impl Client {
             Ok(if is_full_sha(r) { r.to_lowercase() } else { self.resolve(project, r)?.id })
         };
         let (l, r) = (sha(left_ref)?, sha(right_ref)?);
+        self.prepare_listings(project, &[&l, &r])?;
         let (lt, rt, same) = self.folders_changed(project, &l, &r, &path, &rpath)?;
         if lt.is_empty() && rt.is_empty() {
             return Err(ApiError::from(match (path.is_empty(), path == rpath) {
@@ -899,6 +971,9 @@ impl Client {
             return Err(ApiError::from("フォルダを指定してください".to_string()));
         }
         let full = if base.is_empty() { rel.clone() } else { format!("{}/{}", base, rel) };
+        if is_full_sha(sha) {
+            self.prepare_listings(project, &[&sha.to_lowercase()])?;
+        }
         let items = self.tree_all_hint(project, sha, &full, Some("フォルダ内のファイルを取得中"), None)?;
         let under = |i: &TreeItem| i.path.len() > full.len() + 1 && i.path.starts_with(&full) && i.path.as_bytes()[full.len()] == b'/';
         let items: Vec<TreeItem> = items.into_iter().filter(under).collect();
@@ -912,7 +987,7 @@ impl Client {
     /// 左右で別のフォルダ（lbase・rbase）を比べるときは、それぞれのフォルダからの相対パスで突き合わせる。
     /// 返すもの：読んだフォルダの直下の項目（左・右）と、中身が同じフォルダ（lbase からの相対パス）
     fn folders_changed(&self, project: &str, left: &str, right: &str, lbase: &str, rbase: &str) -> Result<(Vec<TreeItem>, Vec<TreeItem>, Vec<String>), ApiError> {
-        const STAGE: &str = "変わったフォルダを調べています";
+        let stage = &self.with_note("変わったフォルダを調べています");
         let (mut lt, mut rt, mut same) = (Vec::new(), Vec::new(), Vec::new());
         let join = |b: &str, rel: &str| match (b.is_empty(), rel.is_empty()) {
             (true, _) => rel.to_string(),
@@ -924,7 +999,7 @@ impl Client {
         // 調べたフォルダ。同じフォルダを二度調べない（GitLab がフォルダの指定を無視して同じ一覧を返しても、終わらなくなることはない）
         let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut done = 0u64;
-        self.report(STAGE, 0, None);
+        self.report(stage, 0, None);
         while let Some((dir, lid, rid)) = todo.pop() {
             if self.cancelled() {
                 return Err(ApiError::from(CANCELLED.to_string()));
@@ -960,7 +1035,7 @@ impl Client {
                 )));
             }
             done += 1;
-            self.report(STAGE, done, None);
+            self.report(stage, done, None);
         }
         Ok((lt, rt, same))
     }
@@ -1146,7 +1221,8 @@ impl Client {
     /// 読むのは中身の変わったフォルダだけで、要求は 1 つずつ順番に送る（サーバーに負担をかけない）。
     /// フォルダごと増えた・消えたフォルダは、たどり終えてから中のファイルをまとめて読む
     pub fn changes_by_tree(&self, project: &str, from: &str, to: &str) -> Result<Vec<MrChange>, ApiError> {
-        const STAGE: &str = "変わったフォルダを調べています（差分の上限を超えたため）";
+        self.prepare_listings(project, &[&from.to_lowercase(), &to.to_lowercase()])?;
+        let stage = &self.with_note("変わったフォルダを調べています");
         let (mut before, mut after): (Vec<TreeItem>, Vec<TreeItem>) = (Vec::new(), Vec::new());
         // フォルダごと消えた・増えたフォルダ
         let (mut gone_dirs, mut new_dirs): (Vec<TreeItem>, Vec<TreeItem>) = (Vec::new(), Vec::new());
@@ -1154,7 +1230,7 @@ impl Client {
         // 調べたフォルダ。同じフォルダを二度調べない（GitLab がフォルダの指定を無視して同じ一覧を返しても、終わらなくなることはない）
         let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut done = 0u64;
-        self.report(STAGE, 0, None);
+        self.report(stage, 0, None);
         while let Some((dir, lid, rid)) = todo.pop() {
             if self.cancelled() {
                 return Err(ApiError::from(CANCELLED.to_string()));
@@ -1196,7 +1272,7 @@ impl Client {
                 }
             }
             done += 1;
-            self.report(STAGE, done, None);
+            self.report(stage, done, None);
         }
         // フォルダごと消えた・増えたフォルダは、中のファイルもすべて読む（すべて変更ファイルとして一覧に出す）。
         // 数が多いと時間がかかるので、進み具合を知らせて中止できるようにする

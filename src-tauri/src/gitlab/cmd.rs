@@ -76,7 +76,9 @@ fn with_client<T: Send + 'static>(app: AppHandle, progress: Option<ProgressFn>, 
     let base = base_url(&state)?;
     let auth = current_auth(&state, &base)?;
     let approved = ensure_approved(&app, &base)?;
-    let client = Client::new(approved.clone(), auth.clone()).with_progress(progress.clone()).with_op(cancel_op);
+    // 設定「Git で比較」（既定はオン）
+    let git = state.settings.lock().map_err(|e| e.to_string())?.get("gitCompare").and_then(|v| v.as_bool()).unwrap_or(true);
+    let client = Client::new(approved.clone(), auth.clone()).with_progress(progress.clone()).with_op(cancel_op).with_git(git);
     match f(&client) {
         Err(e) if e.status == Some(401) => {
             if let Auth::Bearer { refresh: Some(rt), .. } = &auth {
@@ -86,7 +88,7 @@ fn with_client<T: Send + 'static>(app: AppHandle, progress: Option<ProgressFn>, 
                         l.1 = fresh.clone();
                     }
                 }
-                return f(&Client::new(approved, fresh).with_progress(progress).with_op(cancel_op)).map_err(|e| e.message);
+                return f(&Client::new(approved, fresh).with_progress(progress).with_op(cancel_op).with_git(git)).map_err(|e| e.message);
             }
             Err(e.message)
         }
@@ -167,6 +169,7 @@ pub fn gitlab_status(state: State<'_, AppState>) -> GitLabStatus {
 #[tauri::command]
 pub fn gitlab_save_token(state: State<'_, AppState>, token: String) -> Result<GitLabStatus, String> {
     let base = base_url(&state)?;
+    super::git::forget_failures();
     cred::save_token(&base, &token)?;
     Ok(status_of(&state))
 }
@@ -188,6 +191,7 @@ pub async fn gitlab_login(app: AppHandle, username: String, password: String, cl
         let auth = api::login_password(&approved, &username, &password, &client_id, &client_secret).map_err(|e| e.message)?;
         let user = Client::new(approved, auth.clone()).user().map(|u| u.username).unwrap_or_else(|_| username.trim().to_string());
         state.gitlab.lock().map_err(|e| e.to_string())?.login = Some((base, auth, user));
+        super::git::forget_failures();
         Ok(status_of(&state))
     })
     .await
@@ -332,6 +336,31 @@ pub async fn gitlab_compare_folders(
     on_progress: Channel<Progress>,
 ) -> Result<FolderCompareResult, String> {
     run_progress(app, "gitlab_compare_folders", op, on_progress, move |c| c.compare_folders(&project, &left_ref, &right_ref, &path, right_path.as_deref(), &options)).await
+}
+
+/// Git が入っているか（入っていれば版も）。retry：使えなかった記録を消して、次の比較でもう一度試す
+#[tauri::command]
+pub async fn gitlab_git_status(retry: bool) -> super::git::GitStatus {
+    tauri::async_runtime::spawn_blocking(move || {
+        if retry {
+            super::git::forget_failures();
+        }
+        super::git::status()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Git で受け取って PC に残しているデータの一覧（設定の「サーバーデータ」）
+#[tauri::command]
+pub async fn gitlab_server_data() -> Vec<super::git::Stored> {
+    tauri::async_runtime::spawn_blocking(super::git::stored).await.unwrap_or_default()
+}
+
+/// Git で受け取ったデータを消す（id を指定しなければすべて）。戻り値は消した大きさ（バイト）
+#[tauri::command]
+pub async fn gitlab_server_data_delete(id: Option<String>) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || super::git::delete(id.as_deref())).await.map_err(|e| e.to_string())?
 }
 
 /// PC に保存した GitLab の一覧（キャッシュ）の大きさ・件数
