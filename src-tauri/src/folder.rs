@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::{Instant, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
@@ -80,7 +80,10 @@ pub struct FolderCompareResult {
     pub right_root: String,
     pub entries: Vec<FolderEntry>,
     pub summary: Summary,
-    pub elapsed_ms: u64,
+    /// 片側にしか無いフォルダの中のファイルまで、すべて entries に入っているか
+    pub complete: bool,
+    /// 中に表示する項目の無いフォルダ（［空フォルダの表示］を選んだときだけ使う。summary には数えない）
+    pub empty: Vec<FolderEntry>,
 }
 
 /// 片側の項目（フォルダかどうかと、サイズ・更新日時）
@@ -216,7 +219,6 @@ pub fn compare_folders(left: &Path, right: &Path, opts: &FolderCompareOptions) -
 
 /// compare_folders と同じ。進み具合を watch に知らせ、watch が false を返したら中止する
 pub fn compare_folders_with(left: &Path, right: &Path, opts: &FolderCompareOptions, watch: Watch) -> Result<FolderCompareResult, String> {
-    let start = Instant::now();
     if !left.is_dir() {
         return Err(format!("左側のフォルダが見つかりません: {}", left.display()));
     }
@@ -231,7 +233,7 @@ pub fn compare_folders_with(left: &Path, right: &Path, opts: &FolderCompareOptio
     }
     let total = lmap.iter().filter(|(k, i)| !i.is_dir && rmap.get(*k).is_some_and(|r| !r.is_dir)).count() as u64;
     let (mut done, mut go) = (0u64, true);
-    let (entries, summary) = merge_entries(&lmap, &rmap, |key| {
+    let (entries, summary) = merge_entries(&lmap, &rmap, opts.recursive, |key| {
         go = go && watch("ファイルを比較中", done, Some(total));
         if !go {
             return Ok(false);
@@ -245,19 +247,22 @@ pub fn compare_folders_with(left: &Path, right: &Path, opts: &FolderCompareOptio
     }
 
     // markdown のみ表示時、空フォルダ（片側のみ）でも行は残す。WinMerge と同様に結果順に並べる
+    let empty = empty_dirs(&lmap, &rmap, &entries);
     Ok(FolderCompareResult {
         left_root: left.to_string_lossy().to_string(),
         right_root: right.to_string_lossy().to_string(),
         entries,
         summary,
-        elapsed_ms: start.elapsed().as_millis() as u64,
+        complete: opts.recursive,
+        empty,
     })
 }
 
 /// 両側の一覧を相対パスで突き合わせて結果の行を作る（ローカル・GitLab のフォルダ比較で共通）。
-/// 両側にあるフォルダは行を出さずに中を比べ、片側にしか無いフォルダはその 1 行だけ出す（WinMerge と同じ）。
+/// 両側にあるフォルダは行を出さずに中を比べ、片側にしか無いフォルダは 1 行出す。
+/// inside：片側にしか無いフォルダの中のファイルも出すか（中のフォルダの行は出さない）
 /// same: 両側にあるファイルの中身が同じか
-pub(crate) fn merge_entries(lmap: &BTreeMap<String, Item>, rmap: &BTreeMap<String, Item>, mut same: impl FnMut(&str) -> Result<bool, String>) -> (Vec<FolderEntry>, Summary) {
+pub(crate) fn merge_entries(lmap: &BTreeMap<String, Item>, rmap: &BTreeMap<String, Item>, inside: bool, mut same: impl FnMut(&str) -> Result<bool, String>) -> (Vec<FolderEntry>, Summary) {
     let mut keys: Vec<&String> = lmap.keys().chain(rmap.keys()).collect();
     keys.sort();
     keys.dedup();
@@ -269,12 +274,12 @@ pub(crate) fn merge_entries(lmap: &BTreeMap<String, Item>, rmap: &BTreeMap<Strin
     let inside_one_side = |key: &str, dirs: &HashSet<&str>| !dirs.is_empty() && key.match_indices('/').any(|(i, _)| dirs.contains(&key[..i]));
 
     for key in keys {
-        // 片側のみのフォルダの中身は表示しない
-        if inside_one_side(key, &one_side_dirs) {
-            continue;
-        }
         let l = lmap.get(key);
         let r = rmap.get(key);
+        // 片側のみのフォルダの中：ファイルだけ出す（inside でなければ何も出さない）
+        if inside_one_side(key, &one_side_dirs) && (!inside || l.or(r).is_some_and(|i| i.is_dir)) {
+            continue;
+        }
         let (folder, name, ext) = split_rel(key);
         let is_dir = l.map(|i| i.is_dir).or(r.map(|i| i.is_dir)).unwrap_or(false);
         let mut message = None;
@@ -328,6 +333,39 @@ pub(crate) fn merge_entries(lmap: &BTreeMap<String, Item>, rmap: &BTreeMap<Strin
     (entries, summary)
 }
 
+/// 中に表示する項目が 1 つも無いフォルダの行（両側にあれば「同一」）
+pub(crate) fn empty_dirs(lmap: &BTreeMap<String, Item>, rmap: &BTreeMap<String, Item>, entries: &[FolderEntry]) -> Vec<FolderEntry> {
+    // 行のある項目と、その上のフォルダすべて
+    let mut used: HashSet<&str> = HashSet::new();
+    for e in entries {
+        let mut p = e.rel_path.as_str();
+        while used.insert(p) {
+            match p.rfind('/') {
+                Some(i) => p = &p[..i],
+                None => break,
+            }
+        }
+    }
+    let mut keys: Vec<&String> = lmap.keys().chain(rmap.keys()).filter(|k| !used.contains(k.as_str())).collect();
+    keys.sort();
+    keys.dedup();
+    keys.into_iter()
+        .filter_map(|key| {
+            let (l, r) = (lmap.get(key), rmap.get(key));
+            if !l.or(r)?.is_dir {
+                return None;
+            }
+            let (folder, name, ext) = split_rel(key);
+            let status = match (l, r) {
+                (Some(_), Some(_)) => EntryStatus::Identical,
+                (Some(_), None) => EntryStatus::LeftOnly,
+                _ => EntryStatus::RightOnly,
+            };
+            Some(FolderEntry { rel_path: key.clone(), name, folder, ext, is_dir: true, status, left: l.map(|i| i.meta.clone()), right: r.map(|i| i.meta.clone()), message: None })
+        })
+        .collect()
+}
+
 pub fn join_rel(root: &str, rel: &str) -> PathBuf {
     let mut p = PathBuf::from(root);
     for part in rel.split('/') {
@@ -373,7 +411,8 @@ mod tests {
         assert_eq!(status_of(&res, "eol.md"), Some(&EntryStatus::Identical), "改行コードの違いは既定で無視");
         assert_eq!(status_of(&res, "new.md"), Some(&EntryStatus::RightOnly));
         assert_eq!(status_of(&res, "only_left"), Some(&EntryStatus::LeftOnly));
-        assert_eq!(status_of(&res, "only_left/x.md"), None, "片側のみのフォルダは中身を展開しない");
+        assert_eq!(status_of(&res, "only_left/x.md"), Some(&EntryStatus::LeftOnly), "片側のみのフォルダの中のファイルも出す");
+        assert!(res.complete);
         assert_eq!(status_of(&res, "image.png"), None, "Markdown のみモード");
     }
 
@@ -415,10 +454,29 @@ mod tests {
         }
         // 名前の先が同じだけの別のフォルダは、片側だけのフォルダの中とみなさない
         l.insert("d0001-x.md".into(), item(false));
-        let t = Instant::now();
-        let (entries, _) = merge_entries(&l, &BTreeMap::new(), |_| Ok(true));
+        let t = std::time::Instant::now();
+        let (entries, _) = merge_entries(&l, &BTreeMap::new(), false, |_| Ok(true));
         assert_eq!(entries.len(), 5001);
+        let (entries, _) = merge_entries(&l, &BTreeMap::new(), true, |_| Ok(true));
+        assert_eq!(entries.len(), 55_001, "中のファイルも出す");
         assert!(t.elapsed().as_secs() < 3, "{:?}", t.elapsed());
+    }
+
+    /// 中に表示する項目の無いフォルダは、別の一覧で返す
+    #[test]
+    fn empty_folders_are_listed_apart() {
+        let (l, r) = setup("z");
+        for p in [&l, &r] {
+            fs::create_dir_all(p.join("空/中の空")).unwrap();
+            fs::create_dir_all(p.join("画像")).unwrap();
+            fs::write(p.join("画像/a.png"), "png").unwrap();
+        }
+        fs::create_dir_all(l.join("only_left/空")).unwrap();
+        let res = compare_folders(&l, &r, &FolderCompareOptions::default()).unwrap();
+        let got: Vec<(&str, &EntryStatus)> = res.empty.iter().map(|e| (e.rel_path.as_str(), &e.status)).collect();
+        // 拡張子の条件に合うファイルが無いフォルダも「空」。中に差異のある docs は入らない
+        assert_eq!(got, vec![("only_left/空", &EntryStatus::LeftOnly), ("画像", &EntryStatus::Identical), ("空", &EntryStatus::Identical), ("空/中の空", &EntryStatus::Identical)]);
+        assert!(status_of(&res, "空").is_none());
     }
 
     #[test]
@@ -428,7 +486,7 @@ mod tests {
         let res = compare_folders(&l, &r, &opts).unwrap();
         assert_eq!(status_of(&res, "eol.md"), Some(&EntryStatus::Different));
         assert_eq!(status_of(&res, "image.png"), Some(&EntryStatus::LeftOnly));
-        assert_eq!(res.summary.left_only, 2);
+        assert_eq!(res.summary.left_only, 3);
     }
 
     #[test]

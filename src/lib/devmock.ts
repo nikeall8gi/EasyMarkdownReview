@@ -450,9 +450,16 @@ function glCompareFolders(a: Record<string, unknown>, ids: string[]): FolderComp
     const meta = { size: 0, modified: 0 };
     entries.push({ relPath: k, name, folder: i < 0 ? '' : k.slice(0, i), ext: isDir ? '' : (name.split('.').pop() ?? ''), isDir, status, left: l ? meta : null, right: r ? meta : null, message: null });
   }
+  // Git が使えるときは、片側だけのフォルダの中も一度に出す
+  const complete = !new URLSearchParams(location.search).has('nogit');
+  if (complete)
+    for (const d of entries.filter((e) => e.isDir && (e.status === 'leftOnly' || e.status === 'rightOnly'))) {
+      const left = d.status === 'leftOnly';
+      for (const f of glFolderFiles({ ...a, sha: left ? ls : rs, base: left ? base : rbase, rel: d.relPath, left })) entries.push(f);
+    }
   const n = (s: EntryStatus) => entries.filter((e) => e.status === s).length;
   const root = (s: string, b: string) => `gitlab:${s}:${a.project}:${b}`;
-  return { leftRoot: root(ls, base), rightRoot: root(rs, rbase), entries, summary: { identical: n('identical'), different: n('different'), leftOnly: n('leftOnly'), rightOnly: n('rightOnly'), errors: 0 }, elapsedMs: 120 };
+  return { leftRoot: root(ls, base), rightRoot: root(rs, rbase), entries, summary: { identical: n('identical'), different: n('different'), leftOnly: n('leftOnly'), rightOnly: n('rightOnly'), errors: 0 }, complete };
 }
 
 /** 模擬：PC に保存した GitLab の一覧の大きさ */
@@ -499,9 +506,12 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
           { relPath: '設計/基本設計書.md', name: '基本設計書.md', folder: '設計', ext: 'md', isDir: false, status: 'identical', left: { size: 500, modified: Date.now() - 86400000 }, right: { size: 500, modified: Date.now() - 86400000 }, message: null },
           { relPath: '設計/画面/一覧画面.md', name: '一覧画面.md', folder: '設計/画面', ext: 'md', isDir: false, status: 'different', left: { size: 300, modified: Date.now() - 86400000 }, right: { size: 320, modified: Date.now() }, message: null },
           { relPath: '設計/廃止', name: '廃止', folder: '設計', ext: '', isDir: true, status: 'leftOnly', left: { size: 0, modified: Date.now() - 86400000 }, right: null, message: null },
+          { relPath: '設計/廃止/旧手順.md', name: '旧手順.md', folder: '設計/廃止', ext: 'md', isDir: false, status: 'leftOnly', left: { size: 80, modified: Date.now() - 86400000 }, right: null, message: null },
+          { relPath: '運用/手順書.md', name: '手順書.md', folder: '運用', ext: 'md', isDir: false, status: 'identical', left: { size: 80, modified: Date.now() - 86400000 }, right: { size: 80, modified: Date.now() - 86400000 }, message: null },
         ],
-        summary: { identical: 1, different: 2, leftOnly: 1, rightOnly: 1, errors: 0 },
-        elapsedMs: 3,
+        summary: { identical: 2, different: 2, leftOnly: 2, rightOnly: 1, errors: 0 },
+        complete: true,
+        empty: [{ relPath: '設計/空', name: '空', folder: '設計', ext: '', isDir: true, status: 'identical', left: { size: 0, modified: 0 }, right: { size: 0, modified: 0 }, message: null }],
       };
       return r;
     }
@@ -551,7 +561,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'pin_taskbar':
       return 'manual';
     case 'app_info':
-      return { appVersion: '1.8.1', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
+      return { appVersion: '1.9.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
     case 'open_popup_preview':
       popupWin = window.open('/?view=popup', 'popup', 'width=900,height=900');
       return null;

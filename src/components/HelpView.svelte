@@ -4,6 +4,7 @@
    */
   import { app } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
+  import StatusMark from './StatusMark.svelte';
   import GraphCell from './GraphCell.svelte';
   import SettingsArt from './SettingsArt.svelte';
   import type { IconName } from '../lib/icons';
@@ -114,15 +115,18 @@
       items: [
         ['履歴で「このコミットに…ありません」と出る', '削除・名前変更されたか別ブランチのコミット、● の付いたものを選ぶ'],
         ['ブランチの流れを見たい', '［ブランチの流れ］：全ブランチを新しい順に、● は選択中のファイルの変更'],
-        ['フォルダ比較で親フォルダへ戻りたい', '［親フォルダ］か Backspace、ダブルクリックで中へ'],
+        ['差異のあるファイルだけ見たい', 'ツールバーの目のアイコン［表示］で、［同一の項目］を外す'],
+        ['フォルダをまとめて開閉したい', '［表示］の［サブフォルダの展開］、差異があるフォルダだけを開くことも可能'],
+        ['フォルダ比較で親フォルダへ戻りたい', '［親フォルダ］か Backspace、上の欄にフォルダを入力しても可'],
         ['自分のブランチを追いやすくしたい', '「〇〇 を左端に固定」で一番左の線に、「選択中のブランチのみ」で絞る'],
         ['コミットを日時・作成者で探したい', '一覧の 2 行目の欄で絞り込む、読み込んだ分から探す'],
         ['MR のコメントを見たい', '一覧に件数、［コメント取得］で比較の行に付く'],
+        ['左の指定を右にも使いたい', '左右個別指定の［右へ］［左へ］、ブランチとファイルを別々にコピー'],
         ['GitLab の別々のフォルダを比べたい', '左右個別指定の一覧でフォルダの［選択］、左右ともフォルダならフォルダ比較'],
         ['自分のブランチの変更だけ比べたい', '左右個別指定で、左に main、右に main を取り込んだ自分のブランチ'],
         ['履歴に main の変更も出したい', '［このブランチのみ］を外す、付けると基準（main など）に無い分だけ'],
         ['GitLab の MR の画面を見たい', '変更ファイルの上の MR のタイトルを押す、既定のブラウザーで開く'],
-        ['消えたフォルダのファイルを見たい', '行の［ファイルを表示］で一覧に追加、CSV にも出せる'],
+        ['消えたフォルダのファイルを見たい', '行の ▸ で開く、Git が無ければ［ファイルを表示］で取得'],
         ['新しいファイルに昔の履歴が出る', '同じパスに前にあったファイルの履歴、Git はパスで履歴をたどる'],
       ],
     },
@@ -443,14 +447,14 @@
             <figcaption><Icon name="folderCompare" size={16} /><span class="ttl">フォルダ比較</span><span class="muted">コミットを 2 つ選んで［フォルダ比較］</span></figcaption>
             <div class="scr">
               <div class="schanges">
-                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />廃止<span class="kind fst k-削除">左のみ</span><span class="kind fst">ファイルを表示</span></div>
-                <div class="mrow"><Icon name="fileMd" size={14} />旧資料.md<span class="kind fst k-削除">左のみ</span></div>
-                <div class="mrow"><Icon name="fileMd" size={14} />追加資料.md<span class="kind fst k-追加">右のみ</span></div>
-                <div class="mrow"><Icon name="fileMd" size={14} />要件定義書.md<span class="kind fst k-変更">差異あり</span></div>
-                <div class="mrow"><Icon name="folder" size={14} class="ic-folder" />画像<span class="kind fst">フォルダ内はすべて同一</span></div>
+                <div class="mrow"><Icon name="chevronDown" size={12} /><StatusMark status="leftOnly" dir size={16} />廃止<span class="kind fst k-削除">左のみ</span><span class="kind fst">2 ファイル</span></div>
+                <div class="mrow"><StatusMark status="leftOnly" size={16} />旧資料.md<span class="kind fst k-削除">左のみ</span></div>
+                <div class="mrow"><StatusMark status="rightOnly" size={16} />追加資料.md<span class="kind fst k-追加">右のみ</span></div>
+                <div class="mrow"><StatusMark status="different" size={16} />要件定義書.md<span class="kind fst k-変更">差異あり</span></div>
+                <div class="mrow"><StatusMark status="identical" dir size={16} />画像<span class="kind fst">フォルダ内はすべて同一</span></div>
               </div>
             </div>
-            <p class="cap">消えた・増えたフォルダは 1 行、［ファイルを表示］で中のファイルも一覧に、CSV にも</p>
+            <p class="cap">ダブルクリックで開閉、ツールバーの目のアイコン［表示］で出す項目を選ぶ</p>
           </figure>
           <figure class="shot card fshot">
             <figcaption><Icon name="swap" size={16} /><span class="ttl">左右個別指定</span><span class="muted">左右それぞれ ブランチ → ファイル（またはフォルダ）→ コミット</span></figcaption>
@@ -458,14 +462,14 @@
               {#each [['左', 'main', 'docs/仕様.md', 'a1b2c3d4'], ['右', 'feature/x', 'docs/新仕様.md', 'd4e5f6a7']] as [lr, ref, file, sha]}
                 <div class="schanges">
                   <div class="mrow"><span class="lrb">{lr}</span></div>
-                  <div class="mrow"><span class="flab">ブランチ</span><Icon name="branch" size={14} />{ref}</div>
-                  <div class="mrow"><span class="flab">ファイル</span><Icon name="fileMd" size={14} />{file}</div>
+                  <div class="mrow"><span class="flab">ブランチ</span><Icon name="branch" size={14} />{ref}<span class="kind fst">{lr === '左' ? '右へ →' : '← 左へ'}</span></div>
+                  <div class="mrow"><span class="flab">ファイル</span><Icon name="fileMd" size={14} />{file}<span class="kind fst">{lr === '左' ? '右へ →' : '← 左へ'}</span></div>
                   <div class="mrow"><span class="flab">基準</span><Icon name="branch" size={14} />main</div>
                   <div class="mrow"><span class="flab">コミット</span><span class="rd"></span><code>{sha}</code></div>
                 </div>
               {/each}
             </div>
-            <p class="cap">左右で違っても比べられる、［基準］に入っていないコミットだけが並ぶ</p>
+            <p class="cap">［右へ］［左へ］で反対側にコピー、［基準］に入っていないコミットだけが並ぶ</p>
           </figure>
           <figure class="shot card fshot">
             <figcaption><Icon name="branch" size={16} /><span class="ttl">通信を減らすしくみ</span><span class="muted">フォルダ比較</span></figcaption>

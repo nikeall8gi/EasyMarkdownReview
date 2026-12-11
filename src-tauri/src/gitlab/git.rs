@@ -481,8 +481,10 @@ impl<'a> Trees<'a> {
     }
 
     /// コミット rev のフォルダ dir の中を、サブフォルダまで読む（フォルダは、その中のファイルより先に渡す）
-    pub fn under(&mut self, rev: &str, dir: &str, mut each: impl FnMut(TreeItem) -> Result<(), GitError>) -> Result<(), GitError> {
-        let Some(top) = self.find(rev, dir)? else { return Ok(()) };
+    /// id：そのフォルダの ID（分からなければ空）
+    pub fn under(&mut self, rev: &str, dir: &str, id: &str, mut each: impl FnMut(TreeItem) -> Result<(), GitError>) -> Result<(), GitError> {
+        let top = if is_full_sha(id) { Some(id.to_string()) } else { self.find(rev, dir)? };
+        let Some(top) = top else { return Ok(()) };
         let mut todo = vec![(top, dir.to_string())];
         while let Some((id, dir)) = todo.pop() {
             for (kind, name, id) in self.read(&id)? {

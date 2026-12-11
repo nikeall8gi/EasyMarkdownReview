@@ -211,11 +211,19 @@ fn folder_compare_by_git_listing() {
     let r = client().compare_folders(PROJECT, &left, &right, "", None, &opts).unwrap();
     println!("受け取りと比較: {:?}", t0.elapsed());
     assert_eq!(r.summary.different as usize, n);
-    assert_eq!(r.summary.identical as usize, n * 3 + 1, "変わらない ファイルと、同じフォルダ 1 つ");
     let row = |p: &str| r.entries.iter().find(|e| e.rel_path == p).map(|e| (e.is_dir, e.status.clone()));
+    // 同じフォルダの中も出す（全体で 10 万件まで）
+    let shown = n * 5 < 90_000;
+    assert_eq!(row("同じ/a.md"), shown.then_some((false, EntryStatus::Identical)));
+    assert_eq!(r.summary.identical as usize, n * 3 + 1 + shown as usize, "変わらないファイルと、同じフォルダ 1 つ");
     assert_eq!(row("消す"), Some((true, EntryStatus::LeftOnly)));
     assert_eq!(row("増えた"), Some((true, EntryStatus::RightOnly)));
     assert_eq!(row("同じ"), Some((true, EntryStatus::Identical)));
+    // 片側にしか無いフォルダの中のファイルも、一度に出す
+    assert!(r.complete);
+    assert_eq!(row("消す/深い/b.md"), Some((false, EntryStatus::LeftOnly)));
+    assert_eq!(row("増えた/c.md"), Some((false, EntryStatus::RightOnly)));
+    assert_eq!((r.summary.left_only, r.summary.right_only), (2, 2));
     let s = take();
     assert!(s.iter().all(|x| x.0.starts_with("/grp/sub/docs.git/")), "Git 以外の要求: {s:?}");
     assert!(s.len() <= 4, "要求が多い: {s:?}");
@@ -237,6 +245,25 @@ fn folder_compare_by_git_listing() {
     let inside = client().folder_files(PROJECT, &left, "", "消す", true, &opts).unwrap();
     assert_eq!(inside.iter().map(|e| e.rel_path.as_str()).collect::<Vec<_>>(), vec!["消す/深い/b.md"]);
     assert_eq!(client().changes_by_tree(PROJECT, &left, &right).unwrap().len(), n + 2);
+    // マージリクエストから：変更したフォルダが左（マージ先）にまだ無い・右（変更後）でもう無い
+    let names = |r: &emr_lib::folder::FolderCompareResult, st: EntryStatus| r.entries.iter().filter(|e| e.status == st).map(|e| e.rel_path.clone()).collect::<Vec<_>>();
+    let a = client().compare_folders(PROJECT, &left, &right, "増えた", None, &opts).unwrap();
+    assert_eq!((names(&a, EntryStatus::RightOnly), a.entries.len()), (vec!["c.md".to_string()], 1));
+    assert!(a.complete && a.left_root.ends_with(":増えた"), "{}", a.left_root);
+    let a = client().compare_folders(PROJECT, &left, &right, "消す", None, &opts).unwrap();
+    assert_eq!((names(&a, EntryStatus::LeftOnly), a.entries.len()), (vec!["深い".to_string(), "深い/b.md".to_string()], 2));
+    // 左右個別指定から：左右で別のフォルダ・別の版。行はそれぞれのフォルダからの相対パス
+    let a = client().compare_folders(PROJECT, &left, &right, "消す", Some("増えた"), &opts).unwrap();
+    assert_eq!(names(&a, EntryStatus::LeftOnly), vec!["深い", "深い/b.md"]);
+    assert_eq!(names(&a, EntryStatus::RightOnly), vec!["c.md"]);
+    assert!(a.left_root.ends_with(":消す") && a.right_root.ends_with(":増えた"), "{} {}", a.left_root, a.right_root);
+    // 左はリポジトリ全体、右はその中のフォルダ
+    let a = client().compare_folders(PROJECT, &left, &right, "", Some("同じ"), &opts).unwrap();
+    assert_eq!(names(&a, EntryStatus::RightOnly), vec!["a.md"]);
+    assert_eq!(a.summary.left_only as usize, 3 + n * 4 + 2, "フォルダ 3 つとその中のファイル");
+    // 左右で同じフォルダを選んだとき
+    let a = client().compare_folders(PROJECT, &left, &right, "同じ", Some("同じ"), &opts).unwrap();
+    assert_eq!((names(&a, EntryStatus::Identical), a.entries.len()), (vec!["a.md".to_string()], 1));
     assert!(take().is_empty(), "2 回目は通信しない");
 
     // 4. 消すと、次はまた受け取る
@@ -261,7 +288,13 @@ fn folder_compare_by_git_listing() {
     let t0 = Instant::now();
     let r = client().compare_folders(PROJECT, &right, &copied, "", None, &opts).unwrap();
     println!("コピーのフォルダ比較: {:?}", t0.elapsed());
-    assert_eq!((r.summary.different, r.summary.right_only), (0, 1));
+    assert_eq!((r.summary.different, r.summary.right_only), (0, 1 + n * 4));
+    // 別の名前のフォルダへコピーしたもの（左右個別指定）：中身が同じなら、中のファイルまで同一で出る
+    let r = client().compare_folders(PROJECT, &right, &copied, "資料", Some("コピー"), &opts).unwrap();
+    assert_eq!((r.summary.different, r.summary.left_only, r.summary.right_only), (0, 0, 0));
+    let file = r.entries.iter().find(|e| e.rel_path == "章000/節 0.md");
+    assert_eq!(file.map(|e| e.status.clone()), shown.then_some(EntryStatus::Identical));
+    assert_eq!(r.summary.identical as usize, if shown { n * 5 } else { n });
     let t0 = Instant::now();
     assert_eq!(client().folder_files(PROJECT, &copied, "", "コピー", false, &opts).unwrap().len(), n * 4);
     println!("コピーしたフォルダの中: {:?}", t0.elapsed());

@@ -17,6 +17,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tauri::Url;
 
+/// フォルダ比較で、左右で中身が同じフォルダの中まで出すのは、全体でこの件数まで（超えたら 1 行のまま）
+const SAME_INSIDE_MAX: usize = 100_000;
+
 /// 1 回の一覧取得でたどるページ数の上限（巨大なフォルダでも際限なく取得しない）
 pub const MAX_PAGES: u32 = 50;
 /// 「なし」を表すハッシュ（追加・削除されたファイルの反対側）
@@ -576,7 +579,7 @@ impl Client {
             let max = crate::limits::max_paths();
             let got = self.read_git(project, &[&rev], |t| {
                 let mut out: Vec<String> = Vec::new();
-                t.under(&rev, "", |i| {
+                t.under(&rev, "", "", |i| {
                     if i.kind == "blob" {
                         out.push(i.path);
                     }
@@ -976,7 +979,6 @@ impl Client {
     /// 2 つの版（ブランチ・タグ・ハッシュ）のフォルダを比べる。ファイルの中身は blob の ID で比べる（中身は取得しない）。
     /// right_path を指定すると、右は別のフォルダと比べる（左右個別指定。None なら左と同じフォルダ）
     pub fn compare_folders(&self, project: &str, left_ref: &str, right_ref: &str, path: &str, right_path: Option<&str>, opts: &FolderCompareOptions) -> Result<FolderCompareResult, ApiError> {
-        let start = std::time::Instant::now();
         let path = check_path(path)?;
         let rpath = match right_path {
             Some(p) => check_path(p)?,
@@ -988,10 +990,57 @@ impl Client {
         };
         let (l, r) = (sha(left_ref)?, sha(right_ref)?);
         let stage = "変わったフォルダを調べています";
-        let got = self.read_git(project, &[&l, &r], |t| self.folders_changed(stage, 100, &path, &rpath, |left, dir, id| t.level(if left { &l } else { &r }, dir, id)))?;
-        let (lt, rt, same) = match got {
+        let got = self.read_git(project, &[&l, &r], |t| {
+            let found = self.folders_changed(stage, 100, &path, &rpath, |left, dir, id| t.level(if left { &l } else { &r }, dir, id))?;
+            // 片側にしか無いフォルダの中も、通信せずに読めるのでまとめて読む
+            let mut inside = (Vec::new(), Vec::new());
+            let mut n = found.0.len().max(found.1.len());
+            let mut full = true;
+            let dirs = [(super::compare::one_side_dirs(&found.0, &found.1, (&path, &rpath)), &l, &mut inside.0), (super::compare::one_side_dirs(&found.1, &found.0, (&rpath, &path)), &r, &mut inside.1)];
+            'read: for (dirs, rev, out) in dirs {
+                for d in dirs {
+                    let r = t.under(rev, &d.path, &d.id, |i| {
+                        n += 1;
+                        out.push(i);
+                        super::git::too_many(n, crate::limits::max_list_items(), "ファイルとフォルダ")
+                    });
+                    match r {
+                        // 多すぎるときは中を出さず、フォルダの 1 行だけにする（押したときに読む）
+                        Err(super::git::GitError::Failed(_)) => {
+                            full = false;
+                            break 'read;
+                        }
+                        r => r?,
+                    }
+                }
+            }
+            // 左右で中身が同じフォルダの中も、開いて見られるように読む（多すぎるときは 1 行のまま）
+            let mut same = Vec::new();
+            let mut same_full = full;
+            if full {
+                let ids: std::collections::HashMap<&str, &str> = found.0.iter().map(|i| (i.path.as_str(), i.id.as_str())).collect();
+                for rel in &found.2 {
+                    let p = if path.is_empty() { rel.clone() } else { format!("{}/{}", path, rel) };
+                    let r = t.under(&l, &p, ids.get(p.as_str()).copied().unwrap_or(""), |i| {
+                        n += 1;
+                        same.push(i);
+                        super::git::too_many(n, SAME_INSIDE_MAX, "ファイルとフォルダ")
+                    });
+                    match r {
+                        Err(super::git::GitError::Failed(_)) => {
+                            same.clear();
+                            same_full = false;
+                            break;
+                        }
+                        r => r?,
+                    }
+                }
+            }
+            Ok((found, full.then_some((inside.0, inside.1, same_full.then_some(same)))))
+        })?;
+        let ((mut lt, mut rt, same), inside) = match got {
             Some(v) => v,
-            None => self.folders_changed(&self.with_note(stage), 1, &path, &rpath, |left, dir, id| self.tree_by_id(project, if left { &l } else { &r }, dir, id))?,
+            None => (self.folders_changed(&self.with_note(stage), 1, &path, &rpath, |left, dir, id| self.tree_by_id(project, if left { &l } else { &r }, dir, id))?, None),
         };
         if lt.is_empty() && rt.is_empty() {
             return Err(ApiError::from(match (path.is_empty(), path == rpath) {
@@ -1002,7 +1051,22 @@ impl Client {
         }
         let project = check_project(project)?;
         let roots = (doc_path(project, &l, &path), doc_path(project, &r, &rpath));
-        Ok(super::compare::compare_trees(&lt, &rt, &same, (&path, &rpath), opts, roots, start.elapsed().as_millis() as u64))
+        let mut loaded = super::compare::Loaded::default();
+        if let Some((li, ri, si)) = inside {
+            loaded.one_side = true;
+            lt.extend(li);
+            rt.extend(ri);
+            if let Some(si) = si {
+                loaded.same = true;
+                // 左の一覧で読んだので、右の分は右の比べるフォルダのパスにして入れる
+                rt.extend(si.iter().map(|i| {
+                    let rel = i.path.strip_prefix(path.as_str()).unwrap_or(&i.path).trim_start_matches('/');
+                    TreeItem { path: if rpath.is_empty() { rel.to_string() } else { format!("{}/{}", rpath, rel) }, ..i.clone() }
+                }));
+                lt.extend(si);
+            }
+        }
+        Ok(super::compare::compare_trees(&lt, &rt, &same, (&path, &rpath), opts, roots, loaded))
     }
 
     /// フォルダ比較で片側にしか無いフォルダの中のファイル（押したときだけ取る）。
@@ -1019,7 +1083,7 @@ impl Client {
             let sha = sha.to_lowercase();
             let got = self.read_git(project, &[&sha], |t| {
                 let mut out: Vec<TreeItem> = Vec::new();
-                t.under(&sha, &full, |i| {
+                t.under(&sha, &full, "", |i| {
                     out.push(i);
                     super::git::too_many(out.len(), crate::limits::max_list_items(), "ファイルとフォルダ")
                 })?;

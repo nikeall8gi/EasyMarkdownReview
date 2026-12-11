@@ -156,6 +156,8 @@
         title: '表示',
         key: 'V',
         items: [
+          // フォルダ比較：表示する項目・サブフォルダの開閉（WinMerge の［表示］と同じ並び）
+          ...(t?.kind === 'folder' && c?.viewMenu ? [...c.viewMenu(), { separator: true }] : []),
           { label: 'フォントの選択…', action: () => actions.openSettings('display') },
           { label: 'デフォルト フォントを使用', action: resetFonts },
           {
@@ -166,6 +168,8 @@
               { label: '元のサイズ', shortcut: 'Ctrl+0', action: () => app.zoom(zoomTarget(), 'reset') },
             ],
           },
+          // テキスト比較の項目は、フォルダ比較では出さない
+          ...(t?.kind === 'folder' ? [] : [
           {
             label: 'シンタックス ハイライト',
             children: [
@@ -203,6 +207,7 @@
           { label: 'プレビュー差分：差分箇所のみ表示', checked: s.diffPaneDiffOnly, action: () => app.update('diffPaneDiffOnly', !s.diffPaneDiffOnly) },
           { label: 'プレビュー差分：スクロールを連動', checked: s.diffPaneFollow, action: () => app.update('diffPaneFollow', !s.diffPaneFollow) },
           { label: 'ペインの交換（左右を入れ替え）', disabled: !isCompare, action: () => t?.kind === 'compare' && app.swapSides(t) },
+          ]),
           { separator: true },
           { label: 'メニュー バー', checked: s.showMenuBar, action: () => toggle('showMenuBar') },
           { label: 'ツール バー', checked: s.showToolbar, action: () => toggle('showToolbar') },

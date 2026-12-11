@@ -90,6 +90,8 @@ export interface FolderTab {
   version: number;
   diffIndex: number;
   diffCount: number;
+  /** 一覧に表示している項目の数（ステータスバーに出す） */
+  shown?: number;
   /** フォルダ比較の条件（未指定は設定の値） */
   extFilter?: ExtFilter;
   recursive?: boolean;
@@ -209,7 +211,25 @@ export interface FindQuery {
   wholeWord: boolean;
 }
 
+/** メニューの項目（メニューバーの［表示］と、ツールバーの［表示］で共通） */
+export interface ViewMenuItem {
+  label?: string;
+  shortcut?: string;
+  /** チェックで切り替える項目 */
+  checked?: boolean;
+  disabled?: boolean;
+  separator?: boolean;
+  children?: ViewMenuItem[];
+  action?: () => void;
+}
+
 export interface ViewController {
+  /** フォルダ比較：［表示］の項目 */
+  viewMenu?(): ViewMenuItem[];
+  /** フォルダ比較：画面の条件で比べ直す */
+  recompare?(): void;
+  /** フォルダ比較：サブフォルダをすべて開く・閉じる */
+  foldAll?(open: boolean): void;
   next(): void;
   prev(): void;
   first(): void;
@@ -659,7 +679,7 @@ class AppState {
    */
   async expandGitLabFolders(id: string, rels: string[]) {
     const t = this.tabs.find((x) => x.id === id) as FolderTab | undefined;
-    if (!t?.gitlab || !t.result || t.loading) return;
+    if (!t?.gitlab || !t.result || t.result.complete || t.loading) return;
     if (t.demo) return this.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
     const done = new Set(t.expanded ?? []);
     const dirs = t.result.entries.filter((e) => e.isDir && (e.status === 'leftOnly' || e.status === 'rightOnly') && rels.includes(e.relPath) && !done.has(e.relPath));
@@ -723,7 +743,8 @@ class AppState {
     }
   }
 
-  async runFolderCompare(id: string) {
+  /** at：比べるコミット（フォルダを移ったとき、ブランチの最新を GitLab へ問い合わせ直さない） */
+  async runFolderCompare(id: string, at?: { l: string; r: string }) {
     const t = this.tabs.find((x) => x.id === id) as FolderTab | undefined;
     if (!t) return;
     // ツアー用のサンプルは比べ直さない（通信しない）
@@ -744,7 +765,7 @@ class AppState {
       const g = t.gitlab;
       if (g) Object.assign(t, gitlabFolderLabels(g));
       const r = g
-        ? await api.gitlabCompareFolders(g.project, g.leftRef.trim(), g.rightRef.trim(), g.path.trim(), g.rightPath === undefined ? null : g.rightPath.trim(), options, op, onProgress)
+        ? await api.gitlabCompareFolders(g.project, at?.l || g.leftRef.trim(), at?.r || g.rightRef.trim(), g.path.trim(), g.rightPath === undefined ? null : g.rightPath.trim(), options, op, onProgress)
         : await api.compareFolders(t.left, t.right, options, op, onProgress);
       // 中止・取り直しで置き換えられた比較の結果は捨てる
       if (!job.isCurrent(op)) return;
@@ -793,8 +814,9 @@ class AppState {
       t.title = `${basename(t.left)} ⇔ ${basename(t.right)}`;
     }
     t.selected = 0;
+    const at = t.gitlab && t.result ? { l: rootSha(t.result.leftRoot), r: rootSha(t.result.rightRoot) } : undefined;
     t.result = null;
-    await this.runFolderCompare(id);
+    await this.runFolderCompare(id, at);
   }
 
   /** GitLab の 2 つの版の同じフォルダを比べる（消えたフォルダ・増えたフォルダも 1 行で分かる） */
@@ -885,7 +907,11 @@ class AppState {
   async reloadActive() {
     const t = this.active;
     if (!t) return;
-    if (t.kind === 'folder') return this.runFolderCompare(t.id);
+    if (t.kind === 'folder') {
+      // 入力中のフォルダも確定して比べ直す
+      const c = this.controller();
+      return c?.recompare ? c.recompare() : this.runFolderCompare(t.id);
+    }
     if (t.kind === 'select') return;
     if (t.kind === 'gitlab') {
       t.version++;
