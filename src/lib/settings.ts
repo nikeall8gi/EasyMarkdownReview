@@ -41,6 +41,8 @@ export interface Settings {
   collapseUnchanged: boolean;
   defaultCompareView: 'text' | 'side' | 'inline';
   folderMarkdownOnly: boolean;
+  /** フォルダ比較の表示：ツリー表示・空フォルダ */
+  folderView: { tree: boolean; empty: boolean };
   folderIgnoreEol: boolean;
   /** 旧設定（フォルダツリーですべてのファイルを表示）。treeFilter へ移行済み */
   treeShowAll: boolean;
@@ -218,6 +220,7 @@ export function defaultSettings(userName = ''): Settings {
     collapseUnchanged: false,
     defaultCompareView: 'side',
     folderMarkdownOnly: true,
+    folderView: { tree: true, empty: false },
     folderIgnoreEol: true,
     treeShowAll: false,
     treeFilter: defaultExtFilter(),
@@ -311,6 +314,8 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.colWidths = sanitizeColWidths(s.colWidths);
   const pb = (s.patchBeta ?? {}) as Partial<Settings['patchBeta']>;
   s.patchBeta = { renames: pb.renames === true, binary: pb.binary === true, eol: pb.eol === true };
+  const fv = (s.folderView ?? {}) as Partial<Settings['folderView']>;
+  s.folderView = { tree: fv.tree !== false, empty: fv.empty === true };
   s.gitlabCache = s.gitlabCache !== false;
   s.gitCompare = s.gitCompare !== false;
   s.gitAsked = s.gitAsked === true;

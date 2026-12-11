@@ -1,14 +1,21 @@
 <script lang="ts">
   /** Fluent 2 のコマンドバー */
   import { api, basename, shortName } from '../lib/api';
-  import { app, isDocTab, tabDirty, type MenuItem } from '../lib/state/app.svelte';
+  import { app, isDocTab, tabDirty, type MenuItem, type ViewMenuItem } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
 
   let { onFind, onPopup, onSettings }: { onFind: (replace: boolean) => void; onPopup: () => void; onSettings?: (section: string) => void } = $props();
 
   const t = $derived(app.active);
   const canNav = $derived(!!t && (t.kind === 'folder' || (t.kind === 'compare' && !!t.left && !!t.right)));
-  const counter = $derived(t && t.diffCount > 0 ? `${t.diffIndex >= 0 ? t.diffIndex + 1 : '-'} / ${t.diffCount}` : !t || !canNav || (t.kind === 'folder' && !t.result) ? '' : '差分なし');
+  /** 差分が 1 つも無いときの表示。フォルダ比較で差異を隠しているだけのときは、無いように見せない */
+  const none = $derived.by(() => {
+    if (!t || !canNav) return '';
+    if (t.kind !== 'folder') return '差分なし';
+    const s = t.result?.summary;
+    return !s ? '' : s.different + s.leftOnly + s.rightOnly + s.errors > 0 ? '差異は非表示' : '差異なし';
+  });
+  const counter = $derived(t && t.diffCount > 0 ? `${t.diffIndex >= 0 ? t.diffIndex + 1 : '-'} / ${t.diffCount}` : none);
 
   function openMenu(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -106,6 +113,16 @@
     ]);
   }
 
+  /** フォルダ比較の［表示］：ツリー表示・表示する結果・サブフォルダの開閉 */
+  function folderMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const conv = (m: ViewMenuItem): MenuItem => ({ label: m.label, separator: m.separator, disabled: m.disabled, shortcut: m.shortcut, action: m.action, icon: m.checked ? 'check' : undefined, children: m.children?.map(conv) });
+    app.openMenu(r.left, r.bottom + 4, (app.controller()?.viewMenu?.() ?? []).map(conv));
+  }
+  const treeOn = $derived(app.settings.folderView.tree);
+  /** 隠している項目があるか（気づけるよう、ボタンに色を付ける） */
+  const hiding = $derived(t?.kind === 'folder' && Object.values(t.show).includes(false));
+
   /** ブックマークのメニュー：付ける・外す、次・前、付いている行の一覧（クリックで移動） */
   function bookmarkMenu(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -177,6 +194,13 @@
   {/if}
   {#if t && t.kind !== 'select'}
     <button class="btn subtle icon" title="再読み込み (F5)" onclick={() => app.reloadActive()}><Icon name="refresh" /></button>
+  {/if}
+  {#if t?.kind === 'folder'}
+    <span class="div"></span>
+    <button class="btn subtle icon" class:on={treeOn} aria-pressed={treeOn} title="ツリー表示" aria-label="ツリー表示" onclick={() => app.update('folderView', { ...app.settings.folderView, tree: !treeOn })}><Icon name="tree" /></button>
+    <button class="btn subtle icon" title="すべてのサブフォルダを展開" disabled={!treeOn || !t.result} onclick={() => app.controller()?.foldAll?.(true)}><Icon name="expandAll" /></button>
+    <button class="btn subtle icon" title="すべてのサブフォルダを折りたたむ" disabled={!treeOn || !t.result} onclick={() => app.controller()?.foldAll?.(false)}><Icon name="collapseAll" /></button>
+    <button class="btn subtle pair" class:on={hiding} title={hiding ? '表示（隠している項目があります）' : '表示（項目の切り替え・サブフォルダの開閉）'} aria-label="表示" onclick={folderMenu}><Icon name="eye" /><Icon name="chevronDown" size={12} /></button>
   {/if}
   {#if t?.kind === 'compare' && t.left && t.right}
     <button class="btn subtle icon" title="左右を入れ替え" onclick={() => app.swapSides(t)}><Icon name="swap" /></button>

@@ -213,11 +213,14 @@ Read an exported file (`名前_レビュー_日付.md`, i.e. name_review_date.md
 
 Choose two folders to list each file as **差異 (Different) / 左のみ (Left only) / 右のみ (Right only) / 同一 (Identical)**. Double-click a row to open the comparison for that file.
 
-- **Folder levels**: when sorted by the ［フォルダ］ (Folder) column, folders are shown as headings with their contents **indented**. Click ▾ on a heading to collapse it and ▸ to expand it, or use `←` and `→`.
-- **Going into and up from folders**: double-click a folder row to compare inside it in the same tab. **［親フォルダ］ (Parent folder)** (or `Backspace`) goes back up one level. Local folders go up as far as the root folders (the folders you first chose); GitLab goes up to the top of the repository.
-- **Which results to show**: untick **［☑ 差異］［☑ 左のみ］［☑ 右のみ］［☑ 同一］** to hide those rows. Only the ticked results are shown.
+- **Folder levels**: folders are shown as headings with their contents **indented**. Turn off **［ツリー表示］ (Tree view)** on the toolbar for a flat list. Click ▾ on a heading to collapse it and ▸ to expand it, or use `←` and `→`.
+- **Opening and closing**: double-click a folder row to open or close it. The toolbar buttons, or **［表示］ (View) → ［サブフォルダの展開］ (Expand subfolders)**, open all folders, only those with differences, or only identical ones. ［すべてのサブフォルダを折りたたむ］ closes them all.
+- **Narrowing to a folder**: right-click → ［このフォルダだけを比較］ (Compare this folder only) compares inside it in the same tab. **［親フォルダ］ (Parent folder)** (or `Backspace`) goes back up one level. Local folders go up as far as the root folders (the folders you first chose); GitLab goes up to the top of the repository.
+- **Which results to show**: click the **eye icon** on the toolbar or open **［表示］ (View)** in the menu bar, then untick different, left-only, right-only or identical items to hide those rows. Tick **［空フォルダの表示］ (Show empty folders)** to also show folders with no files to compare.
+- **Result marks**: shown at the bottom left of each folder and file icon. A green circle with a check means identical, a red circle with an exclamation mark means different, and a blue circle with an arrow means the item exists on one side only. Files inside one-sided folders are listed too.
+- **Number of items**: shown at the bottom as `項目: 120`, or `項目: 120 / 650` when some are hidden.
 
-Type in the **［名前で絞り込み］ (Filter by name)** box at the top to show only items whose file name, or relative path including folders (for example `仕様/設計書.md`), contains the text. Case-insensitive. `*` matches any text and `?` any single character, as in `仕様*.md`. Separate words with spaces to show only items that contain all of them. It combines with the Different / Left only / Right only / Identical checkboxes, and `Esc` clears it.
+Type in the **［名前で絞り込み］ (Filter by name)** box at the top to show only items whose file name, or relative path including folders (for example `仕様/設計書.md`), contains the text. Case-insensitive. `*` matches any text and `?` any single character, as in `仕様*.md`. Separate words with spaces to show only items that contain all of them. It combines with the choices in ［表示］ (View), and `Esc` clears it.
 
 The **down-arrow button** on the toolbar (［差分を patch で出力］ (Export as patch)) saves the differences of the shown files (different, left only, right only) as one patch that `git apply` can use. The filter and the check boxes apply as on screen. For a folder that exists on one side only, every file inside it is included, even those whose names start with ".". Binary files such as images are only noted as different, and differences only in line endings are left out. Rename detection, binary contents and line-ending-only differences can be turned on as beta features from the ▾ next to the button, ［ツール］ (Tools) → ［patch］ or ［設定］ (Settings) → ［patch］. This is not available in GitLab folder compare; open the file comparison and export from there.
 
@@ -268,6 +271,7 @@ You can compare things that **differ in branch, file and commit on each side**, 
    - Choose ［ファイル］ by browsing folders; only the folders you open are read. Narrow by name with the box at the top, or use ［サブフォルダも検索］ (Search subfolders too) to search the whole branch. When you choose a file on the left and the right is empty, the same file is filled in on the right. On a side with no file chosen yet, the list opens at the top folder.
    - **Changing ［ブランチ］ empties the file and commit on that side.** Nothing from the previous branch is kept, so choose the file again.
    - ［コミット］ lists the commits on that branch that changed the file, newest first. The default is the latest. **［このブランチのみ］ (This branch only)** at the top is checked at first, so both sides show only the commits that are not in the ［基準］ (Base) branch. **Each side has its own ［基準］**, remembered for each branch. When there are none, the latest of the branch is used. If the file does not exist in the branch, a message says so. Drag the right edge of a column header to change the column width.
+   - **Copy to the other side**: **［右へ］ (To the right)** and **［左へ］ (To the left)** next to ［ブランチ］ and ［ファイル］ copy only that box. Copying only the branch keeps the file on the other side. **［すべて右へ］** and **［すべて左へ］** in the heading copy the branch, file and commit together.
    - **Folders can be compared too.** Click **［選択］ (Choose)** to the right of a folder in the list to choose that folder instead of a file. The folder is not opened, so nothing is requested from GitLab. You can also open the folder and click **［このフォルダを選択］ (Choose this folder)** above the list. At the top folder it becomes ［リポジトリ全体を選択］ (Choose the whole repository). The two folders may have different names or locations. ［コミット］ lists the commits that changed the folder; if none is chosen, the latest of the branch is used. The comparison shows the branch name when the latest is used, or the hash when you choose an older commit.
    - **To compare only the changes on your own branch**, choose main on the left and your branch on the right, with the same file or folder, and leave both commits at the latest. Merge the latest main into your branch first, so that only your changes appear; otherwise changes made on main appear too. If you do not want to merge, use ［マージリクエスト］ (Merge requests), which compares from the point where the branch started.
 3. Click ［比較］ (Compare). When both sides are folders, the button becomes ［フォルダ比較］ (Folder compare) and opens the same screen as GitLab folder compare, matching files by their path relative to each folder. The left and right folders can be changed in the bar at the top. ［親フォルダ］ (Parent folder) goes back only as far as the chosen folders. ［左右入れ替え］ (Swap sides) swaps the two sides.
@@ -289,11 +293,13 @@ Check whether **whole folders disappeared or appeared** between merge requests o
 
 1. Choose a merge request in ［マージリクエスト］ (Merge requests) and click **［フォルダ比較］ (Folder compare)**. It compares the changed folder (one level above the folder shared by the changed files) at the merge base and at the latest commit.
    - In ［ファイル比較］ (Compare files), choose the ［左（旧）］ and ［右（新）］ commits and click ［フォルダ比較］. It compares the folder of the chosen file, or the whole repository if no file is chosen. You can also right-click a folder in the tree → ［フォルダ比較（左右のコミット）］ (Folder compare between the two commits).
-2. The result appears on the same screen as [9. Comparing folders](#9-comparing-folders), as Different / Left only / Right only / Identical. **A folder that exists on only one side is one row**, so "左のみ" (Left only) means the folder was removed and "右のみ" (Right only) means it was added. **Folders whose files are all identical are also one row** (フォルダ内はすべて同一, all identical). Double-click a folder row to go inside in the same tab (［親フォルダ］ goes back); double-click a file row to open the comparison of the two commits.
+2. The result appears on the same screen as [9. Comparing folders](#9-comparing-folders), as Different / Left only / Right only / Identical. **All folder levels are open from the start.** A folder row marked "左のみ" (Left only) was removed and "右のみ" (Right only) was added. **Only folders whose files are all identical are closed into one row** (フォルダ内はすべて同一, all identical). Double-click a folder row to open or close it; double-click a file row to open the comparison of the two commits.
    - **Only folders whose contents changed are read.** GitLab gives every folder an ID derived from its contents, so folders with the same ID on both sides are not opened. Even with hundreds of thousands of files, it finishes quickly when little has changed.
-   - To check the files of a removed folder, click **［ファイルを表示］ (Show files)** on its row. Its files are added to the list as "Left only". **［すべてのファイルを表示］ (Show all files)** at the top fetches every one-sided folder, one at a time. Files inside folders are fetched only when you click, so just comparing puts no load on the server.
-   - The **CSV button** at the top right saves the shown list with number, relative path and result. Filters and sort order stay as on screen. It opens directly in Excel.
-3. Change the folder in the box at the top and press `Enter` to compare again. For the two sides, choosing from the list that appears (the commits and branches you opened) compares again right away.
+   - With Git, **everything inside removed and added folders is compared from the start**, so opening a folder needs no request. Filtering by name also searches inside closed folders.
+   - With more than 100,000 items in all, the files inside identical folders are not listed. Double-click such a folder to go inside.
+   - Without Git, or with more than 300,000 files and folders, **［ファイルを表示］ (Show files)** appears instead. Files are fetched only when you click it.
+   - **［CSV 出力…］ (Export CSV)** at the top right saves the shown list with number, relative path and result. Filters and sort order stay as on screen, and files in closed folders are included. It opens directly in Excel.
+3. Change the folder in the **address bar** at the top and press `Enter` to compare again. For the two sides, choosing from the list that appears (the commits and branches you opened) compares again right away.
 
 For large fetches (changed files, folder compare, file lists), a **progress bar** in the status bar at the bottom shows "fetched / total, percent and time left". It stays out of the window body so lists do not shift. ［中止］ (Cancel) stops it so you can carry on at once. Fetches that are no longer needed, for example after changing branches or closing a list, stop automatically. For lists over 10,000 items GitLab does not return a total, so the left shows only the count and the right estimates percent and time left from it. For merge requests over the diff limit, the number of folders checked is shown.
 
@@ -421,6 +427,18 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.9.0 (December 2026)
+
+- GitLab folder compare now uses Git to compare everything at once, including the files inside one-sided folders. There is no need to press ［ファイルを表示］ (Show files) and wait
+- Folder compare now opens all folder levels from the start, and double-clicking a folder opens or closes it. To compare one folder only, right-click → ［このフォルダだけを比較］ (Compare this folder only)
+- Folder compare now looks more like WinMerge. The result filters moved to ［表示］ (View) on the toolbar and menu, together with tree view, expanding subfolders and empty folders
+- Folder and file icons in folder compare have a mark at the bottom left for identical, different and so on. The number of items is shown at the bottom
+- Comparing local folders now also lists the files inside one-sided folders
+- The CSV also includes files in closed folders
+- The folder box is now a full-width address bar. For deep folders, the end of the path stays visible
+- In ［左右個別指定］ (Choose each side), added ［右へ］［左へ］ to copy the branch or the file to the other side, and ［すべて右へ］［すべて左へ］ to copy everything
+- Narrowing to a folder or going back up no longer asks GitLab for the latest commit of each branch again
 
 ### 1.8.1 (December 2026)
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app, type DocState } from '../lib/state/app.svelte';
   import { blockedRequests } from '../lib/security/netguard';
+  import { rootSha } from '../lib/gitlabFolder';
   import Icon from './Icon.svelte';
   import LoadProgress from './LoadProgress.svelte';
 
@@ -11,8 +12,12 @@
   const diffText = $derived.by(() => {
     if (!t) return '準備完了';
     if (t.kind === 'folder') {
-      const s = t.result?.summary;
-      return s ? `差異 ${s.different}・左のみ ${s.leftOnly}・右のみ ${s.rightOnly}・同一 ${s.identical}` : t.loading ? '比較中…' : '';
+      const r = t.result;
+      if (!r) return t.loading ? '比較中…' : '';
+      // 表示していない項目（絞り込み・［表示］のチェックを外したもの）があれば、全体の数も出す
+      const n = t.shown ?? r.entries.length;
+      const same = t.gitlab && rootSha(r.leftRoot) === rootSha(r.rightRoot) ? '・左右が同じコミットです' : '';
+      return `項目: ${n}${n < r.entries.length ? ` / ${r.entries.length}` : ''}${same}`;
     }
     if (t.kind === 'select') return 'ファイルまたはフォルダを選択してください';
     if (t.kind === 'gitlab') return 'GitLab：ファイルの履歴、またはマージリクエストを選んで比較します';
@@ -21,6 +26,11 @@
       return t.diffCount ? `差分 ${t.diffCount} 箇所${t.diffIndex >= 0 ? `（${t.diffIndex + 1} 番目を選択中）` : ''}` : '差分なし';
     }
     return `${t.doc.text.split('\n').length} 行`;
+  });
+  /** フォルダ比較：項目の内訳（マウスを載せると出る） */
+  const diffTip = $derived.by(() => {
+    const s = t?.kind === 'folder' ? t.result?.summary : null;
+    return s ? `差異 ${s.different}・左のみ ${s.leftOnly}・右のみ ${s.rightOnly}・同一 ${s.identical}` : undefined;
   });
   /** 件数の多い取得の進み具合（選択中のタブの分） */
   const load = $derived.by(() => {
@@ -35,7 +45,7 @@
 </script>
 
 <footer class="status" data-tour="status">
-  <span class="item">{diffText}</span>
+  <span class="item" title={diffTip}>{diffText}</span>
   {#if t && (t.kind === 'compare' || t.kind === 'preview')}
     <span class="item muted" title="コメント（未対応 / 全体）">
       <Icon name="comment" size={14} />{t.comments.filter((c) => c.status !== 'done').length} / {t.comments.length}

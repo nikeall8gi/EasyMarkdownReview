@@ -53,7 +53,10 @@ export interface FolderCompareResult {
   rightRoot: string;
   entries: FolderEntry[];
   summary: { identical: number; different: number; leftOnly: number; rightOnly: number; errors: number };
-  elapsedMs: number;
+  /** 片側にしか無いフォルダの中のファイルまで、すべて entries に入っているか */
+  complete?: boolean;
+  /** 中に表示する項目の無いフォルダ（［空フォルダの表示］を選んだときだけ一覧に足す） */
+  empty?: FolderEntry[];
 }
 
 export interface FolderCompareOptions {

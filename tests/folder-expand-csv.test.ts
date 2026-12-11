@@ -51,15 +51,50 @@ describe('CSV 書き出し', () => {
   });
   it('表示中の一覧（絞り込み・並べ替えのまま）を保存先を選んで書き出す', () => {
     const v = src('components/FolderCompareView.svelte');
-    expect(v).toContain('const list = rows.filter((r) => !r.synth).map((r) => r.e);');
+    expect(v).toContain('const list = buildRows(new Set()).filter((r) => !r.synth).map((r) => r.e);');
     expect(v).toContain('api.exportCsv(name, folderCompareCsv(list))');
   });
 });
 
-describe('片側のみのフォルダは押したときだけ展開', () => {
+describe('片側のみのフォルダの中：Git なら一度に、Git が無ければ押したときだけ', () => {
   const st = src('lib/state/app.svelte.ts');
   const v = src('components/FolderCompareView.svelte');
-  it('比べるときは中身を読まない（展開は押したときだけ）', () => {
+  it('Git なら中のファイルまで一度に受け取り、階層を全部開いて出す', () => {
+    // 左右の中身がすべて同じフォルダだけは、閉じて 1 行にする
+    expect(v).toContain("r.entries.filter((e) => e.isDir && e.status === 'identical')");
+    // フォルダのダブルクリックは開く・閉じる（GitLab と通信しない）
+    expect(v).toContain('if (row?.kids) toggleDir(row);');
+    // 閉じているフォルダの中も CSV に書き出す
+    expect(v).toContain('buildRows(new Set()).filter((r) => !r.synth)');
+    for (const n of ['ツリー表示', '差異がある項目', '左のみの項目', '右のみの項目', '同一の項目', '空フォルダの表示', 'すべてのサブフォルダ', '差異があるフォルダ', '同一のフォルダ', 'すべてのサブフォルダを折りたたむ']) expect(v, n).toContain(`'${n}'`);
+    // 表示の切り替えは、ツールバーとメニューバーの［表示］にまとめる（画面には並べない）
+    expect(v).not.toContain('class="filts"');
+    expect(src('components/Toolbar.svelte')).toContain('app.controller()?.viewMenu?.()');
+    expect(src('components/MenuBar.svelte')).toContain('c.viewMenu()');
+    // 差異を隠しても、差異のあるフォルダを「同一」に見せない（絞り込み前の結果から決める）
+    expect(v).toContain("n.status = own ?? (changed.has(n.path) ? 'different' : 'identical');");
+    expect(v).toContain('for (const e of tab.result?.entries ?? [])');
+    // 比較結果の印は、アイコンの左下に重ねる
+    expect(v).toContain('<StatusMark status={e.status} dir={e.isDir} />');
+    // 項目の数はステータスバーに出す
+    expect(src('components/StatusBar.svelte')).toContain('`項目: ${n}');
+    // 名前で絞り込んでいる間は、閉じたフォルダの中も探す
+    expect(v).toContain('new Set(finding ? foundClosed : collapsed)');
+    // 絞り込んでも、消えた・増えたフォルダは「左のみ」「右のみ」のまま
+    expect(v).toContain('const own = side ?? sideOf.get(n.path) ?? null;');
+    // 受け取り済みなら、取得のボタンを出さない
+    expect(v).toContain('!tab.result?.complete && e.isDir');
+  });
+  it('フォルダを移っても、ブランチの最新を問い合わせ直さない', () => {
+    expect(st).toContain('await this.runFolderCompare(id, at);');
+    expect(st).toContain('at?.l || g.leftRef.trim(), at?.r || g.rightRef.trim()');
+  });
+  it('フォルダのアドレスバーは横幅いっぱいで、深いパスは末尾を見せる', () => {
+    expect(v).toContain('<div class="addr">');
+    expect(v).toContain('use:showEnd={glPath}');
+    expect(v).toMatch(/\.gpath \{\s*flex: 1;/);
+  });
+  it('Git が無いときは、比べるときに中身を読まない（展開は押したときだけ）', () => {
     expect(st).toContain('async expandGitLabFolders(id: string, rels: string[])');
     expect(v).toContain('expand([e.relPath])');
     expect(v).toContain('すべてのファイルを表示');
@@ -98,7 +133,8 @@ describe('片側のみのフォルダは押したときだけ展開', () => {
   it('ツアーで フォルダ比較・左右を個別に指定・マージリクエスト を案内する（どれも 60 文字以内）', () => {
     const tour = src('components/Tour.svelte');
     for (const sel of ['gitlab-free-area', 'gitlab-mr-area', 'folder-compare']) expect(tour).toContain(`sel: '[data-tour="${sel}"]'`);
-    expect(tour).toMatch(/text: '[^']*［ファイルを表示］[^']*'/);
+    expect(tour).toMatch(/text: '[^']*フォルダはダブルクリックで開閉[^']*［表示］[^']*'/);
+    expect(tour).toMatch(/text: '[^']*［右へ］［左へ］[^']*'/);
     for (const m of tour.matchAll(/text: '([^']*)'/g)) expect(m[1].length, m[1]).toBeLessThanOrEqual(60);
     // サンプルの画面は通信しない
     const st = src('lib/state/app.svelte.ts');

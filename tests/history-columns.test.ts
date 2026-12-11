@@ -194,11 +194,25 @@ describe('左右を個別に指定：ブランチを変えたとき', () => {
   });
 });
 
+describe('左右を個別に指定：左右へ写す', () => {
+  const f = src('components/GitLabFreeCompare.svelte');
+  const copy = f.slice(f.indexOf('// ---- 左右へ写す'), f.indexOf('function onKey'));
+  it('ブランチだけ・ファイルだけ・すべてを、左右どちらへも写せる', () => {
+    for (const w of ['all', 'ref', 'file']) expect(f).toContain(`{@render copy(k, '${w}')}`);
+    expect(copy).toContain("if (what !== 'file') o.ref = s.ref;");
+    expect(copy).toMatch(/if \(what !== 'ref' && \(s\.path \|\| s\.dir\)\)/);
+  });
+  it('続けて押しても取得は 1 回。前に取った履歴があれば通信しない', () => {
+    expect(copy).toContain('clearTimeout(copyTimer);');
+    expect(copy).toMatch(/loadSides\([^;]*, true\), 600\)/);
+  });
+});
+
 describe('フォルダのアイコンはいつもの黄色', () => {
   it('GitLab のツリー・左右を個別に指定の一覧・フォルダ比較で同じ色', () => {
     expect(src('components/GitLabView.svelte')).toContain('<Icon name="folder" size={16} class="ic-folder" />');
     expect(src('components/GitLabFreeCompare.svelte')).toContain("class={o.kind === 'dir' ? 'ic-folder' : ''}");
-    expect(src('components/FolderCompareView.svelte')).toContain("class={e.isDir ? 'ic-folder' : ''}");
+    expect(src('components/StatusMark.svelte')).toContain("class={dir ? 'ic-folder' : ''}");
   });
 });
 

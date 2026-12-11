@@ -47,7 +47,6 @@ export const SAMPLE_HEADS: Record<string, string[]> = {
   [sha(4)]: ['feature/画面設計'],
 };
 
-export const SAMPLE_BRANCHES = ['main', 'develop', 'feature/用語集', 'feature/画面設計', 'release/1.0', 'hotfix/1.0.1'];
 
 /** main ブランチで、製品仕様書.md を変更したコミット */
 export const SAMPLE_FILE_HISTORY: GitLabCommit[] = SAMPLE_COMMITS.filter((x) => [10, 7, 4, 3, 1].some((n) => sha(n) === x.id));
@@ -90,9 +89,9 @@ export function sampleFolderResult(): FolderCompareResult {
   const meta = { size: 0, modified: 0 };
   const row = (relPath: string, status: EntryStatus, isDir = false): FolderEntry => {
     const name = relPath.slice(relPath.lastIndexOf('/') + 1);
-    return { relPath, name, folder: '', ext: isDir ? '' : (name.split('.').pop() ?? ''), isDir, status, left: status === 'rightOnly' ? null : meta, right: status === 'leftOnly' ? null : meta, message: null };
+    return { relPath, name, folder: relPath.slice(0, Math.max(0, relPath.lastIndexOf('/'))), ext: isDir ? '' : (name.split('.').pop() ?? ''), isDir, status, left: status === 'rightOnly' ? null : meta, right: status === 'leftOnly' ? null : meta, message: null };
   };
-  const entries = [row('製品仕様書.md', 'different'), row('廃止', 'leftOnly', true), row('旧資料.md', 'leftOnly'), row('用語集.md', 'rightOnly'), row('画像', 'identical', true), row('README.md', 'identical')];
+  const entries = [row('製品仕様書.md', 'different'), row('廃止', 'leftOnly', true), row('廃止/旧手順.md', 'leftOnly'), row('廃止/旧様式.md', 'leftOnly'), row('旧資料.md', 'leftOnly'), row('用語集.md', 'rightOnly'), row('画像', 'identical', true), row('画像/構成図.png', 'identical'), row('README.md', 'identical')];
   const n = (s: EntryStatus) => entries.filter((e) => e.status === s).length;
   const root = (s: string) => `gitlab:${s}:${SAMPLE_PROJECT}:docs`;
   return {
@@ -100,6 +99,6 @@ export function sampleFolderResult(): FolderCompareResult {
     rightRoot: root(SAMPLE_FILE_HISTORY[0].id),
     entries,
     summary: { identical: n('identical'), different: n('different'), leftOnly: n('leftOnly'), rightOnly: n('rightOnly'), errors: 0 },
-    elapsedMs: 120,
+    complete: true,
   };
 }

@@ -145,6 +145,7 @@
   /** 別のプロジェクトを開いたとき：取得をやめて、左右の選択と一覧を空にする（左右は新しいプロジェクトの既定のブランチ） */
   export function reset() {
     job.cancel();
+    clearTimeout(copyTimer);
     epoch++;
     loading = { l: false, r: false };
     big = null;
@@ -201,6 +202,7 @@
   function cancelLoad() {
     if (!job.cancel() && !busy) return;
     epoch++;
+    clearTimeout(copyTimer);
     big = null;
     busy = '';
     loading = { l: false, r: false };
@@ -306,6 +308,7 @@
     s.path = '';
     s.sha = '';
     s.dir = false;
+    loading[k] = false;
     commits[k] = [];
     more[k] = { page: 1, has: false };
     error = '';
@@ -365,6 +368,47 @@
     void loadSides(todo);
     document.getElementById(`gl-free-file-${k}`)?.focus();
   }
+
+  // ---- 左右へ写す：ブランチだけ・ファイル（フォルダ）だけ・すべて
+  const other = (k: Key): Key => (k === 'l' ? 'r' : 'l');
+  type What = 'ref' | 'file' | 'all';
+  /** 写しても変わらない（または写すものが無い） */
+  function nothing(k: Key, what: What): boolean {
+    const [s, o] = [side(k), side(other(k))];
+    const ref = !s.ref || s.ref === o.ref;
+    const file = (!s.path && !s.dir) || (s.path === o.path && !!s.dir === !!o.dir);
+    return what === 'ref' ? ref : what === 'file' ? file : ref && file && s.sha === o.sha;
+  }
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 側 k の指定を、反対の側へ写す。写していないもの（ブランチだけ写したときのファイルなど）はそのまま残す */
+  function copyTo(k: Key, what: What) {
+    if (nothing(k, what)) return;
+    const ok = other(k);
+    const [s, o] = [side(k), side(ok)];
+    closeFiles();
+    error = '';
+    if (what !== 'file') o.ref = s.ref;
+    if (what !== 'ref' && (s.path || s.dir)) {
+      o.path = s.path;
+      o.dir = s.dir;
+    }
+    o.sha = what === 'all' ? s.sha : '';
+    commits[ok] = [];
+    more[ok] = { page: 1, has: false };
+    missing[ok] = false;
+    emptyOwn[ok] = false;
+    if (tab.demo) {
+      commits[ok] = o.path ? structuredClone(SAMPLE_FILE_HISTORY) : [];
+      o.sha ||= commits[ok][0]?.id ?? '';
+      return;
+    }
+    // ブランチ → ファイルと続けて押したときに 2 回取りに行かないよう、少し待ってから取る（左右が同じなら通信しない）
+    loading[ok] = !!o.path;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => void loadSides((['l', 'r'] as const).filter((x) => loading[x] || x === ok), true), 600);
+  }
+  onDestroy(() => clearTimeout(copyTimer));
+
   function onKey(e: KeyboardEvent) {
     const n = Math.min(options.length, SHOW_MAX);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -459,6 +503,14 @@
   <span class="colgrip" class:active={cr.live?.key === key} title="ドラッグで列の幅を変更（ダブルクリックで元に戻す）" onpointerdown={(e) => startCol(e, key)} ondblclick={() => cr.reset(key)}></span>
 {/snippet}
 
+{#snippet copy(k: Key, what: What)}
+  {@const to = k === 'l' ? '右' : '左'}
+  {@const name = what === 'ref' ? 'ブランチ' : what === 'all' ? 'ブランチ・ファイル・コミット' : side(k).dir ? 'フォルダ' : 'ファイル'}
+  <button class="btn small cpy" disabled={nothing(k, what)} title="{name}を{to}へコピー" aria-label="{name}を{to}へコピー" onclick={() => copyTo(k, what)}>
+    {#if k === 'r'}<Icon name="copyLeft" size={14} />{/if}{what === 'all' ? 'すべて' : ''}{to}へ{#if k === 'l'}<Icon name="copyRight" size={14} />{/if}
+  </button>
+{/snippet}
+
 <div class="free">
   {#if error}<div class="err" role="alert"><Icon name="warning" size={16} />{error}</div>{/if}
 
@@ -470,12 +522,13 @@
     {#each ['l', 'r'] as const as k (k)}
       {@const s = side(k)}
       <section class="side card" aria-label={NAMES[k]}>
-        <h3><span class="lr">{k === 'l' ? '左' : '右'}</span>{NAMES[k]}</h3>
-        <div class="field">
+        <h3><span class="lr">{k === 'l' ? '左' : '右'}</span>{NAMES[k]}<span class="sp"></span>{@render copy(k, 'all')}</h3>
+        <div class="field cp">
           <label for="gl-free-ref-{k}">ブランチ</label>
           <GitLabRefPicker id="gl-free-ref-{k}" project={tab.project} value={s.ref} label="{NAMES[k]}のブランチ" wide demo={!!tab.demo} onpick={(r) => pickRef(k, r)} />
+          {@render copy(k, 'ref')}
         </div>
-        <div class="field">
+        <div class="field cp">
           <label for="gl-free-file-{k}">{s.dir ? 'フォルダ' : 'ファイル'}</label>
           <div class="fpick">
             <button id="gl-free-file-{k}" class="input fbtn" title={s.dir ? s.path || 'リポジトリ全体' : s.path || 'ファイルまたはフォルダを選んでください'} aria-haspopup="listbox" aria-expanded={open === k} onclick={() => openFiles(k)}>
@@ -533,6 +586,7 @@
               </div>
             {/if}
           </div>
+          {@render copy(k, 'file')}
         </div>
         {#if app.settings.gitlabOwnOnly && baseName(k)}
           <div class="field">
@@ -569,7 +623,7 @@
 
   <div class="acts">
     <button class="btn primary" disabled={!ready || !!busy} onclick={compare}><Icon name={folders ? 'folderCompare' : 'compare'} size={16} />{folders ? 'フォルダ比較' : '比較'}</button>
-    <button class="btn" disabled={!!busy} onclick={swap} title="左右の指定を入れ替えます"><Icon name="swap" size={16} />左右入れ替え</button>
+    <button class="btn" disabled={!!busy || loading.l || loading.r} onclick={swap} title="左右の指定を入れ替えます"><Icon name="swap" size={16} />左右入れ替え</button>
     <span class="muted small">
       {#if mixed}片方がファイル、もう片方がフォルダです。左右ともファイル、または左右ともフォルダを選んでください
       {:else if folders && tab.free}
@@ -633,6 +687,18 @@
     grid-template-columns: 64px minmax(0, 1fr);
     align-items: center;
     gap: 8px;
+  }
+  /* 右端に［右へ］［左へ］を置く欄 */
+  .field.cp {
+    grid-template-columns: 64px minmax(0, 1fr) auto;
+  }
+  .cpy {
+    flex: none;
+    gap: 4px;
+    font-weight: 400;
+  }
+  .sp {
+    flex: 1;
   }
   .field.top {
     flex: 1;
