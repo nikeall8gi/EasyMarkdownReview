@@ -230,6 +230,8 @@ async function glListing(a: Record<string, unknown>, folders: number) {
   await glRequests(2, Number(a.op), (i) => ch?.onmessage?.({ stage: LIST_STAGE, done: i * 50, total: 100 }));
 }
 /** 大量の変更ファイル（進み具合の表示の確認用） */
+/** `?big=100000`：大量のファイルで画面の速さを確かめる（MR 15・片側だけのフォルダの中身・ファイルの一覧） */
+const BIG = Number(new URLSearchParams(location.search).get('big')) || 0;
 function manyChanges(n: number) {
   return Array.from({ length: n }, (_, i) => {
     const p = `docs/章${String(Math.floor(i / 100) + 1).padStart(2, '0')}/節${String(i + 1).padStart(4, '0')}.md`;
@@ -345,12 +347,12 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       return null;
     case 'gitlab_files':
       await glPages(a, 'ファイルの一覧を取得中', 50_000);
-      return ['README.md', 'docs/要件定義書.md', 'docs/旧資料.md', 'docs/追加資料.md', 'docs/設計/設計.md', 'docs/設計/基本設計書.md', 'docs/img.png', ...manyChanges(40).map((c) => c.newPath)];
+      return ['README.md', 'docs/要件定義書.md', 'docs/旧資料.md', 'docs/追加資料.md', 'docs/設計/設計.md', 'docs/設計/基本設計書.md', 'docs/img.png', ...manyChanges(BIG || 40).map((c) => c.newPath)];
     case 'gitlab_merge_request':
       if (Number(a.iid) === 15) {
         await glPages(a, '変更ファイルを取得中', 1000);
         await glListing(a, 25);
-        return { mr: { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-20T13:05:00+09:00', updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '', changesCount: '1000+' }, baseSha: SHA.v2, headSha: SHA.v3, changes: manyChanges(2500) };
+        return { mr: { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-20T13:05:00+09:00', updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '', changesCount: '1000+' }, baseSha: SHA.v2, headSha: SHA.v3, changes: manyChanges(BIG || 2500) };
       }
       return {
         mr: { iid: Number(a.iid), title: '経費精算 要件定義書 第3版', state: 'opened', sourceBranch: 'feature/keihi-v3', targetBranch: 'main', author: { name: '佐藤 花子', username: 'sato' }, createdAt: '2026-11-30T09:12:00+09:00', updatedAt: '2026-12-03T10:00:00+09:00', webUrl: '' },
@@ -405,6 +407,12 @@ function glFolderFiles(a: Record<string, unknown>): FolderEntry[] {
   const pre = (base ? `${base}/` : '') + `${a.rel}/`;
   const left = !!a.left;
   const meta = { size: 0, modified: 0 };
+  if (BIG)
+    return manyChanges(BIG).map((c) => {
+      const relPath = `${a.rel}/${c.newPath}`;
+      const i = relPath.lastIndexOf('/');
+      return { relPath, name: relPath.slice(i + 1), folder: relPath.slice(0, i), ext: 'md', isDir: false, status: left ? 'leftOnly' : 'rightOnly', left: left ? meta : null, right: left ? null : meta, message: null } as FolderEntry;
+    });
   return Object.entries(glTree(String(a.sha)))
     .filter(([p, id]) => p.startsWith(pre) && id !== 'tree' && glWanted(a, p))
     .map(([p]) => {
@@ -543,7 +551,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'pin_taskbar':
       return 'manual';
     case 'app_info':
-      return { appVersion: '1.8.0', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
+      return { appVersion: '1.8.1', tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
     case 'open_popup_preview':
       popupWin = window.open('/?view=popup', 'popup', 'width=900,height=900');
       return null;

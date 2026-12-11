@@ -7,6 +7,7 @@
    * - ［サブフォルダも検索］を押したときだけ、ブランチ全体のファイル一覧を取得する（進み具合を出す）
    * - 一覧のフォルダの行の［選択］か、上の［このフォルダを選択］で、ファイルの代わりにフォルダを選べる（行の［選択］は中を開かないので通信しない）。左右ともフォルダならフォルダ比較（左右で別のフォルダでもよい）
    */
+  import { collator, frozen } from '../lib/bulk';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { api, gitlabDocPath } from '../lib/api';
   import { createGitLabJob } from '../lib/gitlabJob';
@@ -177,7 +178,7 @@
       const r = await api.gitlabFiles(tab.project, ref, op, (p) => {
         if (job.isCurrent(op) && big) big.p = p;
       });
-      if (job.isCurrent(op)) files[key] = r.sort((a, b) => a.localeCompare(b, 'ja'));
+      if (job.isCurrent(op)) files[key] = frozen(r.sort(collator.compare));
     } catch (e) {
       if (job.isCurrent(op)) error = String(e).replace(/^Error: /, '');
     } finally {

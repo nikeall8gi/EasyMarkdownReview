@@ -7,15 +7,14 @@
 //! - 保存先は `%LOCALAPPDATA%\EasyMarkdownReview\git`。設定の「サーバーデータ」からいつでも消せる
 //! - 使えないとき（Git が無い・権限が無いなど）は理由を返し、呼ぶ側は今までの API の方式で続ける
 
-use super::api::{check_project, is_full_sha, TreeItem};
+use super::api::{check_project, is_full_sha, ApiError, TreeItem, CANCELLED};
 use super::{Approved, Auth};
 use crate::sources::encode_component;
-use std::collections::HashMap;
 use std::fs;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// 使える Git の版（環境変数で設定を渡せる 2.31 以降）
@@ -32,8 +31,16 @@ const RETRY: Duration = Duration::from_secs(600);
 pub enum GitError {
     /// ［中止］された
     Cancelled,
-    /// 使えない（画面に出す短い理由）
+    /// 使えない（画面に出す短い理由）。呼ぶ側は API の方式で続ける
     Unusable(String),
+    /// 続けられない（画面に出す文）。API の方式にも戻らない
+    Failed(String),
+}
+
+impl From<ApiError> for GitError {
+    fn from(e: ApiError) -> Self {
+        if e.message == CANCELLED { GitError::Cancelled } else { GitError::Failed(e.message) }
+    }
 }
 
 fn unusable(s: &str) -> GitError {
@@ -368,27 +375,6 @@ fn fetch(git: &Path, dir: &Path, approved: &Approved, auth: &Auth, shas: &[&str]
 }
 
 // ------------------------------------------------------------------ 一覧
-/// 1 つのコミットの一覧（フォルダ → 直下の項目）
-pub type Listing = Arc<HashMap<String, Vec<TreeItem>>>;
-
-fn parse_listing(raw: &[u8], max: usize) -> Result<HashMap<String, Vec<TreeItem>>, GitError> {
-    let mut map: HashMap<String, Vec<TreeItem>> = HashMap::new();
-    let mut n = 0usize;
-    for rec in raw.split(|b| *b == 0).filter(|r| !r.is_empty()) {
-        let rec = String::from_utf8_lossy(rec);
-        let (head, path) = rec.split_once('\t').ok_or_else(|| unusable("一覧を読めない"))?;
-        let mut h = head.split(' ');
-        let (_mode, kind, id) = (h.next(), h.next().unwrap_or(""), h.next().unwrap_or(""));
-        let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
-        n += 1;
-        if n > max {
-            return Err(unusable("ファイルが多すぎる"));
-        }
-        map.entry(dir.to_string()).or_default().push(TreeItem { name: name.to_string(), path: path.to_string(), kind: kind.to_string(), id: id.to_string() });
-    }
-    Ok(map)
-}
-
 fn lock(cancelled: &dyn Fn() -> bool) -> Result<MutexGuard<'static, ()>, GitError> {
     loop {
         match LOCK.try_lock() {
@@ -403,99 +389,263 @@ fn lock(cancelled: &dyn Fn() -> bool) -> Result<MutexGuard<'static, ()>, GitErro
     }
 }
 
-/// コミット shas の一覧を用意する。すでに受け取ったコミットは通信しない。
+/// 呼ぶ側の事情：接続先・認証・中止・進み具合
+pub struct Request<'a> {
+    pub approved: &'a Approved,
+    pub auth: &'a Auth,
+    pub project: &'a str,
+    pub cancelled: &'a dyn Fn() -> bool,
+    pub progress: &'a dyn Fn(Option<u64>),
+}
+
+/// 受け取ったフォルダの一覧（tree）を、読みたいフォルダだけ読む。
+/// Git を 1 つ動かしたまま（cat-file --batch）ID で順に聞くので、リポジトリ全体が大きくても、読む量は増えない
+pub struct Trees<'a> {
+    stdin: ChildStdin,
+    out: BufReader<ChildStdout>,
+    _run: Running,
+    cancelled: &'a dyn Fn() -> bool,
+}
+
+/// フォルダの直下の 1 項目（種類・名前・ID）
+type Entry = (&'static str, String, String);
+
+/// Git のフォルダの中身（「種類 名前 \0 ID 20 バイト」の繰り返し）を読む
+fn parse_tree(raw: &[u8]) -> Option<Vec<Entry>> {
+    let mut out = Vec::new();
+    let mut p = raw;
+    while !p.is_empty() {
+        let nul = p.iter().position(|b| *b == 0)?;
+        let sp = p[..nul].iter().position(|b| *b == b' ')?;
+        let id = p.get(nul + 1..nul + 21)?;
+        let kind = match &p[..sp] {
+            b"40000" => "tree",
+            b"160000" => "commit",
+            _ => "blob",
+        };
+        out.push((kind, String::from_utf8_lossy(&p[sp + 1..nul]).to_string(), id.iter().map(|b| format!("{:02x}", b)).collect()));
+        p = &p[nul + 21..];
+    }
+    Some(out)
+}
+
+impl<'a> Trees<'a> {
+    fn open(git: &Path, dir: &Path, cancelled: &'a dyn Fn() -> bool) -> Result<Self, GitError> {
+        let mut c = command(git, dir, &local_config());
+        c.args(["cat-file", "--batch"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        let mut run = Running::spawn(c).map_err(|e| GitError::Unusable(format!("Git を起動できない（{}）", e)))?;
+        let (Some(stdin), Some(out)) = (run.child.stdin.take(), run.child.stdout.take()) else {
+            return Err(unusable("Git を起動できない"));
+        };
+        Ok(Self { stdin, out: BufReader::with_capacity(256 * 1024, out), _run: run, cancelled })
+    }
+
+    /// フォルダ 1 つを読む（spec は 16 進の ID だけから作る）
+    fn read(&mut self, spec: &str) -> Result<Vec<Entry>, GitError> {
+        if (self.cancelled)() {
+            return Err(GitError::Cancelled);
+        }
+        let broken = |e: &dyn std::fmt::Display| {
+            crate::applog::error("Git の一覧", &e.to_string());
+            unusable("Git の一覧を読めない")
+        };
+        self.stdin.write_all(format!("{}\n", spec).as_bytes()).map_err(|e| broken(&e))?;
+        let mut head = String::new();
+        self.out.read_line(&mut head).map_err(|e| broken(&e))?;
+        let mut h = head.trim_end().split(' ');
+        let (_, kind, size) = (h.next(), h.next(), h.next().and_then(|n| n.parse::<usize>().ok()));
+        let (Some("tree"), Some(size)) = (kind, size) else { return Err(broken(&head.trim_end())) };
+        // 中身のあとに改行が 1 つ付く
+        let mut body = vec![0u8; size + 1];
+        self.out.read_exact(&mut body).map_err(|e| broken(&e))?;
+        parse_tree(&body[..size]).ok_or_else(|| broken(&"フォルダの形式が違う"))
+    }
+
+    /// コミット rev のフォルダ dir の ID（その版に無ければ None）
+    fn find(&mut self, rev: &str, dir: &str) -> Result<Option<String>, GitError> {
+        let mut spec = format!("{}^{{tree}}", rev);
+        for seg in dir.split('/').filter(|s| !s.is_empty()) {
+            match self.read(&spec)?.into_iter().find(|e| e.0 == "tree" && e.1 == seg) {
+                Some(e) => spec = e.2,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(spec))
+    }
+
+    /// コミット rev のフォルダ dir の直下の項目（その版に無ければ空）。id：そのフォルダの ID（分からなければ空）
+    pub fn level(&mut self, rev: &str, dir: &str, id: &str) -> Result<Vec<TreeItem>, GitError> {
+        let spec = if is_full_sha(id) { Some(id.to_string()) } else { self.find(rev, dir)? };
+        let Some(spec) = spec else { return Ok(Vec::new()) };
+        Ok(self.read(&spec)?.into_iter().map(|(kind, name, id)| TreeItem { path: join(dir, &name), name, kind: kind.into(), id }).collect())
+    }
+
+    /// コミット rev のフォルダ dir の中を、サブフォルダまで読む（フォルダは、その中のファイルより先に渡す）
+    pub fn under(&mut self, rev: &str, dir: &str, mut each: impl FnMut(TreeItem) -> Result<(), GitError>) -> Result<(), GitError> {
+        let Some(top) = self.find(rev, dir)? else { return Ok(()) };
+        let mut todo = vec![(top, dir.to_string())];
+        while let Some((id, dir)) = todo.pop() {
+            for (kind, name, id) in self.read(&id)? {
+                let path = join(&dir, &name);
+                if kind == "tree" {
+                    todo.push((id.clone(), path.clone()));
+                }
+                each(TreeItem { name, path, kind: kind.into(), id })?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn join(dir: &str, name: &str) -> String {
+    if dir.is_empty() { name.to_string() } else { format!("{}/{}", dir, name) }
+}
+
+/// コミット shas のフォルダの一覧を読む（まだ受け取っていなければ受け取る）。
 /// turn：通信の直前に呼び、通信が終わるまで持つ（同じ GitLab への要求を 1 つずつにする）
-pub fn listings<T>(
-    approved: &Approved,
-    auth: &Auth,
-    project: &str,
-    shas: &[&str],
-    turn: impl FnOnce() -> T,
-    cancelled: &dyn Fn() -> bool,
-    progress: &dyn Fn(Option<u64>),
-) -> Result<HashMap<String, Listing>, GitError> {
-    let project = check_project(project).map_err(GitError::Unusable)?;
-    let key = key_of(approved, project);
+pub fn read<T, R>(q: &Request, shas: &[&str], turn: impl FnOnce() -> T, f: impl FnOnce(&mut Trees) -> Result<R, GitError>) -> Result<R, GitError> {
+    with_repo(q, shas, turn, |git, dir| f(&mut Trees::open(git, dir, q.cancelled)?))
+}
+
+/// 2 つのコミットの間で変わったファイルの、変更前と変更後（片側だけなら、もう片側には入らない）。
+/// 変わったファイルだけを Git に出させるので、リポジトリ全体が大きくても速い
+pub fn changed<T>(q: &Request, from: &str, to: &str, turn: impl FnOnce() -> T) -> Result<(Vec<TreeItem>, Vec<TreeItem>), GitError> {
+    with_repo(q, &[from, to], turn, |git, dir| {
+        let mut c = Changed::default();
+        each_record(git, dir, &["diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", from, to], q.cancelled, |r| c.push(r))?;
+        Ok((c.before, c.after))
+    })
+}
+
+/// PC の中の Git の出力（\0 区切り）を、1 件ずつ渡す
+fn each_record(git: &Path, dir: &Path, args: &[&str], cancelled: &dyn Fn() -> bool, mut each: impl FnMut(&[u8]) -> Result<(), GitError>) -> Result<(), GitError> {
+    let broken = |e: &dyn std::fmt::Display| {
+        crate::applog::error("Git の一覧", &e.to_string());
+        unusable("Git の一覧を読めない")
+    };
+    let mut c = command(git, dir, &local_config());
+    c.args(args).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut run = Running::spawn(c).map_err(|e| broken(&e))?;
+    let mut out = BufReader::with_capacity(256 * 1024, run.child.stdout.take().ok_or_else(|| unusable("Git を起動できない"))?);
+    let (mut buf, mut n) = (Vec::new(), 0usize);
+    loop {
+        buf.clear();
+        if out.read_until(0, &mut buf).map_err(|e| broken(&e))? == 0 {
+            break;
+        }
+        n += 1;
+        if n % 4096 == 1 && cancelled() {
+            return Err(GitError::Cancelled);
+        }
+        if buf.last() == Some(&0) {
+            buf.pop();
+        }
+        if !buf.is_empty() {
+            each(&buf)?;
+        }
+    }
+    let st = run.child.wait().map_err(|e| broken(&e))?;
+    if st.success() { Ok(()) } else { Err(broken(&st)) }
+}
+
+/// `diff-tree --raw -z` の出力（「:変更前の種類 変更後の種類 変更前の ID 変更後の ID 状態」「パス」の繰り返し）を読む
+#[derive(Default)]
+struct Changed {
+    head: Option<String>,
+    before: Vec<TreeItem>,
+    after: Vec<TreeItem>,
+}
+
+impl Changed {
+    fn push(&mut self, rec: &[u8]) -> Result<(), GitError> {
+        let rec = String::from_utf8_lossy(rec).to_string();
+        let Some(head) = self.head.take() else {
+            if rec.split(' ').count() < 5 || !rec.starts_with(':') {
+                return Err(unusable("一覧を読めない"));
+            }
+            self.head = Some(rec);
+            return Ok(());
+        };
+        let f: Vec<&str> = head[1..].split(' ').collect();
+        let name = rec.rsplit('/').next().unwrap_or("").to_string();
+        for (mode, id, out) in [(f[0], f[2], &mut self.before), (f[1], f[3], &mut self.after)] {
+            // 000000 はその側に無い、160000 はサブモジュール
+            if mode != "000000" && mode != "160000" {
+                out.push(TreeItem { name: name.clone(), path: rec.clone(), kind: "blob".into(), id: id.to_string() });
+            }
+        }
+        too_many(self.before.len().max(self.after.len()), crate::limits::max_list_items(), "変わったファイル")
+    }
+}
+
+/// メモリを守るための上限。API の方式に戻しても同じ件数を読むことになるので、戻さずに知らせる
+pub fn too_many(n: usize, max: usize, what: &str) -> Result<(), GitError> {
+    if n <= max {
+        return Ok(());
+    }
+    let hint = if crate::limits::large() || !crate::limits::large_available() { "" } else { "。設定の「メモリ」を大容量にすると増やせます" };
+    Err(GitError::Failed(format!("{}が多すぎます。扱えるのは {} 件までです{}", what, max, hint)))
+}
+
+/// コミット shas を手元に用意して、use_repo を呼ぶ。使えなかったときは、しばらく試さないように覚える
+fn with_repo<T, R>(q: &Request, shas: &[&str], turn: impl FnOnce() -> T, use_repo: impl FnOnce(&Path, &Path) -> Result<R, GitError>) -> Result<R, GitError> {
+    let project = check_project(q.project).map_err(GitError::Unusable)?;
+    let key = key_of(q.approved, project);
     if let Some(f) = FAILED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|f| f.0 == key && f.1.elapsed() < RETRY) {
         return Err(GitError::Unusable(f.2.clone()));
     }
-    let r = collect(approved, auth, project, &key, shas, turn, cancelled, progress);
+    let r = run(q, project, &key, shas, turn, use_repo);
     let mut failed = FAILED.lock().unwrap_or_else(|e| e.into_inner());
-    failed.retain(|f| f.0 != key);
-    if let Err(GitError::Unusable(why)) = &r {
+    match &r {
+        Err(GitError::Cancelled) => {}
         // ID・パスワードのログインは期限切れのこともあるので、覚えずに次も試す
-        if matches!(auth, Auth::Token(_)) {
+        Err(GitError::Unusable(why)) if matches!(q.auth, Auth::Token(_)) => {
+            failed.retain(|f| f.0 != key);
             failed.push((key, Instant::now(), why.clone()));
         }
+        _ => failed.retain(|f| f.0 != key),
     }
     r
 }
 
-#[allow(clippy::too_many_arguments)]
-fn collect<T>(
-    approved: &Approved,
-    auth: &Auth,
-    project: &str,
-    key: &str,
-    shas: &[&str],
-    turn: impl FnOnce() -> T,
-    cancelled: &dyn Fn() -> bool,
-    progress: &dyn Fn(Option<u64>),
-) -> Result<HashMap<String, Listing>, GitError> {
+fn run<T, R>(q: &Request, project: &str, key: &str, shas: &[&str], turn: impl FnOnce() -> T, use_repo: impl FnOnce(&Path, &Path) -> Result<R, GitError>) -> Result<R, GitError> {
     if shas.iter().any(|s| !is_full_sha(s)) {
         return Err(unusable("コミットの指定が正しくない"));
     }
     let git = find_git().ok_or_else(|| unusable("Git が入っていない"))?;
-    if !usable_version(version_of(&git).as_deref()) {
-        return Err(unusable("Git が古い"));
+    // 確かめた Git は、アプリを閉じるまで確かめ直さない
+    static CHECKED: Mutex<Option<PathBuf>> = Mutex::new(None);
+    if CHECKED.lock().unwrap_or_else(|e| e.into_inner()).as_ref() != Some(&git) {
+        if !usable_version(version_of(&git).as_deref()) {
+            return Err(unusable("Git が古い"));
+        }
+        *CHECKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(git.clone());
     }
-    let url = remote_url(approved, project)?;
-    let _g = lock(cancelled)?;
+    let url = remote_url(q.approved, project)?;
+    let _g = lock(q.cancelled)?;
     let dir = root().join(id_of(key));
-    let r = read_all(&git, &dir, &url, approved, auth, project, shas, turn, cancelled, progress);
+    let r = (|| {
+        prepare(&git, &dir, &url, project).map_err(|e| {
+            crate::applog::error("Git の保存先", &e);
+            unusable("Git の保存先を作れない")
+        })?;
+        let have = |s: &str| dir.join("refs").join("emr").join(s).is_file() || local(&git, &dir, &["rev-parse", "-q", "--verify", &format!("refs/emr/{}^{{tree}}", s)]).is_ok();
+        let missing: Vec<&str> = shas.iter().copied().filter(|s| !have(s)).collect();
+        if !missing.is_empty() {
+            let _t = turn();
+            (q.progress)(None);
+            fetch(&git, &dir, q.approved, q.auth, &missing, q.cancelled, q.progress)?;
+        }
+        if (q.cancelled)() {
+            return Err(GitError::Cancelled);
+        }
+        use_repo(&git, &dir)
+    })();
     // 失敗したときは、壊れた・余計なものを残さない（次は最初から受け取り直す）
     if matches!(&r, Err(GitError::Unusable(_))) {
         let _ = remove_tree(&dir);
     }
     r
-}
-
-#[allow(clippy::too_many_arguments)]
-fn read_all<T>(
-    git: &Path,
-    dir: &Path,
-    url: &str,
-    approved: &Approved,
-    auth: &Auth,
-    project: &str,
-    shas: &[&str],
-    turn: impl FnOnce() -> T,
-    cancelled: &dyn Fn() -> bool,
-    progress: &dyn Fn(Option<u64>),
-) -> Result<HashMap<String, Listing>, GitError> {
-    prepare(git, dir, url, project).map_err(|e| {
-        crate::applog::error("Git の保存先", &e);
-        unusable("Git の保存先を作れない")
-    })?;
-    let have = |s: &str| local(git, dir, &["rev-parse", "-q", "--verify", &format!("refs/emr/{}^{{tree}}", s)]).is_ok();
-    let missing: Vec<&str> = shas.iter().copied().filter(|s| !have(s)).collect();
-    if !missing.is_empty() {
-        let _t = turn();
-        progress(None);
-        fetch(git, dir, approved, auth, &missing, cancelled, progress)?;
-    }
-    let mut out = HashMap::new();
-    for s in shas {
-        if cancelled() {
-            return Err(GitError::Cancelled);
-        }
-        let raw = local(git, dir, &["ls-tree", "-r", "-t", "-z", "--full-tree", s]).map_err(|e| {
-            crate::applog::error("Git の一覧", &e);
-            unusable("Git の一覧を読めない")
-        })?;
-        out.insert(s.to_string(), Arc::new(parse_listing(&raw, crate::limits::max_list_items())?));
-    }
-    Ok(out)
 }
 
 /// 保存先を用意する。前に途中で止めたときの残りも片付ける
@@ -641,12 +791,42 @@ mod tests {
     }
 
     #[test]
-    fn listing_is_grouped_by_folder() {
-        let raw = "100644 blob aa\tREADME.md\0040000 tree bb\t資料\0100644 blob cc\t資料/a b.md\0";
-        let m = parse_listing(raw.as_bytes(), 10).unwrap();
-        assert_eq!(m[""].iter().map(|i| (i.name.as_str(), i.kind.as_str(), i.id.as_str())).collect::<Vec<_>>(), vec![("README.md", "blob", "aa"), ("資料", "tree", "bb")]);
-        assert_eq!(m["資料"][0].path, "資料/a b.md");
-        assert!(parse_listing(b"100644 blob aa\ta\x00100644 blob bb\tb\x00", 1).is_err());
+    fn tree_objects_are_read() {
+        let mut raw = Vec::new();
+        for (head, id) in [("100644 README.md", 0xaau8), ("40000 資料 1", 0xbb), ("160000 sub", 0xcc), ("120000 link", 0xdd)] {
+            raw.extend_from_slice(head.as_bytes());
+            raw.push(0);
+            raw.extend_from_slice(&[id; 20]);
+        }
+        let v = parse_tree(&raw).unwrap();
+        assert_eq!(v.iter().map(|e| (e.0, e.1.as_str(), &e.2[..4])).collect::<Vec<_>>(), vec![("blob", "README.md", "aaaa"), ("tree", "資料 1", "bbbb"), ("commit", "sub", "cccc"), ("blob", "link", "dddd")]);
+        assert!(v.iter().all(|e| is_full_sha(&e.2)));
+        assert_eq!(parse_tree(b"").unwrap().len(), 0);
+        assert!(parse_tree(&raw[..raw.len() - 1]).is_none(), "途中で切れている");
+    }
+
+    #[test]
+    fn limit_is_told_without_falling_back() {
+        assert!(too_many(10, 10, "ファイル").is_ok());
+        assert!(matches!(too_many(11, 10, "ファイル"), Err(GitError::Failed(m)) if m.contains("10 件まで")));
+        assert_eq!(GitError::from(ApiError::from(CANCELLED.to_string())), GitError::Cancelled);
+    }
+
+    #[test]
+    fn changed_files_are_split_into_both_sides() {
+        let (a, b) = ("1".repeat(40), "2".repeat(40));
+        let z = "0".repeat(40);
+        let raw = format!(":100644 100644 {a} {b} M\0変.md\0:000000 100644 {z} {b} A\0新/ア.md\0:100644 000000 {a} {z} D\0旧.md\0:160000 160000 {a} {b} M\0sub\0");
+        let read = |raw: &[u8]| {
+            let mut c = Changed::default();
+            raw.split(|b| *b == 0).filter(|r| !r.is_empty()).try_for_each(|r| c.push(r)).map(|_| c)
+        };
+        let Changed { before, after, .. } = read(raw.as_bytes()).unwrap();
+        let names = |v: &[TreeItem]| v.iter().map(|i| format!("{}:{}:{}", i.path, i.name, &i.id[..1])).collect::<Vec<_>>();
+        assert_eq!(names(&before), vec!["変.md:変.md:1", "旧.md:旧.md:1"]);
+        assert_eq!(names(&after), vec!["変.md:変.md:2", "新/ア.md:ア.md:2"]);
+        assert!(read(b"").unwrap().before.is_empty());
+        assert!(read(b"broken\0x\0").is_err());
     }
 
     #[test]

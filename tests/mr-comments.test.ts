@@ -92,7 +92,7 @@ describe('画面：押したときだけ取り、GitLab へは送らない', () 
     expect(load).not.toContain('gitlabMrDiscussions');
   });
   it('MR を選び直すと、前の MR のコメントは使わない', () => {
-    expect(gl).toMatch(/tab\.mr = r \?\? null;\s*tab\.mrThreads = null;/);
+    expect(gl).toMatch(/tab\.mr = r \? \{ \.\.\.r, changes: frozen\(r\.changes\) \} : null;\s*tab\.mrThreads = null;/);
   });
   it('押した MR はすぐ選んだ状態にし、読み込み中は前の MR を出さない（同じ MR を押し直しても読み込み直さない）', () => {
     expect(gl).toContain('class:sel={(mrLoading ? mrLoading.iid : tab.mr?.mr.iid) === m.iid}');

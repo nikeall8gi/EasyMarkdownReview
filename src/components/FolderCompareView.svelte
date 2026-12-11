@@ -4,6 +4,7 @@
    * Alt+↓/↑ で次/前の差異へ、Enter・ダブルクリックでファイル比較を開く（フォルダは同じタブのまま中へ入る。Backspace で上へ）。
    * GitLab の 2 つの版のフォルダも同じ画面で比べる（tab.gitlab。更新日時は無く、中身は blob の ID で比べる）。
    */
+  import { collator } from '../lib/bulk';
   import { onMount, onDestroy, untrack } from 'svelte';
   import { api } from '../lib/api';
   import { app, type FolderTab, type MenuItem, type ViewController } from '../lib/state/app.svelte';
@@ -42,13 +43,13 @@
         (e.status === 'rightOnly' && f.rightOnly) ||
         e.status === 'error'),
     );
+    // フォルダ順のときは、階層に並べるところで並べ替える
+    if (sortKey === 'folder') return list;
     const dir = sortAsc ? 1 : -1;
     const key = (e: FolderEntry): string | number => {
       switch (sortKey) {
         case 'name':
           return e.name.toLowerCase();
-        case 'folder':
-          return (e.folder + '/' + e.name).toLowerCase();
         case 'status':
           return STATUS_ORDER[e.status];
         case 'lmod':
@@ -57,13 +58,14 @@
           return e.right?.modified ?? 0;
         case 'ext':
           return e.ext.toLowerCase();
+        default:
+          return '';
       }
     };
-    return [...list].sort((a, b) => {
-      const ka = key(a);
-      const kb = key(b);
-      return (ka < kb ? -1 : ka > kb ? 1 : 0) * dir || a.relPath.localeCompare(b.relPath);
-    });
+    return list
+      .map((e) => ({ e, k: key(e) }))
+      .sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0) * dir || collator.compare(a.e.relPath, b.e.relPath))
+      .map((x) => x.e);
   });
 
   // 拡張子の絞り込み：比較の対象そのものを変えるので、条件が変わったら比較し直す
@@ -129,21 +131,30 @@
       else nodeOf(e.folder).files.push(e);
     }
     const dir = sortAsc ? 1 : -1;
-    const byName = (a: string, b: string) => a.toLowerCase().localeCompare(b.toLowerCase()) * dir;
+    const sorted = <T extends { name: string }>(list: Iterable<T>): T[] =>
+      Array.from(list, (x) => ({ x, k: x.name.toLowerCase() }))
+        .sort((a, b) => collator.compare(a.k, b.k) * dir)
+        .map((v) => v.x);
     /** 見出しの行の比較結果：中に差異・片側のみ・エラーがあれば「差異」、すべて同一なら「同一」 */
-    const statusOf = (n: Node): EntryStatus => {
-      const all = (m: Node): FolderEntry[] => [...m.files, ...(m.entry ? [m.entry] : []), ...[...m.dirs.values()].flatMap(all)];
-      return all(n).every((e) => e.status === 'identical') ? 'identical' : 'different';
+    const same = new Map<Node, boolean>();
+    const isSame = (n: Node): boolean => {
+      let v = same.get(n);
+      if (v === undefined) {
+        v = n.files.every((e) => e.status === 'identical') && (!n.entry || n.entry.status === 'identical') && [...n.dirs.values()].every(isSame);
+        same.set(n, v);
+      }
+      return v;
     };
+    const statusOf = (n: Node): EntryStatus => (isSame(n) ? 'identical' : 'different');
     const out: Row[] = [];
     const walk = (n: Node, depth: number) => {
-      for (const d of [...n.dirs.values()].sort((a, b) => byName(a.name, b.name))) {
+      for (const d of sorted(n.dirs.values())) {
         const has = d.dirs.size > 0 || d.files.length > 0;
         const e: FolderEntry = d.entry ?? { relPath: d.path, name: d.name, folder: n.path, ext: '', isDir: true, status: statusOf(d), left: null, right: null, message: null };
         out.push({ e, depth, synth: !d.entry, kids: has });
         if (has && !collapsed.includes(d.path)) walk(d, depth + 1);
       }
-      for (const f of [...n.files].sort((a, b) => byName(a.name, b.name))) out.push({ e: f, depth, synth: false, kids: false });
+      for (const f of sorted(n.files)) out.push({ e: f, depth, synth: false, kids: false });
     };
     walk(root, 0);
     return out;
@@ -544,7 +555,7 @@
           {tab.result.entries.length === 0 ? (ext.mode === 'all' ? 'ファイルがありません' : `比較対象のファイル（${describeExtFilter(ext)}）がありません`) : tab.nameFilter?.trim() ? '名前に一致する項目はありません' : '表示条件に一致する項目はありません'}
         </div>
       {/if}
-      <div class="spacer" style="height:{visible.length * ROW_H}px">
+      <div class="spacer" style="height:{rows.length * ROW_H}px">
         {#each rows.slice(start, end) as row, k (row.e.relPath + (row.synth ? '/' : ''))}
           {@const i = start + k}
           {@const e = row.e}

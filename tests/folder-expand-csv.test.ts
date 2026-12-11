@@ -4,6 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { folderCompareCsv, folderCsvFileName, statusLabel } from '../src/lib/folderCsv';
+import { frozen } from '../src/lib/bulk';
 import type { FolderEntry } from '../src/lib/types';
 
 const SRC = import.meta.glob('../src/**/*.{ts,svelte}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
@@ -64,6 +65,20 @@ describe('片側のみのフォルダは押したときだけ展開', () => {
     expect(v).toContain('すべてのファイルを表示');
     // 一度に多くを取りにいく前に確認する
     expect(v).toMatch(/rels\.length > 1 && !\(await app\.confirm\(/);
+  });
+  it('10 万件あっても、一覧に足せて軽い', () => {
+    const many = Array.from({ length: 200_000 }, (_, i) => E(`d/${i}.md`, 'leftOnly'));
+    expect(frozen([E('a.md', 'identical')].concat(...[many])).length).toBe(200_001);
+    const body = st.slice(st.indexOf('async expandGitLabFolders'), st.indexOf('async runFolderCompare'));
+    // push(...) は件数が多いと「Maximum call stack size exceeded」になる
+    expect(body).not.toContain('entries.push(');
+    expect(body).toContain('result.entries = frozen(result.entries.concat(...pending.map((p) => p.files)));');
+    // 中身まで見張らない（比較の結果・MR の変更ファイル・ファイルの一覧）
+    expect(st).toContain('entries: frozen(r.entries)');
+    expect(src('components/GitLabView.svelte')).toContain('changes: frozen(r.changes)');
+    expect(src('components/GitLabFreeCompare.svelte')).toContain('files[key] = frozen(');
+    // MR の一覧は見えている行だけを描く
+    expect(src('components/GitLabView.svelte')).toContain('changes.slice(mrFrom, mrTo)');
   });
   it('1 件ずつ順に取得する（並列で叩かない）', () => {
     const body = st.slice(st.indexOf('async expandGitLabFolders'), st.indexOf('async runFolderCompare'));

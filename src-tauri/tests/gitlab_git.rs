@@ -41,6 +41,8 @@ struct Server {
     mode: Arc<AtomicU8>,
     /// 応答しないままの接続を、相手（Git）が切った回数
     dropped: Arc<AtomicU8>,
+    /// マージリクエスト 1 の（分岐点, 最新）
+    mr: Arc<Mutex<(String, String)>>,
 }
 
 fn serve(root: PathBuf) -> Server {
@@ -49,11 +51,12 @@ fn serve(root: PathBuf) -> Server {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let mode = Arc::new(AtomicU8::new(OK));
     let dropped = Arc::new(AtomicU8::new(0));
-    let (seen2, mode2, dropped2) = (seen.clone(), mode.clone(), dropped.clone());
+    let mr = Arc::new(Mutex::new((String::new(), String::new())));
+    let (seen2, mode2, dropped2, mr2) = (seen.clone(), mode.clone(), dropped.clone(), mr.clone());
     std::thread::spawn(move || {
         for s in l.incoming() {
             let Ok(mut s) = s else { continue };
-            let (seen, mode, dropped, root) = (seen2.clone(), mode2.clone(), dropped2.clone(), root.clone());
+            let (seen, mode, dropped, root, mr) = (seen2.clone(), mode2.clone(), dropped2.clone(), root.clone(), mr2.clone());
             std::thread::spawn(move || {
                 let mut rd = BufReader::new(s.try_clone().unwrap());
                 let mut line = String::new();
@@ -100,6 +103,15 @@ fn serve(root: PathBuf) -> Server {
                     let _ = s.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", b.len()).as_bytes());
                     let _ = s.write_all(b);
                 };
+                if path.ends_with("/merge_requests/1") {
+                    let (b, h) = mr.lock().unwrap().clone();
+                    return reply(&mut s, "200 OK", "application/json", format!(r#"{{"iid":1,"title":"t","diff_refs":{{"base_sha":"{b}","head_sha":"{h}"}},"changes_count":"1000+"}}"#).as_bytes());
+                }
+                // 直下の項目が 100 件を超えるフォルダ（次のページがある）
+                if path.ends_with("/repository/tree") && query.contains("path=%E8%B3%87%E6%96%99") {
+                    let items = (0..100).map(|i| format!(r#"{{"id":"{i:040}","name":"n{i}","type":"tree","path":"資料/n{i}"}}"#)).collect::<Vec<_>>().join(",");
+                    return reply(&mut s, "200 OK", "application/json\r\nx-next-page: 2", format!("[{items}]").as_bytes());
+                }
                 if !git_path {
                     return reply(&mut s, "200 OK", "application/json", b"[]");
                 }
@@ -141,7 +153,7 @@ fn serve(root: PathBuf) -> Server {
             });
         }
     });
-    Server { port, seen, mode, dropped }
+    Server { port, seen, mode, dropped, mr }
 }
 
 #[test]
@@ -177,6 +189,11 @@ fn folder_compare_by_git_listing() {
     run(&work, &["add", "-A"]);
     run(&work, &["commit", "-q", "-m", "right"]);
     let right = run(&work, &["rev-parse", "HEAD"]);
+    // コピー：資料フォルダをまるごと増やす
+    run(&work, &["read-tree", "--prefix=コピー/", "HEAD:資料"]);
+    let tree = run(&work, &["write-tree"]);
+    let copied = run(&work, &["commit-tree", &tree, "-p", "HEAD", "-m", "copy"]);
+    run(&work, &["update-ref", "refs/heads/copy", &copied]);
     let bare = tmp.join("srv").join("grp").join("sub").join("docs.git");
     std::fs::create_dir_all(bare.parent().unwrap()).unwrap();
     run(&tmp, &["clone", "-q", "--bare", work.to_str().unwrap(), bare.to_str().unwrap()]);
@@ -229,6 +246,36 @@ fn folder_compare_by_git_listing() {
     assert!(!take().is_empty());
     assert!(git::delete(None).unwrap() > 0);
     assert!(git::stored().is_empty());
+
+    // フォルダをまるごとコピーした MR も、変更ファイルを Git だけで求める
+    *sv.mr.lock().unwrap() = (right.clone(), copied.clone());
+    take();
+    let t0 = Instant::now();
+    let mr = client().merge_request(PROJECT, 1).unwrap();
+    println!("コピーした MR（{} 件）: {:?}", mr.changes.len(), t0.elapsed());
+    assert_eq!(mr.changes.len(), n * 4);
+    assert!(mr.changes.iter().all(|c| c.new_file && c.new_path.starts_with("コピー/")));
+    let s = take();
+    assert!(s.iter().all(|x| x.0.contains(".git/") || x.0.ends_with("/merge_requests/1")) && s.len() <= 4, "{s:?}");
+    // フォルダ比較と、片側だけのフォルダの中身も通信せずに出す
+    let t0 = Instant::now();
+    let r = client().compare_folders(PROJECT, &right, &copied, "", None, &opts).unwrap();
+    println!("コピーのフォルダ比較: {:?}", t0.elapsed());
+    assert_eq!((r.summary.different, r.summary.right_only), (0, 1));
+    let t0 = Instant::now();
+    assert_eq!(client().folder_files(PROJECT, &copied, "", "コピー", false, &opts).unwrap().len(), n * 4);
+    println!("コピーしたフォルダの中: {:?}", t0.elapsed());
+    let t0 = Instant::now();
+    assert_eq!(client().files(PROJECT, &copied).unwrap().len(), n * 8 + 2);
+    println!("ファイルの一覧: {:?}", t0.elapsed());
+    assert!(take().is_empty());
+    // 項目の多いフォルダを開くときは、1 ページ目のあとを Git で読む
+    let level = client().tree(PROJECT, &copied, "資料").unwrap();
+    assert_eq!((level.len(), level[0].path.as_str(), level[0].kind.as_str()), (n, "資料/章000", "tree"));
+    assert_eq!(take().len(), 1);
+    // 無いフォルダ・上限（API には戻らない）
+    assert!(client().folder_files(PROJECT, &copied, "", "無い", false, &opts).unwrap().is_empty());
+    git::delete(None).unwrap();
 
     // 5. ［中止］ですぐ止まり、Git も残らない。止めたあとは使える
     sv.mode.store(HANG, Ordering::SeqCst);
