@@ -1,9 +1,10 @@
 <script lang="ts">
   /** 設定画面（ユーザー名・コメント分類・編集モード・フォント・比較・Mermaid・Windows 連携・セキュリティ・バージョン） */
   import { onMount } from 'svelte';
-  import { api } from '../lib/api';
+  import { api, type ServerData } from '../lib/api';
   import { app } from '../lib/state/app.svelte';
   import { DEFAULT_CATEGORIES, DEFAULT_FONTS, DEFAULT_FONT_SIZES, FONT_CHOICES, type Category } from '../lib/settings';
+  import { openGitPage } from '../lib/git';
   import { MERMAID_VERSION, clearMermaidCache } from '../lib/mermaid/engine';
   import { blockedRequests } from '../lib/security/netguard';
   import type { AppInfo, IntegrationStatus, NetworkStatus } from '../lib/types';
@@ -21,6 +22,7 @@
     { id: 'compare', label: '比較', icon: 'compare' },
     { id: 'patch', label: 'patch', icon: 'export' },
     { id: 'mermaid', label: 'Mermaid 図', icon: 'diagram' },
+    { id: 'server', label: 'サーバーデータ', icon: 'database' },
     { id: 'windows', label: 'Windows 連携', icon: 'windows' },
     { id: 'security', label: 'セキュリティ', icon: 'shield' },
     { id: 'about', label: 'バージョン情報', icon: 'info' },
@@ -44,21 +46,46 @@
     api.integrationStatus().then((v) => (integ = v)).catch(() => {});
     api.networkStatus().then((v) => (net = v)).catch(() => {});
     api.defaultUserName().then((v) => (defaultUser = v)).catch(() => {});
-    api.gitlabCacheInfo().then((v) => (cache = v)).catch(() => {});
+    void loadServer();
+    void checkGit(false);
   });
 
-  // ---- GitLab のキャッシュ（PC に保存した一覧）
+  // ---- サーバーデータ（Git で受け取った一覧・GitLab のキャッシュ）
+  let git = $state<Awaited<ReturnType<typeof api.gitlabGitStatus>> | null>(null);
+  let repos = $state<ServerData[]>([]);
   let cache = $state<{ bytes: number; files: number } | null>(null);
+  async function loadServer() {
+    repos = await api.gitlabServerData().catch(() => []);
+    cache = await api.gitlabCacheInfo().catch(() => null);
+  }
+  async function checkGit(retry: boolean) {
+    git = await api.gitlabGitStatus(retry).catch(() => null);
+    if (retry && git) app.toast(git.usable ? 'Git を使えます' : 'Git が見つかりません', git.usable ? 'success' : 'warning', 3000);
+  }
+  /** id が null なら、キャッシュも含めてすべて消す */
+  async function deleteServer(id: string | null) {
+    try {
+      let n = await api.gitlabServerDataDelete(id);
+      if (id === null) n += await api.gitlabCacheClear();
+      app.toast(`サーバーデータを削除しました（${mb(n)}）`, 'success', 3000);
+    } catch (e) {
+      app.toast(String(e), 'error');
+    }
+    await loadServer();
+  }
+  const serverBytes = $derived(repos.reduce((n, r) => n + r.bytes, 0) + (cache?.bytes ?? 0));
+  // ---- GitLab のキャッシュ（PC に保存した一覧）
   const mb = (b: number) => (b < 1024 * 1024 ? `${Math.ceil(b / 1024)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
   async function clearCache() {
     try {
       const n = await api.gitlabCacheClear();
       cache = await api.gitlabCacheInfo();
-      app.toast(`GitLab のキャッシュを消去しました（${mb(n)}）`, 'success', 3000);
+      app.toast(`GitLab のキャッシュを削除しました（${mb(n)}）`, 'success', 3000);
     } catch (e) {
       app.toast(String(e), 'error');
     }
   }
+  const saveNow = () => void api.saveSettings($state.snapshot(app.settings)).catch(() => {});
   async function setCache(on: boolean) {
     s.gitlabCache = on;
     await api.saveSettings($state.snapshot(app.settings)).catch(() => {});
@@ -257,17 +284,6 @@
             },
             'メモリ',
           )}
-        </div>
-        <div class="row">
-          <SettingsArt name="gitlab-cache" />
-          <div class="lbl">
-            <strong>GitLab のキャッシュ</strong>
-            <span>一度開いた MR・フォルダの一覧を PC に保存し、次から速く開く（壊れていたら取り直す）{#if cache}<span class="pcinfo">使用中：{mb(cache.bytes)}・{cache.files} 件</span>{/if}</span>
-          </div>
-          <div class="ctl">
-            <label class="switch"><input type="checkbox" checked={s.gitlabCache} onchange={(e) => setCache(e.currentTarget.checked)} /><span>{s.gitlabCache ? 'オン' : 'オフ'}</span></label>
-            <button class="btn small" disabled={!cache?.files} onclick={clearCache}><Icon name="trash" size={14} />消去</button>
-          </div>
         </div>
       </section>
       {/if}
@@ -574,6 +590,67 @@
       </section>
       {/if}
 
+      <!-- サーバーデータ -->
+      {#if current === 'server'}
+      <section id="set-server">
+        <h3>サーバーデータ</h3>
+        <div class="row fold">
+          <SettingsArt name="git-list" />
+          <div class="lbl">
+            <strong>Git でフォルダ比較を速くする</strong>
+            <span>ファイル名の一覧だけをまとめて受け取り、中身は受け取らない</span>
+            {#if git}
+              <span class="pcinfo" class:bad={!git.usable || !!git.lastError}>
+                {#if git.usable}Git {git.version}{:else if git.installed}Git {git.version} は古いため使えません{:else}Git が入っていません{/if}{#if git.lastError}・前回使えなかった理由：{git.lastError}{/if}
+              </span>
+            {/if}
+          </div>
+          <div class="ctl">
+            <label class="switch"><input type="checkbox" bind:checked={s.gitCompare} onchange={saveNow} /><span>{s.gitCompare ? 'オン' : 'オフ'}</span></label>
+            {#if git && !git.usable}<button class="btn small primary" onclick={openGitPage}><Icon name="export" size={14} />Git をダウンロード</button>{/if}
+            <button class="btn small" onclick={() => checkGit(true)}><Icon name="refresh" size={14} />再確認</button>
+          </div>
+        </div>
+        <div class="row">
+          <SettingsArt name="gitlab-cache" />
+          <div class="lbl">
+            <strong>GitLab のキャッシュ</strong>
+            <span>一度開いた MR・フォルダの一覧を PC に保存し、次から速く開く</span>
+          </div>
+          <div class="ctl">
+            <label class="switch"><input type="checkbox" checked={s.gitlabCache} onchange={(e) => setCache(e.currentTarget.checked)} /><span>{s.gitlabCache ? 'オン' : 'オフ'}</span></label>
+          </div>
+        </div>
+        <div class="datahead">
+          <strong>PC に残っているデータ</strong>
+          <span class="muted">合計 {mb(serverBytes)}</span>
+          <button class="btn small" disabled={!serverBytes} onclick={() => deleteServer(null)}><Icon name="trash" size={14} />すべて削除</button>
+        </div>
+        <table class="data">
+          <tbody>
+            {#each repos as r (r.id)}
+              <tr>
+                <td class="nm" title={r.project}><Icon name="branch" size={14} />{r.project}</td>
+                <td class="num">{mb(r.bytes)}</td>
+                <td class="num">{new Date(r.used).toLocaleDateString('ja-JP')}</td>
+                <td><button class="btn small" aria-label="{r.project} のデータを削除" onclick={() => deleteServer(r.id)}><Icon name="trash" size={14} />削除</button></td>
+              </tr>
+            {/each}
+            {#if cache?.files}
+              <tr>
+                <td class="nm"><Icon name="database" size={14} />GitLab のキャッシュ（{cache.files} 件）</td>
+                <td class="num">{mb(cache.bytes)}</td>
+                <td></td>
+                <td><button class="btn small" onclick={clearCache}><Icon name="trash" size={14} />削除</button></td>
+              </tr>
+            {/if}
+            {#if !repos.length && !cache?.files}<tr><td class="muted">データはありません</td></tr>{/if}
+          </tbody>
+        </table>
+        <p class="muted small">削除しても困りません（次に使うとき、GitLab から受け取り直す）</p>
+      </section>
+      {/if}
+
       <!-- バージョン -->
       {#if current === 'about'}
       <section id="set-about">
@@ -756,6 +833,53 @@
     align-items: center;
     gap: 8px;
     flex: none;
+  }
+  /* 狭いときは、ボタンを下の段に回す */
+  .row.fold {
+    flex-wrap: wrap;
+  }
+  .row.fold .lbl {
+    min-width: 240px;
+  }
+  .row.fold .ctl {
+    margin-left: auto;
+  }
+  .pcinfo.bad {
+    color: var(--warning);
+  }
+  .datahead {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 20px 0 8px;
+  }
+  .datahead .btn {
+    margin-left: auto;
+  }
+  .data {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  .data td {
+    padding: 6px 8px;
+    border-top: 1px solid var(--stroke3);
+    white-space: nowrap;
+    width: 96px;
+  }
+  .data .nm {
+    width: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .data .nm :global(.ico) {
+    display: inline-block;
+    margin-right: 6px;
+    vertical-align: -2px;
+  }
+  .data .num {
+    text-align: right;
+    color: var(--fg2);
   }
   .ctl.col {
     flex-direction: column;

@@ -51,9 +51,13 @@ export function formatRemaining(sec: number | null): string {
   return `残り約 ${Math.floor(min / 60)} 時間 ${min % 60} 分`;
 }
 
+/** Git で一覧を受け取る段階（Rust の prepare_listings と同じ文字。件数ではなく割合だけが届く） */
+export const LIST_STAGE = 'ファイルの一覧を受け取っています';
+
 /** 件数の表示（例：1,234 / 5,600 件（22%）・全体が分からなければ 1,234 件） */
 export function formatCount(p: LoadProgress): string {
   const n = (x: number) => x.toLocaleString('ja-JP');
   const r = ratioOf(p);
+  if (p.stage === LIST_STAGE) return r === null ? '' : `${Math.floor(r * 100)}%`;
   return r === null ? `${n(p.done)} 件` : `${n(p.done)} / ${n(p.total!)} 件（${Math.floor(r * 100)}%）`;
 }

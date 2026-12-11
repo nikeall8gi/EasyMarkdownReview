@@ -25,6 +25,7 @@
   import CommentDialog from './components/CommentDialog.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
+  import { suggestGit } from './lib/git';
   import Toasts from './components/Toasts.svelte';
   import SettingsView from './components/SettingsView.svelte';
   import HelpView from './components/HelpView.svelte';
@@ -454,6 +455,7 @@
         );
       }
       await app.handleLaunch(await api.takeLaunchRequest());
+      void suggestGit();
     })();
 
     return () => {

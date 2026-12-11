@@ -18,7 +18,7 @@
 
 <div class="lp" class:compact role="status" aria-live="polite">
   <div class="row">
-    <span class="stage">{progress?.stage ?? label}</span>
+    <span class="stage" title={progress?.stage ?? label}>{progress?.stage ?? label}</span>
     {#if progress}<span class="count">{formatCount(progress)}</span>{/if}
     {#if remaining !== null}<span class="eta">・{formatRemaining(remaining)}</span>{/if}
     {#if !compact}<span class="sp"></span>{/if}

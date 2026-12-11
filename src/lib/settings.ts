@@ -103,6 +103,10 @@ export interface Settings {
   gitlabBases: Record<string, string>;
   /** GitLab から取得した一覧を PC に保存し、次から使う（ディスクのキャッシュ。既定はオン） */
   gitlabCache: boolean;
+  /** GitLab のフォルダ比較に Git を使う（一覧だけを受け取る。既定はオン） */
+  gitCompare: boolean;
+  /** はじめての起動で、Git のダウンロードを勧めたか */
+  gitAsked: boolean;
   /** patch の書き出しの β 版の機能（既定はすべて切） */
   patchBeta: { renames: boolean; binary: boolean; eol: boolean };
   /** GitLab 以外の一覧（フォルダ比較など）の列の幅（表.列 → px）。無い列は既定の幅 */
@@ -255,6 +259,8 @@ export function defaultSettings(userName = ''): Settings {
     colWidths: {},
     patchBeta: { renames: false, binary: false, eol: false },
     gitlabCache: true,
+    gitCompare: true,
+    gitAsked: false,
     memoryMode: 'standard',
     reviewImportAuto: false,
     reviewFolder: '',
@@ -306,6 +312,8 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   const pb = (s.patchBeta ?? {}) as Partial<Settings['patchBeta']>;
   s.patchBeta = { renames: pb.renames === true, binary: pb.binary === true, eol: pb.eol === true };
   s.gitlabCache = s.gitlabCache !== false;
+  s.gitCompare = s.gitCompare !== false;
+  s.gitAsked = s.gitAsked === true;
   if (s.memoryMode !== 'large') s.memoryMode = 'standard';
   if (s.theme !== 'system' && s.theme !== 'light' && s.theme !== 'dark') s.theme = 'light';
   // 既定のテーマを「システム設定に合わせる」から「ライト」に変えた。自分で選んでいない人はライトにする

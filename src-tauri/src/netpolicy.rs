@@ -2,7 +2,7 @@
 //!
 //! 方針:
 //! 1. 汎用の HTTP クライアントを内蔵しない（Cargo 依存に含めない。tests/no_network.rs で検査）。
-//!    例外は GitLab 連携のみ（Windows 標準の WinHTTP を src/gitlab/http.rs からだけ使う）。
+//!    例外は GitLab 連携のみ（Windows 標準の WinHTTP を src/gitlab/http.rs から、Git を src/gitlab/git.rs からだけ使う）。
 //! 2. WebView 側は CSP で `connect-src` を IPC のみに制限し、外部画像・外部スクリプトも読み込まない。
 //! 3. 開いた文書の内容をアプリが外部へ送信する経路は存在しない。
 //! 4. どうしても外部へ出る操作（文書内リンクを既定ブラウザで開く、GitLab 連携）は、
@@ -104,7 +104,7 @@ pub struct NetworkStatus {
 
 pub fn status() -> NetworkStatus {
     NetworkStatus {
-        http_client: "GitLab 連携のみ（Windows 標準の WinHTTP・接続先ごとに承認）".into(),
+        http_client: "GitLab 連携のみ（Windows 標準の WinHTTP と、入っていれば Git・接続先ごとに承認）".into(),
         automatic_network_access: false,
         approval_required: true,
         csp_connect_src: "ipc: http://ipc.localhost".into(),

@@ -880,7 +880,7 @@
           <button class="btn primary small" disabled={!token.trim() || !urlInput.trim()} onclick={saveToken}>保存</button>
           {#if status?.tokenSaved}<button class="btn small" onclick={deleteToken}>削除</button>{/if}
         </div>
-        <p class="note muted">GitLab の［ユーザー設定］→［アクセストークン］で、スコープ <code>read_api</code> のトークンを作成して貼り付けます。Windows の資格情報マネージャーに保存し、設定ファイルには書きません。</p>
+        <p class="note muted">GitLab の［ユーザー設定］→［アクセストークン］で、スコープ <code>read_api</code> と <code>read_repository</code>（大きなフォルダ比較が速くなる）のトークンを作成して貼り付けます。Windows の資格情報マネージャーに保存し、設定ファイルには書きません。</p>
       {:else}
         <div class="row">
           <label for="gl-user">ID</label>
