@@ -857,22 +857,30 @@ fn own_history_leaves_out_the_base_branch() {
     assert!(c.file_commits(SQUASH_PROJECT, "feature", "docs/a.md", 1, Some("a..b")).is_err());
 }
 
-/// 別々の画面から同時に頼んでも、GitLab へ同時に送るのは 3 本まで（同時に送れる所は同時に送る）
+/// 別々の画面から同時に頼んでも、GitLab へ同時に送るのは設定の本数まで。
+/// 既定は 1 本ずつ、3 本にすると同時に送れる所は同時に送る
 #[test]
-fn requests_overlap_up_to_three() {
-    let srv = start(false, 0);
-    std::thread::scope(|s| {
-        for _ in 0..6 {
-            s.spawn(|| {
-                let c = client(srv.port);
-                for _ in 0..5 {
-                    c.resolve(PROJECT, "main").unwrap();
-                }
-            });
-        }
-    });
-    assert_eq!(srv.seen.lock().unwrap().len(), 30);
-    let peak = srv.peak.load(Ordering::SeqCst);
+fn requests_overlap_up_to_the_setting() {
+    let busy = |parallel: Option<u64>| {
+        let srv = start(false, 0);
+        std::thread::scope(|s| {
+            for _ in 0..6 {
+                s.spawn(|| {
+                    let c = match parallel {
+                        Some(n) => client(srv.port).with_parallel(n),
+                        None => client(srv.port),
+                    };
+                    for _ in 0..5 {
+                        c.resolve(PROJECT, "main").unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(srv.seen.lock().unwrap().len(), 30);
+        srv.peak.load(Ordering::SeqCst)
+    };
+    assert_eq!(busy(None), 1, "既定なのに同時に送りました");
+    let peak = busy(Some(3));
     assert!(peak as u64 <= emr_lib::gitlab::api::MAX_PARALLEL, "同時に {} 本", peak);
     assert!(peak >= 2, "同時に送っていない（{} 本）", peak);
 }

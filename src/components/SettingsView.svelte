@@ -411,6 +411,7 @@
           </div>
           <div class="ctl">
             <button class="btn" onclick={() => app.pickGlossary()}><Icon name="folderOpen" size={16} />選択…</button>
+            <button class="btn" title="見出しと見本の行が入った CSV を保存し、そのまま用語集にする" onclick={() => app.makeGlossaryTemplate()}><Icon name="plus" size={16} />テンプレート作成…</button>
             {#if s.notation.glossaryPath}
               <button class="btn" title="ファイルを直したあとに読み直す" onclick={() => app.loadGlossary(true)}><Icon name="refresh" size={16} />読み直し</button>
               <button class="btn subtle" title="用語集を使わない" onclick={() => app.clearGlossary()}>外す</button>

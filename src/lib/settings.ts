@@ -107,7 +107,7 @@ export interface Settings {
   gitlabCache: boolean;
   /** GitLab から Git で受け取る（ブランチ・フォルダ・ファイルの中身・ブランチの流れ・フォルダ比較。既定はオン） */
   gitCompare: boolean;
-  /** GitLab へ同時に送る API の要求の数（1〜3。既定は 3）。Git の受け取りは数えない */
+  /** GitLab へ同時に送る API の要求の数（1〜3。既定は 1）。Git の受け取りは数えない */
   gitlabParallel: number;
   /** はじめての起動で、Git のダウンロードを勧めたか */
   gitAsked: boolean;
@@ -266,7 +266,7 @@ export function defaultSettings(userName = ''): Settings {
     patchBeta: { renames: false, binary: false, eol: false },
     gitlabCache: true,
     gitCompare: true,
-    gitlabParallel: 3,
+    gitlabParallel: 1,
     gitAsked: false,
     memoryMode: 'standard',
     reviewImportAuto: false,
@@ -323,7 +323,7 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.folderView = { tree: fv.tree !== false, empty: fv.empty === true };
   s.gitlabCache = s.gitlabCache !== false;
   s.gitCompare = s.gitCompare !== false;
-  s.gitlabParallel = typeof s.gitlabParallel === 'number' ? clamp(s.gitlabParallel, 1, 3) : 3;
+  s.gitlabParallel = typeof s.gitlabParallel === 'number' ? clamp(s.gitlabParallel, 1, 3) : 1;
   s.gitAsked = s.gitAsked === true;
   if (s.memoryMode !== 'large') s.memoryMode = 'standard';
   if (s.theme !== 'system' && s.theme !== 'light' && s.theme !== 'dark') s.theme = 'light';

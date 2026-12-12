@@ -79,7 +79,7 @@ export const api = {
   saveReview: (key: string, data: ReviewData) => invoke<void>('save_review', { key, data }),
   exportMarkdown: (defaultName: string, content: string, defaultDir: string | null = null) => invoke<string | null>('export_markdown', { defaultName, content, defaultDir }),
   /** CSV を保存する（保存先は Rust 側のダイアログで選ぶ。キャンセルなら null） */
-  exportCsv: (defaultName: string, content: string) => invoke<string | null>('export_csv', { defaultName, content }),
+  exportCsv: (defaultName: string, content: string, title: string | null = null) => invoke<string | null>('export_csv', { defaultName, content, title }),
   /** 差分（patch）を保存する。parts はそれぞれの文字コードでバイトにしてつなぐ（保存先は Rust 側のダイアログで選ぶ。キャンセルなら null） */
   /** 文書を名前を付けて保存する（文字コード・BOM・改行を指定。キャンセルなら null） */
   saveTextAs: (defaultName: string, text: string, encoding: string, bom: boolean, eol: string, defaultDir: string | null = null) =>

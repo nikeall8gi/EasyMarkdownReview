@@ -232,6 +232,7 @@
           { label: '表記チェック', disabled: !doc, action: () => app.openNotationCheck() },
           { label: 'リンク切れの確認', disabled: !doc, action: () => app.openNotationCheck() },
           { label: '用語集（CSV）を選択…', action: () => app.pickGlossary() },
+          { label: '用語集のテンプレート作成…', action: () => app.makeGlossaryTemplate() },
           { separator: true },
           {
             label: '空白の扱い',

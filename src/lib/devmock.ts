@@ -575,9 +575,13 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
       return new TextEncoder().encode(files[String(args.path)]).buffer;
     case 'encode_text':
       return new TextEncoder().encode((args.bom ? '\uFEFF' : '') + String(args.text)).buffer;
-    case 'export_csv':
+    case 'export_csv': {
       console.info(String(args.content));
-      return `C:\\Docs\\${String(args.defaultName)}`;
+      const p = `C:\\Docs\\${String(args.defaultName)}`;
+      // 保存した CSV は読み直せる（用語集のテンプレート）
+      files[p] = String(args.content);
+      return p;
+    }
     case 'get_selected_left':
       return null;
     case 'set_selected_left':
