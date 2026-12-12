@@ -6,6 +6,7 @@
  */
 import type { ParsedComment } from './importMd';
 import type { GitLabMrThread, GitLabMrNote } from './types';
+import { csvCell } from './gitlabCsv';
 
 /** コメントを取得した MR（取り込み元の名前と、同じコメントを二重に入れないための ID に使う） */
 export interface MrSource {
@@ -83,4 +84,83 @@ export function toComments(
     });
   }
   return out;
+}
+
+// ------------------------------------------------------------------ コメントを並べて読む
+
+/** 一覧の 1 件（スレッド） */
+export interface MrThreadRow {
+  id: string;
+  /** ファイル（MR 全体へのコメントは空） */
+  path: string;
+  side: 'left' | 'right' | null;
+  line: number;
+  /** open = 未解決 / done = 解決済み / note = 解決の対象でないコメント */
+  status: 'open' | 'done' | 'note';
+  first: GitLabMrNote;
+  replies: GitLabMrNote[];
+  /** MR の前のコミットに付いたコメント（行がずれていることがある） */
+  old: boolean;
+}
+
+export type MrThreadStatusFilter = 'all' | 'open' | 'done';
+/** ファイルの絞り込み：空 = すべて、GENERAL = MR 全体へのコメント */
+export const MR_GENERAL = '\u0000general';
+
+/** スレッドを一覧の行にする（MR 全体へのコメント → ファイル → 行の順） */
+export function mrThreadRows(threads: GitLabMrThread[], headSha: string): MrThreadRow[] {
+  const rows: MrThreadRow[] = [];
+  for (const t of threads) {
+    const [first, ...replies] = t.notes;
+    if (!first) continue;
+    const at = threadPlace(t);
+    const resolvable = t.notes.some((n) => n.resolvable);
+    rows.push({
+      id: t.id,
+      path: at?.path ?? '',
+      side: at?.side ?? null,
+      line: at?.line ?? 0,
+      status: t.notes.some((n) => n.resolved) ? 'done' : resolvable ? 'open' : 'note',
+      first,
+      replies,
+      old: !!first.position?.headSha && first.position.headSha !== headSha,
+    });
+  }
+  return rows.sort((a, b) => Number(!!a.path) - Number(!!b.path) || a.path.localeCompare(b.path) || a.line - b.line || a.first.createdAt.localeCompare(b.first.createdAt));
+}
+
+export function filterMrThreads(rows: MrThreadRow[], f: { status: MrThreadStatusFilter; file: string; text: string }): MrThreadRow[] {
+  const q = f.text.trim().toLowerCase();
+  return rows.filter(
+    (r) =>
+      (f.status === 'all' || r.status === f.status) &&
+      (!f.file || (f.file === MR_GENERAL ? !r.path : r.path === f.file)) &&
+      (!q || [r.path, ...[r.first, ...r.replies].flatMap((n) => [n.body, who(n)])].some((s) => s.toLowerCase().includes(q))),
+  );
+}
+
+/** ファイルの選択肢（件数つき。MR 全体へのコメントがあれば先頭） */
+export function mrThreadFiles(rows: MrThreadRow[]): { value: string; label: string; count: number }[] {
+  const m = new Map<string, number>();
+  for (const r of rows) m.set(r.path, (m.get(r.path) ?? 0) + 1);
+  return [...m]
+    .sort((a, b) => Number(!!a[0]) - Number(!!b[0]) || a[0].localeCompare(b[0]))
+    .map(([p, count]) => ({ value: p || MR_GENERAL, label: p || 'MR 全体', count }));
+}
+
+export const mrPlaceLabel = (r: Pick<MrThreadRow, 'path' | 'side' | 'line'>) => (r.path ? `${r.side === 'left' ? '旧' : '新'} L${r.line}` : 'MR 全体');
+export const mrStatusLabel = (r: Pick<MrThreadRow, 'status'>) => (r.status === 'open' ? '未解決' : r.status === 'done' ? '解決済み' : '');
+export const noteAuthor = who;
+
+/** 表示中のコメントを CSV にする（Excel でそのまま開けるよう BOM 付きの UTF-8・改行は CRLF） */
+export function mrCommentsCsv(rows: MrThreadRow[], fmt: (iso: string) => string): string {
+  const head = ['No', 'ファイル', '位置', '状態', '記入者', '日時', 'コメント', '返信'];
+  const body = rows.map((r, i) => [i + 1, r.path || 'MR 全体', r.path ? mrPlaceLabel(r) : '', mrStatusLabel(r), who(r.first), fmt(r.first.createdAt), r.first.body, r.replies.map((n) => `${who(n)}：${n.body}`).join('\n')]);
+  return '\uFEFF' + [head, ...body].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+
+export function mrCommentsCsvFileName(project: string, iid: number, now = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  const repo = (project.split('/').filter(Boolean).pop() ?? 'gitlab').replace(/[\\/:*?"<>|]/g, '_');
+  return `${repo}_MR${iid}_コメント一覧_${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}.csv`;
 }

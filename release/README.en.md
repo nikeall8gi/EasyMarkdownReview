@@ -297,9 +297,14 @@ You can compare things that **differ in branch, file and commit on each side**, 
 1. Switch to ［マージリクエスト］ (Merge requests) to list open merge requests. You can switch to ［マージ済み］ (Merged) or ［すべて］ (All) and search by title. Each row shows the **author (name and @username), created date and updated date** (merged date for merged ones), and the **number of comments** (the number next to the speech-bubble icon). The count comes with the list, so no extra requests are made.
 2. Choose one to see the changed files (modified, added, deleted, renamed) **with numbers**, and the count in the list header. While filtered it shows "shown / total". **Double-click** to open the comparison "merge base ⇔ latest in the merge request". Click the **merge request title** above the list to open the merge request page of GitLab in your default browser. Only the GitLab in the connection settings is opened. If GitLab fails to compute the diff for a large merge request, the changed files are worked out again from a comparison of the merge base and the latest commit. **There is no limit on the number of files.** GitLab stops its diff when the number of files (1,000 by default), the total changed lines (50,000 by default) or the total diff size (about 5 MB by default) goes over its limit, so this can happen with fewer than 1,000 files. When that happens, GitLab is not asked to compute the diff at all; as in folder compare, Git fetches only the list of file names and the app compares the lists on your PC to find every file. The same is done when more than 500 files changed. If Git cannot be used, only the folders whose contents changed are read one by one. Files in folders added or deleted as a whole are all listed too. A notice appears above the list in that case. The list scrolls to the end even with 100,000 files. ［Markdown を一括で開く］ (Open all Markdown) opens every changed Markdown file in tabs.
 3. ［CSV 出力…］ (Export CSV…) asks where to save and writes the shown list (file number, changed file, status) as CSV. The numbers match the screen, and when filtered by extension or name only the shown files are written. It opens directly in Excel. File names starting with `=` and the like get a leading `'` so Excel does not treat them as formulas.
-4. **［コメント取得］ (Get comments)** reads the merge request's comments. Comments on diff lines are attached to those lines when you open the comparison, and appear in the comment list with a **GitLab** badge. Replies go into the response field, and resolved threads are marked done. The changed-file list shows the number of comments per file. Drag the right edge of a column header to change the column width (double-click to reset it). Comments not on a line can be read under "MR 全体へのコメント" (Comments on the whole MR) above the list.
+4. **［コメント取得］ (Get comments)** reads the merge request's comments. Comments on diff lines are attached to those lines when you open the comparison, and appear in the comment list with a **GitLab** badge. Replies go into the response field, and resolved threads are marked done. The changed-file list shows the number of comments per file. Drag the right edge of a column header to change the column width (double-click to reset it).
+   - After fetching, the switch above the list changes to **［コメント］ (Comments)** and the comments are listed by thread, with replies right below. Comments on the whole MR (not on a line) come first.
+   - Filter with **［すべて］ (All), ［未解決］ (Unresolved), ［解決済み］ (Resolved)** and by file, and search by author or text. **［CSV 出力…］ (Export CSV…)** saves the shown comments.
+   - **Click a file name** (or double-click the comment) to open the comparison of that file, select the comment and jump to its line. Click ［変更ファイル］ (Changed files) to go back to the file list.
    - Comments are fetched only when you click the button. Click it again to fetch them again. The same comment is never added twice.
    - Nothing is sent to GitLab. Editing a comment in the app does not change it on GitLab.
+
+   ![Reading MR comments side by side](images/mr-comments.svg)
 
 ### Comparing GitLab folders
 
@@ -441,6 +446,10 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.11.0 (December 2026)
+
+- In GitLab merge requests, the fetched comments can now be **read in one list**. Filter by unresolved, resolved or file, and export them as CSV. Click a file name to jump to that line in the comparison
 
 ### 1.10.0 (December 2026)
 
