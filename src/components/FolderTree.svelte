@@ -129,7 +129,7 @@
           { separator: true },
           { label: '左側として選択', icon: 'left' as const, action: () => app.selectLeft(e.path) },
           {
-            label: left && left !== e.path ? `比較（左: ${basename(left)}）` : '比較…',
+            label: left && left !== e.path ? `比較（左：${basename(left)}）` : '比較…',
             icon: 'folderCompare' as const,
             action: () => app.compareWithSelected(e.path),
           },
@@ -142,7 +142,7 @@
           { separator: true },
           { label: '左側として選択', icon: 'left' as const, action: () => app.selectLeft(e.path) },
           {
-            label: left && left !== e.path ? `比較（左: ${basename(left)}）` : '比較…',
+            label: left && left !== e.path ? `比較（左：${basename(left)}）` : '比較…',
             icon: 'compare' as const,
             action: () => app.compareWithSelected(e.path),
           },

@@ -49,9 +49,9 @@
     { sel: '[data-tour="gitlab-mr-area"]', title: 'GitLab：マージリクエスト', text: '選ぶと変更ファイルが並び、ダブルクリックで比較。タイトルを押すと GitLab の画面が開きます。', need: 'gitlab-mr' },
     { sel: '[data-tour="gitlab-mr-comments"]', title: 'GitLab：MR のコメント', text: '件数は一覧に出ます。押すと読み取り、比較の行に付けます。GitLab へは送りません。', need: 'gitlab-mr' },
     { sel: '[data-tour="gitlab-mr-comment-list"]', title: 'GitLab：コメントを並べて読む', text: '未解決やファイルで絞り込み。ファイル名を押すと比較のその行へ。CSV にも出力。', need: 'gitlab-mr-notes' },
-    { sel: '[data-tour="folder-compare"]', title: 'GitLab：フォルダ比較', text: 'フォルダはダブルクリックで開閉。ツールバーの目のアイコン［表示］で、出す項目を選択。', need: 'gitlab-folder' },
+    { sel: '[data-tour="folder-compare"]', title: 'GitLab：フォルダ比較', text: 'フォルダはダブルクリックで開閉。ツール バーの目のアイコン［表示］で、出す項目を選択。', need: 'gitlab-folder' },
     { sel: '[data-tour="status"]', title: '進み具合と中止', text: '時間のかかる取得は、ここに進み具合と［中止］が出ます。' },
-    { ch: '設定', sel: '[data-tour="editmode"]', title: '閲覧専用と編集モード', text: '鍵を押すと編集モードになり、差分のコピーや保存ができます。' },
+    { ch: '設定', sel: '[data-tour="editmode"]', title: '閲覧専用と編集モード', text: '［閲覧専用］を押すと編集モードになり、差分のコピーや保存ができます。' },
     { sel: '[data-tour="settings"]', title: '設定', text: '名前や文字の大きさを変えます。GitLab から受け取ったデータの削除もここです。' },
     { sel: '[data-tour="help"]', title: '使い方', text: '困ったときは F1 またはこのボタンで、図入りの使い方を開けます。' },
   ];

@@ -218,7 +218,7 @@
   // ------------------------------------------------------------------ プロジェクト
   async function openProject() {
     const p = tab.project.trim().replace(/^\/+|\/+$/g, '');
-    if (!p) return (error = 'プロジェクトを入力してください（例: group/subgroup/repo）');
+    if (!p) return (error = 'プロジェクトを入力してください（例：group/subgroup/repo）');
     const info = await run('プロジェクトを確認中', () => api.gitlabProject(p));
     if (!info) return;
     tab.project = info.pathWithNamespace || p;
@@ -609,7 +609,8 @@
     if (demoOnly()) return;
     const path = tab.filePath.trim();
     if (!path || !tab.leftRef.trim() || !tab.rightRef.trim()) return (error = 'ファイルと、左右のコミットを指定してください');
-    const shas = await run('コミットを確認中', () => Promise.all([resolveSha(tab.leftRef), resolveSha(tab.rightRef)]));
+    // サーバーに優しく：左右の確認は 1 つずつ順番に送る
+    const shas = await run('コミットを確認中', async () => [await resolveSha(tab.leftRef), await resolveSha(tab.rightRef)]);
     if (!shas) return;
     const my = epoch;
     busy = 'ファイルを取得中';
@@ -761,7 +762,7 @@
     if (!mr || changes.length === 0) return;
     try {
       const saved = await api.exportCsv(mrCsvFileName(tab.project, mr.mr.iid), mrChangesCsv(changes));
-      if (saved) app.toast(`書き出しました（${changes.length} 件）: ${saved}`, 'success', 5000);
+      if (saved) app.toast(`書き出しました（${changes.length} 件）：${saved}`, 'success', 5000);
     } catch (e) {
       app.toast(String(e), 'error');
     }

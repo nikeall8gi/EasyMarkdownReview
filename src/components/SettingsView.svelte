@@ -19,7 +19,7 @@
     { k: 'punctuation', label: '句読点のゆれ', sub: '「、」と「，」など、句読点の書き方が混ざっているとき' },
     { k: 'fullwidthAlnum', label: '全角英数字', sub: '「ＡＢＣ１２３」を半角に' },
     { k: 'halfwidthKana', label: '半角カナ', sub: '「ｶﾀｶﾅ」を全角に' },
-    { k: 'links', label: 'リンクと画像の切れ', sub: 'リンク先のファイル・画像・見出しが無いとき　PC の中を見るだけ' },
+    { k: 'links', label: 'リンクと画像の切れ', sub: 'リンク先のファイル・画像・見出しが無いとき（PC の中だけ見る）' },
     { k: 'style', label: '文体の混在', sub: '「です・ます」と「だ・である」が混ざっていれば、少ない方を出す' },
     { k: 'readability', label: '読みにくい文', sub: '長い文・読点の多い文・二重否定（ないわけではない など）' },
   ] as const;
@@ -255,8 +255,8 @@
       <div class="ver muted">Version {info?.appVersion ?? __APP_VERSION__}</div>
     </aside>
 
+    <button class="btn subtle icon closebtn" title="閉じる (Esc)" onclick={() => (app.overlay = 'none')}><Icon name="close" /></button>
     <div class="content" bind:this={content}>
-      <button class="btn subtle icon closebtn" title="閉じる (Esc)" onclick={() => (app.overlay = 'none')}><Icon name="close" /></button>
 
       <!-- 一般 -->
       {#if current === 'general'}
@@ -382,11 +382,11 @@
           </div>
         {/each}
         {#if s.notation.readability}
-          <div class="row">
+          <div class="row child">
             <div class="lbl"><strong>長い文</strong><span>この字数より長い文を知らせる</span></div>
             <div class="ctl">{@render limitbox('sentenceLength', SENTENCE_LENGTH_RANGE, 10, '字', '長い文の字数')}</div>
           </div>
-          <div class="row">
+          <div class="row child">
             <div class="lbl"><strong>読点の多い文</strong><span>1 文の読点がこの数以上なら知らせる</span></div>
             <div class="ctl">{@render limitbox('commaLimit', COMMA_LIMIT_RANGE, 1, '個', '読点の数')}</div>
           </div>
@@ -852,12 +852,13 @@
   .content {
     flex: 1;
     overflow: auto;
-    padding: 8px 36px 32px;
+    padding: 8px 56px 32px 36px;
   }
+  /* 中身の外に置き、スクロールしても項目に重ならないようにする */
   .closebtn {
-    position: sticky;
-    top: 8px;
-    float: right;
+    position: absolute;
+    top: 10px;
+    right: 12px;
     z-index: 2;
   }
   section {
@@ -914,6 +915,24 @@
     flex: none;
   }
   /* 狭いときは、ボタンを下の段に回す */
+  /* 上の行の細かい設定：字下げして、つながりを線で示す */
+  .row.child {
+    position: relative;
+    margin-left: 28px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .row.child::before {
+    content: '';
+    position: absolute;
+    left: -16px;
+    top: -7px;
+    width: 10px;
+    height: calc(50% + 7px);
+    border-left: 1px solid var(--stroke1);
+    border-bottom: 1px solid var(--stroke1);
+    border-bottom-left-radius: 4px;
+  }
   .row.fold {
     flex-wrap: wrap;
   }

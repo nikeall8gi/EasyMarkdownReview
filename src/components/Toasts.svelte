@@ -17,10 +17,20 @@
     el.addEventListener('focusout', go);
     return { destroy: stop };
   }
+
+  /** Fluent 2 の Toast のように、見出し（太字）と本文に分ける。「：」か改行の前を見出しにする */
+  function parts(text: string): { title: string; body: string } {
+    const nl = text.indexOf('\n');
+    const co = text.indexOf('：');
+    const at = nl >= 0 && (co < 0 || nl < co) ? nl : co;
+    if (at <= 0 || at > 40 || at === text.length - 1) return { title: text, body: '' };
+    return { title: text.slice(0, at), body: text.slice(at + 1).trim() };
+  }
 </script>
 
 <div class="toasts" class:raised role="region" aria-label="通知">
   {#each app.toasts as t (t.id)}
+    {@const p = parts(t.text)}
     <div class="toast {t.kind}" role={t.kind === 'error' || t.kind === 'warning' ? 'alert' : 'status'} use:life={t}>
       <svg class="mark" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
         {#if t.kind === 'warning'}
@@ -30,7 +40,10 @@
           <path class="in" d={t.kind === 'success' ? 'M6.6 10.3l2.3 2.3 4.6-4.8' : t.kind === 'error' ? 'M7.3 7.3l5.4 5.4M12.7 7.3l-5.4 5.4' : 'M10 9.3v4.2M10 6.5v.1'} />
         {/if}
       </svg>
-      <span class="text">{t.text}</span>
+      <div class="text">
+        <div class="title">{p.title}</div>
+        {#if p.body}<div class="body">{p.body}</div>{/if}
+      </div>
       <button class="x" title="閉じる" aria-label="通知を閉じる" onclick={() => app.dismissToast(t.id)}><Icon name="close" size={14} /></button>
     </div>
   {/each}
@@ -62,10 +75,10 @@
     border-radius: var(--radius-m);
     background: var(--bg1);
     color: var(--fg1);
-    font-size: 13px;
+    font-size: 14px;
     line-height: 20px;
-    box-shadow: var(--shadow16);
-    border: 1px solid var(--stroke2);
+    box-shadow: var(--shadow8);
+    border: 1px solid var(--stroke3);
     pointer-events: auto;
     animation: toast-in 0.2s var(--ease);
   }
@@ -89,8 +102,18 @@
     color: var(--danger);
   }
   .text {
+    min-width: 0;
     overflow-wrap: anywhere;
     white-space: pre-line;
+  }
+  .title {
+    font-weight: 600;
+  }
+  .body {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--fg2);
   }
   .x {
     display: grid;

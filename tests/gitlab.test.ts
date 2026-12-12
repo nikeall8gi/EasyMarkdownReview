@@ -211,8 +211,8 @@ describe('ツアー・ヘルプ・README', () => {
 
   it('GitLab を承認している間はステータスバーに表示する', () => {
     const bar = src('../src/components/StatusBar.svelte');
-    expect(bar).toContain('外部通信: GitLab のみ許可中');
-    expect(bar).toContain('外部通信: 遮断中');
+    expect(bar).toContain('外部通信：GitLab のみ許可中');
+    expect(bar).toContain('外部通信：遮断中');
     expect(src('../src/components/GitLabView.svelte')).toMatch(/app\.gitlabApproved = status\.approved/);
     for (const p of ['../src/components/HelpView.svelte', '../release/README.md']) expect(src(p), p).toContain('GitLab のみ許可中');
   });

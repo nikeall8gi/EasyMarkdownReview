@@ -153,7 +153,7 @@
 
 <div class="cmdbar" role="toolbar" aria-label="コマンド">
   <button class="btn subtle pair" onclick={openMenu} data-tour="open" title="開く（ファイル・比較・フォルダ） (Ctrl+O)" aria-label="開く">
-    <Icon name="folderOpen" /><Icon name="chevronDown" size={12} />
+    <Icon name="folderOpen" /><span class="lb">開く</span><Icon name="chevronDown" size={12} />
   </button>
 
   <span class="div"></span>
@@ -187,7 +187,7 @@
 
   {#if isDocTab(t)}
     <span class="div"></span>
-    <button class="btn subtle icon" title="コメントを追加 (Ctrl+M)" onclick={commentHere} data-tour="comment"><Icon name="commentAdd" /></button>
+    <button class="btn subtle icon labeled" title="コメントを追加 (Ctrl+M)" aria-label="コメントを追加" onclick={commentHere} data-tour="comment"><Icon name="commentAdd" /><span class="lb">コメント</span></button>
     <button class="btn subtle icon" title="検索 (Ctrl+F)" onclick={() => onFind(false)}><Icon name="search" /></button>
     {#if app.settings.editMode}
       <button class="btn subtle icon" title="置換 (Ctrl+H / Ctrl+R)" onclick={() => onFind(true)}><Icon name="replace" /></button>
@@ -226,7 +226,7 @@
       <button class="x" title="選択を解除" onclick={() => app.selectLeft(null)}><Icon name="close" size={12} /></button>
     </span>
   {/if}
-  <button class="btn subtle icon" class:editing={app.settings.editMode} data-tour="editmode" aria-pressed={app.settings.editMode} title={app.settings.editMode ? '編集モード中（押すと閲覧専用に戻します）' : '閲覧専用（押すと編集モードにします）'} onclick={() => app.update('editMode', !app.settings.editMode)}><Icon name={app.settings.editMode ? 'edit' : 'lock'} /></button>
+  <button class="btn subtle icon labeled" class:editing={app.settings.editMode} data-tour="editmode" aria-pressed={app.settings.editMode} title={app.settings.editMode ? '編集モード中（押すと閲覧専用に戻します）' : '閲覧専用（押すと編集モードにします）'} onclick={() => app.update('editMode', !app.settings.editMode)}><Icon name={app.settings.editMode ? 'edit' : 'lock'} /><span class="lb">{app.settings.editMode ? '編集中' : '閲覧専用'}</span></button>
   <button class="btn subtle icon" class:on={app.panes.left.on} aria-pressed={app.panes.left.on} title="フォルダツリー (Ctrl+B)" onclick={() => app.togglePane('left')}><Icon name="panelLeft" /></button>
   {#if t?.kind === 'compare'}
     <button class="btn subtle icon" class:on={t.view !== 'text'} aria-pressed={t.view !== 'text'} title="プレビュー差分（下に表示） (Ctrl+J)" onclick={() => app.toggleDiffPane(t)} data-tour="bottompane"><Icon name="panelBottom" /></button>
@@ -255,7 +255,22 @@
     scrollbar-width: none;
     container: cmdbar / inline-size;
   }
-  /* ボタンはアイコンだけ（名前はツールチップ）。幅が足りないときは間を詰める */
+  /* よく使うボタン（開く・コメント・編集モード）は名前も出す。幅が足りないときはアイコンだけにする */
+  .lb {
+    font-size: 13px;
+  }
+  .btn.labeled {
+    padding: 5px 8px 5px 6px;
+  }
+  @container cmdbar (max-width: 1100px) {
+    .lb {
+      display: none;
+    }
+    .btn.labeled {
+      padding: 5px;
+    }
+  }
+  /* ほかのボタンはアイコンだけ（名前はツールチップ）。幅が足りないときは間を詰める */
   @container cmdbar (max-width: 900px) {
     .div {
       margin: 0 3px;

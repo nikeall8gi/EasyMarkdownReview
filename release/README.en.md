@@ -285,7 +285,7 @@ Choose two folders to list each file as **差異 (Different) / 左のみ (Left o
 - **Narrowing to a folder**: right-click → ［このフォルダだけを比較］ (Compare this folder only) compares inside it in the same tab. **［親フォルダ］ (Parent folder)** (or `Backspace`) goes back up one level. Local folders go up as far as the root folders (the folders you first chose); GitLab goes up to the top of the repository.
 - **Which results to show**: click the **eye icon** on the toolbar or open **［表示］ (View)** in the menu bar, then untick different, left-only, right-only or identical items to hide those rows. Tick **［空フォルダの表示］ (Show empty folders)** to also show folders with no files to compare.
 - **Result marks**: shown at the bottom left of each folder and file icon. A green circle with a check means identical, a red circle with an exclamation mark means different, and a blue circle with an arrow means the item exists on one side only. Files inside one-sided folders are listed too.
-- **Number of items**: shown at the bottom as `項目: 120`, or `項目: 120 / 650` when some are hidden.
+- **Number of items**: shown at the bottom as `項目：120`, or `項目：120 / 650` when some are hidden.
 
 Type in the **［名前で絞り込み］ (Filter by name)** box at the top to show only items whose file name, or relative path including folders (for example `仕様/設計書.md`), contains the text. Case-insensitive. `*` matches any text and `?` any single character, as in `仕様*.md`. Separate words with spaces to show only items that contain all of them. It combines with the choices in ［表示］ (View), and `Esc` clears it.
 
@@ -474,7 +474,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 - The app **does not access the internet**. The contents of the documents you open are never sent outside.
 - The only exception is the **GitLab integration**. It connects only to the one GitLab server in ［接続設定］ (Connection settings), and only after you allow it in an approval dialog before the first request. The approval lasts until the app closes. Only the project name, paths, commit hashes, branch names and credentials are sent; document contents and comments are not. Redirects from GitLab to other sites are not followed.
-- External images, scripts and embedded pages in documents are not shown. The status bar shows "外部通信: 遮断中" (Network: blocked) and the number of blocked requests. While GitLab access is approved it shows "外部通信: GitLab のみ許可中" (Network: GitLab only).
+- External images, scripts and embedded pages in documents are not shown. The status bar shows "外部通信：遮断中" (Network: blocked) and the number of blocked requests. While GitLab access is approved it shows "外部通信：GitLab のみ許可中" (Network: GitLab only).
 - External links (`https://…`) in a document open in your default browser **only if you click "許可" (Allow) in a confirmation dialog**.
 - Images in the same folder (such as `![図](images/a.png)`) are shown.
 
@@ -500,6 +500,14 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.14.1 (December 2026)
+
+- The toolbar buttons Open, Comment and Read-only now show their names, so you can tell them apart at a glance. On narrow windows they show icons only
+- Notifications are split into a heading and a body, which makes saved file paths easier to read
+- When comparing GitLab files, requests are now sent one at a time to reduce load on the server
+- Fixed the close button overlapping settings while scrolling. The sentence length and comma limits are now indented under "Hard-to-read sentences"
+- Removed the duplicate "Read-only" indicator from the status bar. Labels now use the full-width colon "："
 
 ### 1.14.0 (December 2026)
 

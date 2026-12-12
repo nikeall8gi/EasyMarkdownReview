@@ -17,7 +17,7 @@
       // 表示していない項目（絞り込み・［表示］のチェックを外したもの）があれば、全体の数も出す
       const n = t.shown ?? r.entries.length;
       const same = t.gitlab && rootSha(r.leftRoot) === rootSha(r.rightRoot) ? '・左右が同じコミットです' : '';
-      return `項目: ${n}${n < r.entries.length ? ` / ${r.entries.length}` : ''}${same}`;
+      return `項目：${n}${n < r.entries.length ? ` / ${r.entries.length}` : ''}${same}`;
     }
     if (t.kind === 'select') return 'ファイルまたはフォルダを選択してください';
     if (t.kind === 'reviews') return t.rows ? `コメント ${t.rows.length} 件` : '';
@@ -68,16 +68,13 @@
   <button class="item btnlike" title="プレビューの文字サイズ（Ctrl+ホイール / Ctrl+= / Ctrl+- / Ctrl+0）" onclick={() => app.zoom('preview', 'reset')}>
     <Icon name="book" size={14} />{app.previewZoom}%
   </button>
-  <span class="item" class:warn={app.settings.editMode} title={app.settings.editMode ? '編集モード' : '閲覧専用'}>
-    <Icon name={app.settings.editMode ? 'edit' : 'lock'} size={14} />{app.settings.editMode ? '編集' : '閲覧専用'}
-  </span>
   <button
     class="item btnlike net"
     class:gl={app.gitlabApproved}
-    title={`外部通信は許可制です。承認なしの通信はすべて遮断します。${app.gitlabApproved ? `\nGitLab 連携：承認した GitLab（${app.settings.gitlabUrl}）とだけ、アプリを閉じるまで通信します。` : ''}${blockedCount ? `\n遮断した通信: ${blockedCount} 件（最新: ${blockedRequests.at(-1)?.url ?? ''}）` : ''}`}
+    title={`外部通信は許可制です。承認なしの通信はすべて遮断します。${app.gitlabApproved ? `\nGitLab 連携：承認した GitLab（${app.settings.gitlabUrl}）とだけ、アプリを閉じるまで通信します。` : ''}${blockedCount ? `\n遮断した通信：${blockedCount} 件（最新：${blockedRequests.at(-1)?.url ?? ''}）` : ''}`}
     onclick={onSecurity}
   >
-    <Icon name="shield" size={14} />{app.gitlabApproved ? '外部通信: GitLab のみ許可中' : '外部通信: 遮断中'}{blockedCount ? `（${blockedCount}件ブロック）` : ''}
+    <Icon name="shield" size={14} />{app.gitlabApproved ? '外部通信：GitLab のみ許可中' : '外部通信：遮断中'}{blockedCount ? `（${blockedCount} 件を遮断）` : ''}
   </button>
 </footer>
 
@@ -120,10 +117,6 @@
     display: inline-flex;
     min-width: 0;
     flex: 0 1 auto;
-  }
-  .warn {
-    color: var(--warning);
-    font-weight: 600;
   }
   .net {
     color: var(--success);
