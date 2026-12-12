@@ -322,12 +322,13 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       return { path: `gitlab:${sha}:${a.project}:${path}`, name: sha.startsWith('0000000') ? `${name}（なし）` : `${name}@${sha.slice(0, 8)}`, text, encoding: 'UTF-8', bom: false, eol: 'LF', size: text.length, modified: 0, readonly: true, binary: !path.endsWith('.md') };
     }
     case 'gitlab_merge_requests':
+      // 本物と同じく、状態（opened・merged・all）で絞る
       return [
         { iid: 12, title: '経費精算 要件定義書 第3版', state: 'opened', sourceBranch: 'feature/keihi-v3', targetBranch: 'main', author: { name: '佐藤 花子', username: 'sato' }, createdAt: '2026-11-30T09:12:00+09:00', updatedAt: '2026-12-03T10:00:00+09:00', webUrl: '', userNotesCount: 4 },
         { iid: 9, title: 'README の誤字修正', state: 'opened', sourceBranch: 'fix/readme', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-27T16:40:00+09:00', updatedAt: '2026-11-28T10:00:00+09:00', webUrl: '', userNotesCount: 0 },
         { iid: 15, title: '全章の書式統一（2,500 ファイル）', state: 'opened', sourceBranch: 'chore/format', targetBranch: 'main', author: { name: '山田 太郎', username: 'yamada' }, createdAt: '2026-11-20T13:05:00+09:00', updatedAt: '2026-11-25T10:00:00+09:00', webUrl: '' },
         { iid: 7, title: '用語集の追加', state: 'merged', sourceBranch: 'feature/glossary', targetBranch: 'main', author: { name: '鈴木 一郎', username: 'suzuki' }, createdAt: '2026-11-10T11:20:00+09:00', updatedAt: '2026-11-14T18:30:00+09:00', mergedAt: '2026-11-14T18:30:00+09:00', webUrl: '', userNotesCount: 12 },
-      ];
+      ].filter((m) => a.state === 'all' || !a.state || m.state === a.state);
     case 'gitlab_git_status': {
       const no = new URLSearchParams(location.search).has('nogit');
       return { installed: !no, usable: !no, version: no ? '' : '2.41.0', lastError: new URLSearchParams(location.search).get('giterr') ?? '' };
@@ -538,8 +539,6 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
         throw `正規表現が正しくありません：${(e as Error).message}`;
       }
     }
-    case 'join_rel_path':
-      return `${args.root}\\${String(args.rel).replace(/\//g, '\\')}`;
     case 'pick_paths':
       if (args.kind === 'csv') return ['C:\\Docs\\用語集.csv'];
       return args.folder ? ['C:\\Docs'] : ['C:\\Docs\\v2\\README.md'];

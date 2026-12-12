@@ -68,7 +68,6 @@ export const api = {
   /** フォルダの中を全文検索する（PC の中を読むだけ。op で中止できる：gitlabCancel(op)） */
   searchFolder: (root: string, options: SearchOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
     invoke<SearchResult>('search_folder', { root, options, op, onProgress: progressChannel(onProgress) }),
-  joinRelPath: (root: string, rel: string) => invoke<string>('join_rel_path', { root, rel }),
   pickPaths: (folder: boolean, multiple: boolean, title?: string, kind?: 'csv') => invoke<string[]>('pick_paths', { folder, multiple, title, kind }),
   /** 用語集（CSV）の中身。プレビューの画像の許可は広げない */
   readGlossary: (path: string) => invoke<string>('read_glossary', { path }),

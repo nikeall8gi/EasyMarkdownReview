@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 #[derive(Deserialize, Clone, Debug)]
@@ -366,17 +366,10 @@ pub(crate) fn empty_dirs(lmap: &BTreeMap<String, Item>, rmap: &BTreeMap<String, 
         .collect()
 }
 
-pub fn join_rel(root: &str, rel: &str) -> PathBuf {
-    let mut p = PathBuf::from(root);
-    for part in rel.split('/') {
-        p.push(part);
-    }
-    p
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     fn setup(name: &str) -> (PathBuf, PathBuf) {
         let base = std::env::temp_dir().join(format!("emr-folder-{}-{}", name, std::process::id()));

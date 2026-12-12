@@ -312,7 +312,7 @@ Compare files on your in-house GitLab **without cloning** (only the files you ne
 
 **［更新］ (Refresh)** at the top fetches branches, folders, history and merge requests from GitLab again. Use it when new commits land on a branch. Nothing is refreshed automatically.
 
-To keep the load on the GitLab server low, requests are sent one at a time across the whole app, and only the folders you open are read. Lists of folders with the same contents are remembered and never fetched twice, even for another commit. Any long fetch can be stopped at once with ［中止］ (Cancel) at the bottom of the window.
+If **Git** is installed on Windows, branches, folders, file contents and the branch graph are received with Git. It is faster than the API and lighter on the server. The API is used only for projects, file history, merge requests, and when Git is not available. To keep the load on the GitLab server low, at most 3 API requests are sent at once across the whole app, and only the folders you open are read. Lists of folders with the same contents are remembered and never fetched twice, even for another commit. Any long fetch can be stopped at once with ［中止］ (Cancel) at the bottom of the window.
 
 ### Comparing from a file's history
 
@@ -493,13 +493,22 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | Only the first GitLab request after starting is slow | Automatic proxy detection may be taking long. The app remembers the proxy that worked and uses it right away from the next start, without searching. If the proxy changes and the connection fails, it searches again on the spot. The error log records how long proxy detection took and which route was used |
 | I want the error details | ［設定］ (Settings) → ［バージョン情報］ (About) → エラーログ (Error log) → ［ファイルを開く］ (Open file). GitLab responses (HTTP status and body) are recorded too |
 | GitLab says "認証に失敗しました" (Authentication failed) | Check the access token's expiry and scope (`read_api`), or sign in again in ［接続設定］ (Connection settings) |
-| GitLab folder compare is slow | Open ［設定］ (Settings) → ［サーバーデータ］ (Server data). If Git is not installed, click ［Git をダウンロード］ (Download Git), install it and click ［再確認］ (Check again). If the `read_repository` permission is missing, create a token that has it |
+| Opening GitLab folders or branches is slow | Open ［設定］ (Settings) → ［サーバーデータ］ (Server data). If Git is not installed, click ［Git をダウンロード］ (Download Git), install it and click ［再確認］ (Check again). If the `read_repository` permission is missing, create a token that has it |
 | The preview at the bottom is missing | Press `Ctrl+J` (the middle of the three buttons at the right end of the toolbar). Comparisons of non-Markdown files open with it closed |
 | The preview does not follow scrolling | Turn on ［スクロールを連動］ (Sync scrolling) in the bottom pane (［テキスト比較とスクロール連動］ (Sync with text compare) in the pop-up) |
 | Text is too small or too large | `Ctrl` + mouse wheel, or ［設定］ (Settings) → ［表示・フォント］ (Display and fonts) |
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.14.2 (December 2026)
+
+- GitLab branch lists, folders, file contents and the branch graph are now received with Git. It is faster than the API and lighter on the server. When Git is not available, the API is used as before
+- The branch list is fetched all at once without paging, even with hundreds of branches. Once received, folders open without any request
+- Up to 3 requests are now sent to GitLab at once across the whole app. Both sides of a comparison are read at the same time, so comparisons open faster
+- Lists received with Git can now be read by several operations at once
+- Removed the duplicate "loading" text at the top right of the GitLab screen. Progress and Cancel are shown at the bottom
+- Shortened the GitLab connection settings text
 
 ### 1.14.1 (December 2026)
 

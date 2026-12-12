@@ -609,8 +609,8 @@
     if (demoOnly()) return;
     const path = tab.filePath.trim();
     if (!path || !tab.leftRef.trim() || !tab.rightRef.trim()) return (error = 'ファイルと、左右のコミットを指定してください');
-    // サーバーに優しく：左右の確認は 1 つずつ順番に送る
-    const shas = await run('コミットを確認中', async () => [await resolveSha(tab.leftRef), await resolveSha(tab.rightRef)]);
+    // 左右の確認は同時に送る（GitLab へは 3 本まで同時に送れる。上限はアプリ側で守る）
+    const shas = await run('コミットを確認中', () => Promise.all([resolveSha(tab.leftRef), resolveSha(tab.rightRef)]));
     if (!shas) return;
     const my = epoch;
     busy = 'ファイルを取得中';
@@ -897,7 +897,6 @@
       {#if status?.approved}<span class="ap" title="このアプリを閉じるまで、この接続先への通信を許可しています">・接続許可中</span>{/if}
     </span>
     <span class="sp"></span>
-    {#if busy && !big}<span class="busy" role="status"><span class="spin"></span>{busy}…</span>{/if}
     <button class="btn small" class:on={showConn} onclick={() => (showConn = !showConn)} data-tour="gitlab-conn"><Icon name="settings" size={16} />接続設定</button>
   </header>
 
@@ -918,7 +917,7 @@
           <button class="btn primary small" disabled={!token.trim() || !urlInput.trim()} onclick={saveToken}>保存</button>
           {#if status?.tokenSaved}<button class="btn small" onclick={deleteToken}>削除</button>{/if}
         </div>
-        <p class="note muted">GitLab の［ユーザー設定］→［アクセストークン］で、スコープ <code>read_api</code> と <code>read_repository</code>（大きなフォルダ比較が速くなる）のトークンを作成して貼り付けます。Windows の資格情報マネージャーに保存し、設定ファイルには書きません。</p>
+        <p class="note muted">［ユーザー設定］→［アクセストークン］で、スコープ <code>read_api</code> と <code>read_repository</code> を付けて作ります。トークンは Windows の資格情報マネージャーに保存します。</p>
       {:else}
         <div class="row">
           <label for="gl-user">ID</label>
@@ -946,7 +945,7 @@
         <button class="btn small" disabled={!urlInput.trim()} onclick={check}><Icon name="refresh" size={16} />接続確認</button>
         {#if checkMsg}<span class="okmsg"><Icon name="check" size={16} />{checkMsg}</span>{/if}
       </div>
-      <p class="note muted sec"><Icon name="shield" size={16} /><span>最初に通信するときに承認ダイアログが出ます。承認はこの接続先だけに、アプリを閉じるまで有効です。送るのはプロジェクト名・パス・ハッシュ・ブランチ名と認証情報だけで、開いている文書の内容やコメントは送りません。社内プロキシと証明書は Windows の設定をそのまま使います。</span></p>
+      <p class="note muted sec"><Icon name="shield" size={16} /><span>最初の通信の前に承認を求め、承認はアプリを閉じるまで有効です。文書の内容やコメントは送りません。</span></p>
     </section>
   {/if}
 
@@ -1421,13 +1420,6 @@
   }
   .sp {
     flex: 1;
-  }
-  .busy {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12.5px;
-    color: var(--fg2);
   }
   .mrwait {
     display: flex;

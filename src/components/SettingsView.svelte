@@ -676,8 +676,8 @@
         <div class="row fold">
           <SettingsArt name="git-list" />
           <div class="lbl">
-            <strong>Git でフォルダ比較を速くする</strong>
-            <span>ファイル名の一覧だけをまとめて受け取り、中身は受け取らない</span>
+            <strong>Git で GitLab から受け取る</strong>
+            <span>ブランチ・フォルダ・ファイルの中身を Git で受け取る、API より速くサーバーにも軽い</span>
             {#if git}
               <span class="pcinfo" class:bad={!git.usable || !!git.lastError}>
                 {#if git.usable}Git {git.version}{:else if git.installed}Git {git.version} は古いため使えません{:else}Git が入っていません{/if}{#if git.lastError}・前回使えなかった理由：{git.lastError}{/if}

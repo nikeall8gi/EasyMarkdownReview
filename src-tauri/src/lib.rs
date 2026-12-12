@@ -73,7 +73,6 @@ pub fn run() {
             commands::path_kind,
             commands::compare_folders,
             commands::search_folder,
-            commands::join_rel_path,
             commands::pick_paths,
             commands::load_settings,
             commands::save_settings,
