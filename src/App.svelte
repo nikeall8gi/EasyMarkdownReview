@@ -36,7 +36,6 @@
   let toolbar = $state<Toolbar>(null!);
   let findbar = $state<FindDialog | null>(null);
   let menubar = $state<MenuBar | null>(null);
-  let settingsSection = $state('general');
   /** 使い方を開くときに表示するページ（ショートカット一覧など） */
   let helpTab = $state('start');
   $effect(() => {
@@ -127,8 +126,7 @@
       app.goToLineOpen = true;
     },
     openSettings: (section) => {
-      settingsSection = section;
-      app.overlay = 'settings';
+      app.openSettings(section);
     },
     openHelp: (tab = 'start') => {
       helpTab = tab;
@@ -524,7 +522,7 @@
 {#if app.ready}
   <div class="app">
     {#if app.settings.showMenuBar}<MenuBar bind:this={menubar} actions={menuActions} />{/if}
-    {#if app.settings.showToolbar}<Toolbar bind:this={toolbar} onFind={openFind} onPopup={openPopup} onSettings={(sec) => ((settingsSection = sec), (app.overlay = 'settings'))} />{/if}
+    {#if app.settings.showToolbar}<Toolbar bind:this={toolbar} onFind={openFind} onPopup={openPopup} onSettings={(sec) => app.openSettings(sec)} />{/if}
     <div class="main">
       {#if panes.left.on}
         <div class="col left" class:over={!panes.left.dock} style="width:{app.settings.leftPanelWidth}px"><FolderTree /></div>
@@ -545,7 +543,7 @@
               {:else if app.active.kind === 'preview'}
                 <PreviewTabView tab={app.active} />
               {:else if app.active.kind === 'select'}
-                <SelectView tab={app.active} onHelp={() => (app.overlay = 'help')} onSettings={() => ((settingsSection = 'general'), (app.overlay = 'settings'))} />
+                <SelectView tab={app.active} onHelp={() => (app.overlay = 'help')} onSettings={() => app.openSettings('general')} />
               {:else if app.active.kind === 'gitlab'}
                 <GitLabView tab={app.active} />
               {:else if app.active.kind === 'reviews'}
@@ -575,7 +573,7 @@
     <StatusBar
       {blockedCount}
       onSecurity={() => {
-        settingsSection = 'security';
+        app.settingsSection = 'security';
         app.overlay = 'settings';
       }}
     />
@@ -610,7 +608,7 @@
   {/if}
 
   {#if app.overlay === 'settings'}
-    <SettingsView initialSection={settingsSection} />
+    <SettingsView initialSection={app.settingsSection} />
   {:else if app.overlay === 'help'}
     <HelpView
       initialTab={helpTab}

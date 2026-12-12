@@ -182,6 +182,13 @@
         view.focus();
       },
       revealComment: reveal,
+      revealRange(_side, line, from, to) {
+        if (!view) return;
+        const l = view.state.doc.line(Math.min(Math.max(1, line), view.state.doc.lines));
+        const a = l.from + Math.min(from, l.length);
+        view.dispatch({ selection: { anchor: a, head: l.from + Math.min(to, l.length) }, effects: EditorView.scrollIntoView(a, { y: 'center' }) });
+        view.focus();
+      },
       commentAtCursor: () => (view ? anchorOf(view) : null),
       scrollToLine,
       // 編集メニュー（ソース表示でも使えるように）

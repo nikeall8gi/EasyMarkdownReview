@@ -1,6 +1,7 @@
 /** 設定項目の定義と既定値 */
 import { defaultExtFilter, sanitizeExtFilter, type ExtFilter } from './fileFilter';
 import { sanitizeColWidths } from './colWidths';
+import { DEFAULT_NOTATION, type NotationOptions } from './notation';
 
 export interface Category {
   id: string;
@@ -122,6 +123,8 @@ export interface Settings {
   reviewFolder: string;
   /** 比較のとき、過去の指摘を付ける側（left＝旧、right＝新） */
   reviewImportSide: 'left' | 'right';
+  // ---- 表記チェック
+  notation: NotationOptions;
 }
 
 /** 既定のフォント（画面＝Meiryo UI、テキスト比較＝Cascadia Mono、プレビュー＝メイリオ）。いずれも Windows 標準搭載 */
@@ -268,6 +271,7 @@ export function defaultSettings(userName = ''): Settings {
     reviewImportAuto: false,
     reviewFolder: '',
     reviewImportSide: 'left',
+    notation: { ...DEFAULT_NOTATION },
   };
 }
 
@@ -327,8 +331,16 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.treeFilter = 'treeFilter' in (saved ?? {}) ? sanitizeExtFilter(s.treeFilter) : { mode: s.treeShowAll ? 'all' : 'md', exts: '' };
   s.gitlabFilter = sanitizeExtFilter(s.gitlabFilter);
   if (s.reviewImportSide !== 'left' && s.reviewImportSide !== 'right') s.reviewImportSide = 'left';
+  s.notation = sanitizeNotation(s.notation);
   s.diffContext = Math.min(20, Math.max(0, Math.round(Number.isFinite(s.diffContext) ? s.diffContext : 3)));
   return s;
+}
+
+/** 表記チェックの設定：真偽は真偽だけ、辞書は 2 万字まで */
+function sanitizeNotation(v: unknown): NotationOptions {
+  const o = (v && typeof v === 'object' ? v : {}) as Partial<Record<keyof NotationOptions, unknown>>;
+  const b = (k: 'variants' | 'fullwidthAlnum' | 'halfwidthKana' | 'punctuation') => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_NOTATION[k]);
+  return { variants: b('variants'), fullwidthAlnum: b('fullwidthAlnum'), halfwidthKana: b('halfwidthKana'), punctuation: b('punctuation'), dictionary: typeof o.dictionary === 'string' ? o.dictionary.slice(0, 20000) : '' };
 }
 
 /** プロジェクトごとの基準のブランチ：文字列だけ・100 件まで */
