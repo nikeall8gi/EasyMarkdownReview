@@ -23,6 +23,7 @@ import { isReviewFileFor, looksLikeReviewMarkdown, mergeImported, parseReviewMar
 import { mrSourceName, toComments, type MrSource } from '../mrComments';
 import type { CommentAnchor, FolderCompareResult, FolderEntry, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabMrThread, GitLabTreeItem, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
 import type { IconName } from '../icons';
+import { emptyReviewFilter, rowsFromMarkdown, rowsFromStored, type ReviewFilter, type ReviewRow, type ReviewSortKey } from '../reviewTable';
 import type { PreviewOptions } from '../../components/PreviewPane.svelte';
 
 export interface DocState {
@@ -199,9 +200,30 @@ export interface GitLabFreeSide {
   dir?: boolean;
 }
 
-export type Tab = CompareTab | PreviewTab | FolderTab | SelectTab | GitLabTab;
+/** レビュー結果の一覧表（いくつもの文書のコメントを 1 つの表に） */
+export interface ReviewTab {
+  id: string;
+  kind: 'reviews';
+  title: string;
+  /** pc = この PC に保存したコメント / folder = フォルダのレビュー md */
+  source: 'pc' | 'folder';
+  folder: string;
+  rows: ReviewRow[] | null;
+  loading: boolean;
+  error: string;
+  /** 読み込めなかったファイルなどの知らせ */
+  note: string;
+  filter: ReviewFilter;
+  sort: { key: ReviewSortKey; desc: boolean };
+  version: number;
+  diffIndex: number;
+  diffCount: number;
+  demo?: boolean;
+}
+
+export type Tab = CompareTab | PreviewTab | FolderTab | SelectTab | GitLabTab | ReviewTab;
 /** ツアーの手順で用意する画面 */
-export type TourNeed = 'compare' | 'preview' | 'gitlab-file' | 'gitlab-free' | 'gitlab-mr' | 'gitlab-folder';
+export type TourNeed = 'compare' | 'preview' | 'reviews' | 'gitlab-file' | 'gitlab-free' | 'gitlab-mr' | 'gitlab-folder';
 export type DocTab = CompareTab | PreviewTab;
 
 export interface FindQuery {
@@ -574,6 +596,86 @@ class AppState {
     if (!this.settings.treeRoot && !isGitlabPath(doc.path)) this.update('treeRoot', dirname(doc.path));
   }
 
+  // ------------------------------------------------------------------ レビュー結果の一覧表
+  /** レビュー結果の一覧表を開く（開いていればそこへ移る） */
+  openReviewTable() {
+    const existing = this.tabs.find((t) => t.kind === 'reviews' && !t.demo);
+    if (existing) return this.activate(existing.id);
+    const tab: ReviewTab = {
+      id: newId('rv'),
+      kind: 'reviews',
+      title: 'レビュー一覧',
+      source: 'pc',
+      folder: this.settings.reviewFolder,
+      rows: null,
+      loading: false,
+      error: '',
+      note: '',
+      filter: emptyReviewFilter(),
+      sort: { key: 'doc', desc: false },
+      version: 0,
+      diffIndex: -1,
+      diffCount: 0,
+    };
+    this.pushTab(tab);
+    void this.loadReviewTable(tab.id);
+  }
+
+  /** 一覧表を読み直す（この PC のコメント、またはフォルダのレビュー md） */
+  async loadReviewTable(id: string) {
+    const t = this.tabs.find((x) => x.id === id);
+    if (t?.kind !== 'reviews' || t.demo) return;
+    const my = ++t.version;
+    t.loading = true;
+    t.error = '';
+    t.note = '';
+    try {
+      if (t.source === 'pc') {
+        t.rows = frozen(rowsFromStored(await api.listReviews()));
+      } else {
+        if (!t.folder) {
+          t.rows = [];
+          return;
+        }
+        const list = (await api.listDir(t.folder, true)).filter((e) => !e.isDir && /_レビュー_.*\.md$/i.test(e.name)).slice(0, 1000);
+        const files: { name: string; text: string; modified: number }[] = [];
+        for (const e of list) {
+          if (my !== t.version) return;
+          try {
+            files.push({ name: e.name, text: (await api.readTextFile(e.path)).text, modified: e.modified });
+          } catch {
+            /* 読めないファイルは飛ばす（下の知らせに出す） */
+            files.push({ name: e.name, text: '', modified: e.modified });
+          }
+        }
+        const r = rowsFromMarkdown(files);
+        if (my !== t.version) return;
+        t.rows = frozen(r.rows);
+        if (r.skipped.length) t.note = `このアプリの書き出しではないため、${r.skipped.length} 件のファイルを読み込みませんでした（${r.skipped.slice(0, 3).join('、')}${r.skipped.length > 3 ? ' など' : ''}）`;
+      }
+    } catch (e) {
+      if (my === t.version) t.error = String(e);
+    } finally {
+      if (my === t.version) t.loading = false;
+    }
+  }
+
+  /** 一覧表の行の文書を開き、そのコメントを選ぶ */
+  async openReviewRow(row: ReviewRow) {
+    const o = row.open;
+    if (!o) return this.toast('GitLab から開いたファイルは、開き直せません', 'info');
+    if (o.kind === 'compare') await this.openCompare(o.left, o.right);
+    else await this.openPreview(o.path);
+    const t = this.active;
+    if (!isDocTab(t)) return;
+    this.setPane('right', true);
+    // 同じ指摘（保存したもの・取り込んだもの）があれば選ぶ。無ければ行へ移るだけ
+    const c = t.comments.find((x) => x.id === row.c.id || x.sourceId === row.c.id);
+    this.selectedCommentId = c?.id ?? null;
+    await new Promise((r) => setTimeout(r, 120));
+    this.controller()?.revealComment?.((c ?? { ...row.c, path: '' }) as ReviewComment);
+  }
+
   /** 「ファイルまたはフォルダの選択」タブを開く（既にあればそこへ値を入れる） */
   openSelect(left = '', right = '') {
     const existing = this.tabs.find((t) => t.kind === 'select') as SelectTab | undefined;
@@ -916,6 +1018,7 @@ class AppState {
       return c?.recompare ? c.recompare() : this.runFolderCompare(t.id);
     }
     if (t.kind === 'select') return;
+    if (t.kind === 'reviews') return this.loadReviewTable(t.id);
     if (t.kind === 'gitlab') {
       t.version++;
       return;
@@ -1024,6 +1127,21 @@ class AppState {
       this.activeId = t.id;
       return true;
     }
+    if (need === 'reviews') {
+      // レビュー結果の一覧表のサンプル（比較のサンプルのコメントを並べる）
+      let t = this.tabs.find((x) => x.kind === 'reviews' && x.demo) as ReviewTab | undefined;
+      if (!t) {
+        const cmp = this.tourCompareTab();
+        const doc = `${TOUR_LEFT_NAME} ⇔ ${TOUR_RIGHT_NAME}`;
+        const done = { ...cmp.comments[0], id: newId('c'), status: 'done' as const, response: '推奨と必須を書き分けました', lineStart: 3, lineEnd: 3 };
+        const rows: ReviewRow[] = [...cmp.comments, done].map((c) => ({ id: c.id, doc, where: '', open: null, from: '', c }));
+        t = { id: newId('rv'), kind: 'reviews', title: 'サンプル：レビュー一覧', source: 'pc', folder: '', rows, loading: false, error: '', note: '', filter: emptyReviewFilter(), sort: { key: 'doc', desc: false }, version: 0, diffIndex: -1, diffCount: 0, demo: true };
+        this.tabs.push(t);
+        ctx.created.push(t.id);
+      }
+      this.activeId = t.id;
+      return true;
+    }
     if (need === 'gitlab-folder') {
       // GitLab のフォルダ比較のサンプル（通信しない）
       let t = this.tabs.find((x) => x.kind === 'folder' && x.demo) as FolderTab | undefined;
@@ -1092,7 +1210,7 @@ class AppState {
     const ctx = this.tourCtx;
     this.tourCtx = null;
     const created = new Set(ctx?.created ?? []);
-    for (const t of this.tabs) if ((isDocTab(t) || t.kind === 'gitlab' || t.kind === 'folder') && t.demo) created.add(t.id);
+    for (const t of this.tabs) if ((isDocTab(t) || t.kind === 'gitlab' || t.kind === 'folder' || t.kind === 'reviews') && t.demo) created.add(t.id);
     if (created.size === 0) return;
     this.tabs = this.tabs.filter((t) => !created.has(t.id));
     for (const id of created) this.controllers.delete(id);

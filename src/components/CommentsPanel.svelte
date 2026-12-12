@@ -187,6 +187,7 @@
         <Icon name="export" size={16} />Markdown で書き出し
       </button>
       <button class="btn icon" title="過去の指摘（書き出した md）を取り込む" aria-label="過去の指摘を取り込む" onclick={importMenu} data-tour="comment-import"><Icon name="import" size={16} /></button>
+      <button class="btn icon" title="レビュー結果の一覧表（すべての文書のコメント）" aria-label="レビュー結果の一覧表" onclick={() => app.openReviewTable()} data-tour="comment-table"><Icon name="table" size={16} /></button>
       <button class="btn icon" title="Markdown をクリップボードへコピー" onclick={() => app.exportComments(tab!, true)} disabled={tab.comments.length === 0}><Icon name="copy" size={16} /></button>
     </footer>
   {/if}

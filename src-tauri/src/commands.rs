@@ -160,6 +160,12 @@ pub fn load_review(key: String) -> Value {
     store::load_review(&key)
 }
 
+/// レビュー結果の一覧表：この PC に保存したコメントを、文書ごとにすべて読む
+#[tauri::command]
+pub fn list_reviews() -> Vec<Value> {
+    store::list_reviews()
+}
+
 #[tauri::command]
 pub fn save_review(key: String, data: Value) -> Result<(), String> {
     store::save_review(&key, data)

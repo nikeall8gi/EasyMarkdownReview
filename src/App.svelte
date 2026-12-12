@@ -24,6 +24,7 @@
   import FindDialog from './components/FindDialog.svelte';
   import CommentDialog from './components/CommentDialog.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
+  import ReviewTableView from './components/ReviewTableView.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import { suggestGit } from './lib/git';
   import Toasts from './components/Toasts.svelte';
@@ -547,6 +548,8 @@
                 <SelectView tab={app.active} onHelp={() => (app.overlay = 'help')} onSettings={() => ((settingsSection = 'general'), (app.overlay = 'settings'))} />
               {:else if app.active.kind === 'gitlab'}
                 <GitLabView tab={app.active} />
+              {:else if app.active.kind === 'reviews'}
+                <ReviewTableView tab={app.active} />
               {:else}
                 <FolderCompareView tab={app.active} />
               {/if}

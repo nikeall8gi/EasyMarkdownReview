@@ -72,10 +72,46 @@ pub fn save_review(key: &str, mut value: Value) -> Result<(), String> {
     save_json(&review_file(key), &value)
 }
 
+/** 一覧表に読み込む文書の数の上限（壊れたファイルが大量にあっても止まらないように） */
+const MAX_REVIEW_FILES: usize = 20_000;
+
+/// この PC に保存したコメントを、文書ごとにすべて読む（コメントの無い文書は除く）
+pub fn list_reviews() -> Vec<Value> {
+    list_reviews_in(&paths::reviews_dir())
+}
+
+fn list_reviews_in(dir: &Path) -> Vec<Value> {
+    let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
+    rd.flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .take(MAX_REVIEW_FILES)
+        .map(|p| load_json(&p))
+        .filter(|v| v.get("key").and_then(|k| k.as_str()).is_some_and(|k| !k.is_empty()))
+        .filter(|v| v.get("comments").and_then(|c| c.as_array()).is_some_and(|c| !c.is_empty()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn list_reviews_skips_empty_and_broken() {
+        let dir = std::env::temp_dir().join(format!("emr-reviews-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        save_json(&dir.join("a.json"), &json!({"key": "doc:C:/a.md", "comments": [{"id": "1"}]})).unwrap();
+        save_json(&dir.join("b.json"), &json!({"key": "doc:C:/b.md", "comments": []})).unwrap();
+        save_json(&dir.join("c.json"), &json!({"comments": [{"id": "2"}]})).unwrap();
+        fs::write(dir.join("d.json"), "{壊れた").unwrap();
+        fs::write(dir.join("e.txt"), "{}").unwrap();
+        let list = list_reviews_in(&dir);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["key"], "doc:C:/a.md");
+        assert!(list_reviews_in(&dir.join("none")).is_empty());
+        fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn edit_mode_default_off() {

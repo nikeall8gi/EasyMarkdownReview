@@ -531,6 +531,8 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
       return 'yamada';
     case 'load_review':
       return reviews[String(args.key)] ?? {};
+    case 'list_reviews':
+      return Object.entries(reviews).map(([key, v]) => ({ ...(v as object), key })).filter((v) => ((v as { comments?: unknown[] }).comments ?? []).length);
     case 'save_review':
       reviews[String(args.key)] = args.data;
       return null;
