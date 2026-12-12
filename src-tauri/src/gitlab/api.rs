@@ -403,10 +403,10 @@ pub fn is_cancelled(op: u64) -> bool {
 
 pub const CANCELLED: &str = "取得を中止しました";
 
-/// 同じ GitLab へ同時に送る API の要求の数の上限（サーバーに優しく、応答も待たせない）
+/// 同じ GitLab へ同時に送る API の要求の数の上限（サーバーに優しく、応答も待たせない）。設定で 1〜3 本から選ぶ
 pub const MAX_PARALLEL: u64 = 3;
 
-/// 順番待ち：同じ GitLab への API の要求は、アプリのどこから呼んでも同時に MAX_PARALLEL 本まで、頼んだ順に送る。
+/// 順番待ち：同じ GitLab への API の要求は、アプリのどこから呼んでも同時に設定の本数まで、頼んだ順に送る。
 /// 長い取得の途中でも、次の要求の前に、ほかの画面の要求が割り込める
 #[derive(Default)]
 struct Line {
@@ -419,7 +419,9 @@ struct Line {
 struct Turn(std::sync::Arc<Line>);
 
 impl Turn {
-    fn wait(base: &str) -> Turn {
+    /// limit：同時に送ってよい数（1〜MAX_PARALLEL）
+    fn wait(base: &str, limit: u64) -> Turn {
+        let limit = limit.clamp(1, MAX_PARALLEL);
         static LINES: std::sync::Mutex<Vec<(String, std::sync::Arc<Line>)>> = std::sync::Mutex::new(Vec::new());
         let line = {
             let mut v = LINES.lock().unwrap_or_else(|e| e.into_inner());
@@ -436,7 +438,7 @@ impl Turn {
             let mut n = line.n.lock().unwrap_or_else(|e| e.into_inner());
             let mine = n.0;
             n.0 += 1;
-            while mine >= n.1 + MAX_PARALLEL {
+            while mine >= n.1 + limit {
                 n = line.moved.wait(n).unwrap_or_else(|e| e.into_inner());
             }
         }
@@ -549,11 +551,19 @@ pub struct Client {
     git: bool,
     /// Git を使えなかった理由（進み具合に出す）
     git_note: std::sync::Mutex<String>,
+    /// API の要求を同時に送る数（設定。1〜3）
+    parallel: u64,
 }
 
 impl Client {
     pub fn new(approved: Approved, auth: Auth) -> Self {
-        Self { approved, auth, progress: None, op: None, git: false, git_note: Default::default() }
+        Self { approved, auth, progress: None, op: None, git: false, git_note: Default::default(), parallel: MAX_PARALLEL }
+    }
+
+    /// API の要求を同時に送る数（1〜3）
+    pub fn with_parallel(mut self, n: u64) -> Self {
+        self.parallel = n.clamp(1, MAX_PARALLEL);
+        self
     }
 
     pub fn with_progress(mut self, f: Option<ProgressFn>) -> Self {
@@ -676,28 +686,56 @@ impl Client {
         }
     }
 
-    /// 取得要求（GET・本文なし）
+    /// GitLab が混んでいると答えた後なら、指示された時間が過ぎるまで待つ（アプリ全体で、API も Git も）
+    fn wait_busy(&self, base: &str) -> Result<(), ApiError> {
+        super::busy::wait(base, &|| self.cancelled(), &|s| self.report(&super::busy::waiting(s), 0, None)).map_err(|w| match w {
+            super::busy::Waited::Cancelled => ApiError::from(CANCELLED.to_string()),
+            super::busy::Waited::TooLong(d) => ApiError { status: Some(429), message: super::busy::message(d) },
+        })
+    }
+
+    /// 取得要求（GET・本文なし）。GitLab が混んでいる（429・503）と答えたら、指示された時間だけ待って送り直す
     pub fn get(&self, path_and_query: &str) -> Result<Response, ApiError> {
         let url = self.url(path_and_query)?;
         let headers = [self.auth_header(), ("Accept", "application/json".to_string())];
-        let _turn = Turn::wait(self.approved.base().as_str());
-        // 待っている間に中止された
-        if self.cancelled() {
-            return Err(ApiError::from(CANCELLED.to_string()));
-        }
-        let t0 = std::time::Instant::now();
-        let sent = http::send(&self.approved, "GET", &url, &headers, None);
-        let secs = t0.elapsed().as_secs_f64();
-        if let (Ok(r), true) = (sent.as_ref(), secs >= SLOW_SECS) {
-            // 遅い原因（サーバー・プロキシ・回線）を後で調べられるよう、時間とその内訳を記録する
-            crate::applog::error("GitLab 通信が遅い", &format!("GET {} → {:.1} 秒（{}）", path_and_query, secs, r.timing.describe()));
-        }
-        let r = match sent {
-            Ok(r) => r,
-            Err(e) => {
-                crate::applog::error("GitLab 通信", &format!("GET {} → {}", path_and_query, e));
-                return Err(e.into());
+        let base = self.approved.base().as_str();
+        let mut tries = 0;
+        let r = loop {
+            self.wait_busy(base)?;
+            let _turn = Turn::wait(base, self.parallel);
+            // 順番を待っている間に中止された・混んでいると分かった
+            if self.cancelled() {
+                return Err(ApiError::from(CANCELLED.to_string()));
             }
+            if super::busy::left(base).is_some() {
+                continue;
+            }
+            let t0 = std::time::Instant::now();
+            let sent = http::send(&self.approved, "GET", &url, &headers, None);
+            let secs = t0.elapsed().as_secs_f64();
+            if let (Ok(r), true) = (sent.as_ref(), secs >= SLOW_SECS) {
+                // 遅い原因（サーバー・プロキシ・回線）を後で調べられるよう、時間とその内訳を記録する
+                crate::applog::error("GitLab 通信が遅い", &format!("GET {} → {:.1} 秒（{}）", path_and_query, secs, r.timing.describe()));
+            }
+            let r = match sent {
+                Ok(r) => r,
+                Err(e) => {
+                    crate::applog::error("GitLab 通信", &format!("GET {} → {}", path_and_query, e));
+                    return Err(e.into());
+                }
+            };
+            if super::busy::is_busy(r.status) {
+                let d = super::busy::delay(r.header("retry-after"), tries);
+                crate::applog::error("GitLab が混雑", &format!("GET {} → HTTP {}（{} 秒止める）", path_and_query, r.status, super::busy::secs(d)));
+                // ほかの要求もこの間は送らない
+                super::busy::pause(base, d);
+                if tries < super::busy::RETRIES {
+                    tries += 1;
+                    continue;
+                }
+                return Err(ApiError { status: Some(r.status), message: super::busy::message(d) });
+            }
+            break r;
         };
         if (200..300).contains(&r.status) {
             Ok(r)
@@ -1627,9 +1665,8 @@ mod tests {
         assert_eq!(hit(" "), vec!["main", "feature/Main-fix", "release"]);
     }
 
-    /// 同じ GitLab への要求は同時に 3 本まで。4 本目以降は、どれかが終わるまで待つ
-    #[test]
-    fn turns_allow_three_at_once() {
+    /// 同じ GitLab へ同時に送る数の最大（8 本を同時に頼んだとき）
+    fn most_at_once(base: &'static str, limit: u64) -> usize {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::Arc;
         let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
@@ -1637,7 +1674,7 @@ mod tests {
             .map(|_| {
                 let (now, most) = (now.clone(), most.clone());
                 std::thread::spawn(move || {
-                    let _t = Turn::wait("https://turn-test.example/");
+                    let _t = Turn::wait(base, limit);
                     let n = now.fetch_add(1, Ordering::SeqCst) + 1;
                     most.fetch_max(n, Ordering::SeqCst);
                     std::thread::sleep(std::time::Duration::from_millis(60));
@@ -1648,7 +1685,15 @@ mod tests {
         for h in hs {
             h.join().unwrap();
         }
-        assert_eq!(most.load(Ordering::SeqCst), MAX_PARALLEL as usize);
+        most.load(Ordering::SeqCst)
+    }
+
+    /// 同じ GitLab への要求は同時に設定の本数まで（既定 3 本、1 本まで減らせる、3 本より増やせない）
+    #[test]
+    fn turns_follow_the_setting() {
+        assert_eq!(most_at_once("https://turn-test3.example/", MAX_PARALLEL), 3);
+        assert_eq!(most_at_once("https://turn-test1.example/", 1), 1);
+        assert_eq!(most_at_once("https://turn-test9.example/", 9), 3);
     }
 
     #[test]

@@ -12,6 +12,7 @@
 //!   ID・パスワードでのログインは保存せず、得たトークンもメモリ上にだけ置く。
 
 pub mod api;
+pub mod busy;
 pub mod cmd;
 pub mod compare;
 pub mod cred;

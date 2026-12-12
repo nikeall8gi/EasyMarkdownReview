@@ -690,6 +690,21 @@
             <button class="btn small" onclick={() => checkGit(true)}><Icon name="refresh" size={14} />再確認</button>
           </div>
         </div>
+        <div class="row fold">
+          <SettingsArt name="parallel" />
+          <div class="lbl">
+            <strong>GitLab へ同時に送る要求</strong>
+            <span>少ないほどサーバーに軽く、多いほど速い、混んでいるときは自動で待つ</span>
+          </div>
+          <div class="ctl steps">
+            <span class="end">軽い</span>
+            <div class="bar">
+              <input type="range" min="1" max="3" step="1" bind:value={s.gitlabParallel} onchange={saveNow} aria-label="GitLab へ同時に送る要求の数" aria-valuetext="{s.gitlabParallel} 本" />
+              <div class="ticks" aria-hidden="true">{#each [1, 2, 3] as n (n)}<span class:on={s.gitlabParallel === n}>{n} 本</span>{/each}</div>
+            </div>
+            <span class="end">速い</span>
+          </div>
+        </div>
         <div class="row">
           <SettingsArt name="gitlab-cache" />
           <div class="lbl">
@@ -944,6 +959,37 @@
   }
   .pcinfo.bad {
     color: var(--warning);
+  }
+  /* 段階を左右に選ぶバー（1・2・3 本だけ。途中の値には止まらない） */
+  .steps {
+    gap: 10px;
+  }
+  .steps .end {
+    font-size: 12px;
+    color: var(--fg3);
+    padding-bottom: 16px;
+  }
+  .steps .bar {
+    display: flex;
+    flex-direction: column;
+    width: 150px;
+  }
+  .steps input[type='range'] {
+    width: 100%;
+    margin: 0;
+    accent-color: var(--brand);
+    cursor: pointer;
+  }
+  .steps .ticks {
+    display: flex;
+    justify-content: space-between;
+    margin: 2px -6px 0;
+    font-size: 11.5px;
+    color: var(--fg3);
+  }
+  .steps .ticks .on {
+    color: var(--brand);
+    font-weight: 600;
   }
   .datahead {
     display: flex;

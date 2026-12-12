@@ -76,9 +76,12 @@ fn with_client<T: Send + 'static>(app: AppHandle, progress: Option<ProgressFn>, 
     let base = base_url(&state)?;
     let auth = current_auth(&state, &base)?;
     let approved = ensure_approved(&app, &base)?;
-    // 設定「Git で比較」（既定はオン）
-    let git = state.settings.lock().map_err(|e| e.to_string())?.get("gitCompare").and_then(|v| v.as_bool()).unwrap_or(true);
-    let client = Client::new(approved.clone(), auth.clone()).with_progress(progress.clone()).with_op(cancel_op).with_git(git);
+    // 設定「Git で受け取る」（既定はオン）と「同時に送る要求」（既定は 3 本）
+    let (git, parallel) = {
+        let s = state.settings.lock().map_err(|e| e.to_string())?;
+        (s.get("gitCompare").and_then(|v| v.as_bool()).unwrap_or(true), s.get("gitlabParallel").and_then(|v| v.as_u64()).unwrap_or(api::MAX_PARALLEL))
+    };
+    let client = Client::new(approved.clone(), auth.clone()).with_progress(progress.clone()).with_op(cancel_op).with_git(git).with_parallel(parallel);
     match f(&client) {
         Err(e) if e.status == Some(401) => {
             if let Auth::Bearer { refresh: Some(rt), .. } = &auth {
@@ -88,7 +91,7 @@ fn with_client<T: Send + 'static>(app: AppHandle, progress: Option<ProgressFn>, 
                         l.1 = fresh.clone();
                     }
                 }
-                return f(&Client::new(approved, fresh).with_progress(progress).with_op(cancel_op).with_git(git)).map_err(|e| e.message);
+                return f(&Client::new(approved, fresh).with_progress(progress).with_op(cancel_op).with_git(git).with_parallel(parallel)).map_err(|e| e.message);
             }
             Err(e.message)
         }

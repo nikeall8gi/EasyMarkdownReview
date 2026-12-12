@@ -213,6 +213,18 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
     if rest == "version" {
         return json(serde_json::json!({"version": "16.3.8-ee", "revision": "abc"}));
     }
+    // 混んでいる GitLab：最初の 1 回は 429（1 秒後にと指示）、次は答える
+    if rest == "busy-once" {
+        return if BUSY_ONCE.fetch_add(1, Ordering::SeqCst) == 0 {
+            (429, vec![("Retry-After".into(), "1".into())], b"{}".to_vec())
+        } else {
+            json(serde_json::json!({"version": "ok"}))
+        };
+    }
+    // 長く待つよう指示する GitLab
+    if rest == "busy-long" {
+        return (503, vec![("Retry-After".into(), "600".into())], b"{}".to_vec());
+    }
     if rest == "user" {
         return json(serde_json::json!({"username": "alice", "name": "テスト 太郎"}));
     }
@@ -242,7 +254,8 @@ fn route(old_gitlab: bool, redirect_port: u16, req: &Seen) -> (u16, Vec<(String,
         return json(serde_json::Value::Array(git_s(&r.dir, &a).lines().map(|s| commit_json(r, s)).collect()));
     }
     match proj.as_str() {
-        "grp/busy" => return status(429),
+        // 混んでいる GitLab（待つよう 1 秒と指示。送り直しても混んだまま）
+        "grp/busy" => return (429, vec![("Retry-After".into(), "1".into())], br#"{"message":"error"}"#.to_vec()),
         // ページ番号を無視して、いつも同じ 100 件を返す（x-next-page も付けない）GitLab
         IGNORE_PAGE_PROJECT if sub == "repository/branches" => {
             return json(serde_json::Value::Array((0..100).map(|i| serde_json::json!({"name": format!("b{:03}", i), "default": i == 0, "commit": {"id": "0"}})).collect()));
@@ -652,6 +665,8 @@ fn read_request(s: &mut TcpStream) -> Option<Seen> {
 
 /// 手動確認用：フォルダの一覧の応答を遅らせる（ミリ秒。遅い GitLab で［中止］の効き方を見る）
 static TREE_DELAY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// busy-once に答えた回数
+static BUSY_ONCE: AtomicUsize = AtomicUsize::new(0);
 
 fn start(old_gitlab: bool, redirect_port: u16) -> Server {
     start_with(TcpListener::bind("127.0.0.1:0").unwrap(), old_gitlab, redirect_port)
@@ -793,6 +808,27 @@ fn redirects_are_not_followed() {
     assert!(e.message.contains("転送"), "{}", e.message);
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert_eq!(hits.load(Ordering::SeqCst), 0, "転送先に接続しました");
+}
+
+/// GitLab が混んでいる（429・503）と答えたら、指示された時間だけ待って送り直す。
+/// 長く待つよう指示されたら待たずに知らせ、その間はほかの要求も送らない
+#[test]
+fn busy_gitlab_is_waited_for() {
+    let srv = start(false, 0);
+    let c = client(srv.port);
+    let t0 = std::time::Instant::now();
+    let v: api::Version = c.get_json("/api/v4/busy-once").unwrap();
+    assert_eq!(v.version, "ok");
+    assert!(t0.elapsed() >= std::time::Duration::from_millis(900), "指示された 1 秒を待たずに送り直しました");
+    assert_eq!(BUSY_ONCE.load(Ordering::SeqCst), 2);
+
+    let e = c.version().map(|_| ()).and_then(|_| c.get("/api/v4/busy-long").map(|_| ())).unwrap_err();
+    assert!(e.message.contains("混んでいます") && e.message.contains("600"), "{}", e.message);
+    let sent = srv.seen.lock().unwrap().len();
+    // 止めている間は、ほかの要求も送らずに知らせる
+    let e = client(srv.port).version().unwrap_err();
+    assert!(e.message.contains("混んでいます"), "{}", e.message);
+    assert_eq!(srv.seen.lock().unwrap().len(), sent, "止めている間に送りました");
 }
 
 /// ［このブランチのみ］：スカッシュマージのあとに main を取り込んでいても、main の変更は出さず、ブランチの変更だけを 1 回の要求で求める
@@ -1119,7 +1155,11 @@ fn auth_and_errors() {
     let e = wrong.user().unwrap_err();
     assert_eq!(e.status, Some(401));
     assert!(e.message.contains("認証"));
-    assert_eq!(c.project("grp/busy").unwrap_err().status, Some(429));
+    let e = c.project("grp/busy").unwrap_err();
+    assert_eq!(e.status, Some(429));
+    assert!(e.message.contains("混んでいます"), "{}", e.message);
+    // 送り直すのは 2 回まで（合わせて 3 回）
+    assert_eq!(srv.seen.lock().unwrap().iter().filter(|r| r.target.contains("grp%2Fbusy")).count(), 3);
     assert_eq!(c.project("grp/none").unwrap_err().status, Some(404));
 
     // ID・パスワードでのログイン（記号・日本語を含むパスワード）
