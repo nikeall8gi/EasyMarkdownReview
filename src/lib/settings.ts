@@ -339,8 +339,8 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
 /** 表記チェックの設定：真偽は真偽だけ、辞書は 2 万字まで */
 function sanitizeNotation(v: unknown): NotationOptions {
   const o = (v && typeof v === 'object' ? v : {}) as Partial<Record<keyof NotationOptions, unknown>>;
-  const b = (k: 'variants' | 'fullwidthAlnum' | 'halfwidthKana' | 'punctuation') => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_NOTATION[k]);
-  return { variants: b('variants'), fullwidthAlnum: b('fullwidthAlnum'), halfwidthKana: b('halfwidthKana'), punctuation: b('punctuation'), dictionary: typeof o.dictionary === 'string' ? o.dictionary.slice(0, 20000) : '' };
+  const b = (k: 'variants' | 'fullwidthAlnum' | 'halfwidthKana' | 'punctuation' | 'links') => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_NOTATION[k]);
+  return { variants: b('variants'), fullwidthAlnum: b('fullwidthAlnum'), halfwidthKana: b('halfwidthKana'), punctuation: b('punctuation'), dictionary: typeof o.dictionary === 'string' ? o.dictionary.slice(0, 20000) : '', links: b('links') };
 }
 
 /** プロジェクトごとの基準のブランチ：文字列だけ・100 件まで */

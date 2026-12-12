@@ -92,6 +92,7 @@
         items: [
           { label: '開く（ファイルまたはフォルダの選択）…', shortcut: 'Ctrl+O', action: () => app.openSelect() },
           { label: 'プレビューで開く…', action: actions.openPreviewFiles },
+          { label: '3 者比較（元・自分・相手）…', action: () => app.openMerge3() },
           { label: 'フォルダをツリーに表示…', action: openFolderInTree },
           { label: 'GitLab から開く…', shortcut: 'Ctrl+Shift+G', action: () => app.openGitLab() },
           {
@@ -136,6 +137,7 @@
           { label: '置換…', shortcut: 'Ctrl+H', disabled: !doc, action: () => actions.openFind(true) },
           { label: '次を検索', shortcut: 'F3', disabled: !doc || !app.lastFind, action: () => c?.find?.(app.lastFind!, 1) },
           { label: '前を検索', shortcut: 'Shift+F3', disabled: !doc || !app.lastFind, action: () => c?.find?.(app.lastFind!, -1) },
+          { label: 'フォルダの中を検索…', shortcut: 'Ctrl+Shift+F', action: () => app.openSearch() },
           { separator: true },
           {
             label: 'ブックマーク',
@@ -228,6 +230,7 @@
           { label: '設定…', shortcut: 'Ctrl+,', action: () => actions.openSettings('general') },
           { label: 'レビュー結果の一覧表', action: () => app.openReviewTable() },
           { label: '表記チェック', disabled: !doc, action: () => app.openNotationCheck() },
+          { label: 'リンク切れの確認', disabled: !doc, action: () => app.openNotationCheck() },
           { separator: true },
           {
             label: '空白の扱い',

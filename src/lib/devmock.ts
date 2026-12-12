@@ -497,7 +497,11 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
       return list;
     }
     case 'path_kind':
-      return files[String(args.path)] !== undefined ? 'file' : String(args.path).startsWith('C:\\Docs') ? 'dir' : 'none';
+      return files[String(args.path)] !== undefined
+        ? 'file'
+        : String(args.path) === 'C:\\Docs' || Object.keys(files).some((k) => k.startsWith(String(args.path) + '\\'))
+          ? 'dir'
+          : 'none';
     case 'compare_folders': {
       const r: FolderCompareResult = {
         leftRoot: String(args.left),
@@ -517,6 +521,20 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
         empty: [{ relPath: '設計/空', name: '空', folder: '設計', ext: '', isDir: true, status: 'identical', left: { size: 0, modified: 0 }, right: { size: 0, modified: 0 }, message: null }],
       };
       return r;
+    }
+    case 'search_folder': {
+      // 開発用：模擬のファイルの中を探す（実際は Rust の search.rs）
+      const { searchFiles } = await import('./searchSample');
+      const root = String(args.root);
+      const o = args.options as import('./types').SearchOptions;
+      const under = Object.keys(files).filter((k) => k.startsWith(root + '\\') && (!o.markdownOnly || /\.md$/i.test(k)));
+      for (const k of under) await loadLarge(k);
+      const list = under.sort().map((k) => ({ relPath: k.slice(root.length + 1).replace(/\\/g, '/'), path: k, text: files[k] }));
+      try {
+        return searchFiles(root, list, o);
+      } catch (e) {
+        throw `正規表現が正しくありません：${(e as Error).message}`;
+      }
     }
     case 'join_rel_path':
       return `${args.root}\\${String(args.rel).replace(/\//g, '\\')}`;
@@ -539,6 +557,9 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'export_markdown':
       console.info(String(args.content));
       return 'C:\\Docs\\review.md';
+    case 'save_text_as':
+      files[`C:\\Docs\\${args.defaultName}`] = String(args.text);
+      return `C:\\Docs\\${args.defaultName}`;
     case 'export_patch':
       console.info((args.parts as { text: string }[]).map((p) => p.text).join(''));
       return `C:\\Docs\\${String(args.defaultName)}`;

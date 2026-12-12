@@ -27,6 +27,7 @@
    */
   import { onMount, onDestroy, untrack } from 'svelte';
   import { renderDoc, type Heading, type MdBlock } from '../lib/markdown/render';
+  import { headingSlug } from '../lib/linkCheck';
   import { alignBlocks, type Row } from '../lib/markdown/align';
   import { markModified } from '../lib/markdown/inlineDiff';
   import { blockIndexAtLine, lineFraction } from '../lib/markdown/lineMap';
@@ -662,9 +663,7 @@
     onMenu?.(e.clientX, e.clientY, items);
   }
 
-  function slug(s: string) {
-    return s.trim().toLowerCase().replace(/[\s]+/g, '-').replace(/[^\p{L}\p{N}_-]/gu, '');
-  }
+  const slug = headingSlug;
 
   function onClick(e: MouseEvent) {
     const t = e.target as Element;

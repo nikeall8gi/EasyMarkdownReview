@@ -21,6 +21,10 @@
     }
     if (t.kind === 'select') return 'ファイルまたはフォルダを選択してください';
     if (t.kind === 'reviews') return t.rows ? `コメント ${t.rows.length} 件` : '';
+    if (t.kind === 'merge3') {
+      if (!t.mine || !t.base || !t.theirs) return '自分・元・相手のファイルを指定してください';
+      return t.diffCount ? `変更 ${t.diffCount} 箇所${t.diffIndex >= 0 ? `（${t.diffIndex + 1} 番目を選択中）` : ''}` : '違いなし';
+    }
     if (t.kind === 'gitlab') return 'GitLab：ファイルの履歴、またはマージリクエストを選んで比較します';
     if (t.kind === 'compare') {
       if (!t.left || !t.right) return '比較するファイルを指定してください';

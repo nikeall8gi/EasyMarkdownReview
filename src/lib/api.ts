@@ -22,6 +22,8 @@ import type {
   LaunchRequest,
   NetworkStatus,
   ReviewData,
+  SearchOptions,
+  SearchResult,
   TextDoc,
 } from './types';
 
@@ -63,6 +65,9 @@ export const api = {
   pathKind: (path: string) => invoke<'dir' | 'file' | 'none'>('path_kind', { path }),
   compareFolders: (left: string, right: string, options: FolderCompareOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
     invoke<FolderCompareResult>('compare_folders', { left, right, options, op, onProgress: progressChannel(onProgress) }),
+  /** フォルダの中を全文検索する（PC の中を読むだけ。op で中止できる：gitlabCancel(op)） */
+  searchFolder: (root: string, options: SearchOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
+    invoke<SearchResult>('search_folder', { root, options, op, onProgress: progressChannel(onProgress) }),
   joinRelPath: (root: string, rel: string) => invoke<string>('join_rel_path', { root, rel }),
   pickPaths: (folder: boolean, multiple: boolean, title?: string) => invoke<string[]>('pick_paths', { folder, multiple, title }),
   loadSettings: () => invoke<Record<string, unknown>>('load_settings'),
@@ -75,6 +80,9 @@ export const api = {
   /** CSV を保存する（保存先は Rust 側のダイアログで選ぶ。キャンセルなら null） */
   exportCsv: (defaultName: string, content: string) => invoke<string | null>('export_csv', { defaultName, content }),
   /** 差分（patch）を保存する。parts はそれぞれの文字コードでバイトにしてつなぐ（保存先は Rust 側のダイアログで選ぶ。キャンセルなら null） */
+  /** 文書を名前を付けて保存する（文字コード・BOM・改行を指定。キャンセルなら null） */
+  saveTextAs: (defaultName: string, text: string, encoding: string, bom: boolean, eol: string, defaultDir: string | null = null) =>
+    invoke<string | null>('save_text_as', { defaultName, text, encoding, bom, eol, defaultDir }),
   exportPatch: (defaultName: string, parts: { text: string; encoding: string }[]) => invoke<string | null>('export_patch', { defaultName, parts }),
   /** ファイルの中身（バイトのまま） */
   readFileBytes: async (path: string) => new Uint8Array(await invoke<ArrayBuffer>('read_file_bytes', { path })),

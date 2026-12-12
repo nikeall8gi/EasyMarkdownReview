@@ -10,6 +10,7 @@
   import { filterTree, type ExtFilter } from '../lib/fileFilter';
   import FileFilterBar from './FileFilterBar.svelte';
   import Icon from './Icon.svelte';
+  import LeftViews from './LeftViews.svelte';
 
   const ROW_H = 28;
 
@@ -124,6 +125,7 @@
     const items = e.isDir
       ? [
           { label: 'このフォルダをツリーの最上位にする', icon: 'folderOpen' as const, action: () => app.update('treeRoot', e.path) },
+          { label: 'このフォルダの中を検索', icon: 'search' as const, action: () => app.openSearch(e.path) },
           { separator: true },
           { label: '左側として選択', icon: 'left' as const, action: () => app.selectLeft(e.path) },
           {
@@ -208,8 +210,7 @@
 
 <nav class="tree" data-tour="tree" aria-label="フォルダツリー">
   <header>
-    <Icon name="folder" />
-    <h3>フォルダ</h3>
+    <LeftViews />
     <span class="sp"></span>
     <button class="btn subtle icon small" title="フォルダを開く" onclick={pickRoot}><Icon name="folderOpen" size={16} /></button>
     <button class="btn subtle icon small" title="最新の情報に更新" onclick={refreshAll} disabled={!root}><Icon name="refresh" size={16} /></button>
@@ -299,13 +300,8 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    padding: 8px 6px 8px 14px;
+    padding: 8px 6px 8px 8px;
     border-bottom: 1px solid var(--stroke2);
-  }
-  h3 {
-    margin: 0 0 0 4px;
-    font-size: 14px;
-    font-weight: 600;
   }
   .sp {
     flex: 1;

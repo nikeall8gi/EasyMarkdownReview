@@ -10,7 +10,8 @@ import { parentFolder, rootSha } from '../gitlabFolder';
 import { api, basename, dirname, displayPath, isGitlabPath, isTauri, isTourPath, parseGitlabDocPath, TOUR_PREFIX } from '../api';
 import type { LoadProgress } from '../progress';
 import type { CommitFilter } from '../commitFilter';
-import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME } from '../tourSample';
+import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME, TOUR_THEIRS, TOUR_THEIRS_NAME } from '../tourSample';
+import type { Merge3Pick } from '../diff/merge3';
 import { sampleMrThreads, SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE, sampleFolderResult } from '../gitlabSample';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
@@ -18,10 +19,11 @@ import { buildPatch, patchFileCount, patchFileName, type PatchFile, type PatchSi
 import { filesUnder } from '../patchFolder';
 import { eolCodes, repoRelPath, restoreEols } from '../patchSource';
 import { extMatches, folderExtOptions, type ExtFilter } from '../fileFilter';
+import { SEARCH_SAMPLE_ROOT, searchSample } from '../searchSample';
 import { initialCompareView, isMarkdownDoc } from '../compareView';
 import { isReviewFileFor, looksLikeReviewMarkdown, mergeImported, parseReviewMarkdown, type ImportTarget } from '../importMd';
 import { mrSourceName, toComments, type MrSource } from '../mrComments';
-import type { CommentAnchor, FolderCompareResult, FolderEntry, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabMrThread, GitLabTreeItem, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
+import type { CommentAnchor, SearchFile, SearchHit, SearchResult, FolderCompareResult, FolderEntry, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabMrThread, GitLabTreeItem, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
 import type { IconName } from '../icons';
 import { emptyReviewFilter, rowsFromMarkdown, rowsFromStored, type ReviewFilter, type ReviewRow, type ReviewSortKey } from '../reviewTable';
 import type { PreviewOptions } from '../../components/PreviewPane.svelte';
@@ -223,10 +225,59 @@ export interface ReviewTab {
   demo?: boolean;
 }
 
-export type Tab = CompareTab | PreviewTab | FolderTab | SelectTab | GitLabTab | ReviewTab;
+/** 3 者比較：元の版と、そこから別々に直した 2 つの版（自分・相手）を並べる */
+export interface Merge3Tab {
+  id: string;
+  kind: 'merge3';
+  title: string;
+  /** 左＝自分、中央＝元、右＝相手（WinMerge の 3 者比較と同じ並び） */
+  mine: DocState | null;
+  base: DocState | null;
+  theirs: DocState | null;
+  /** 変わった所だけを出す（変わっていない所は前後の数行を残して畳む） */
+  only: boolean;
+  /** 衝突で使う側（まとまりの番号 → 側）。マージ結果を作るときに使う */
+  picks: Record<number, Merge3Pick>;
+  version: number;
+  diffIndex: number;
+  diffCount: number;
+  /** ツアー用のサンプル（ファイルを読み書きしない） */
+  demo?: boolean;
+}
+
+export type Merge3Side = 'mine' | 'base' | 'theirs';
+export const MERGE3_LABEL: Record<Merge3Side, string> = { mine: '自分', base: '元', theirs: '相手' };
+
+export type Tab = CompareTab | PreviewTab | FolderTab | SelectTab | GitLabTab | ReviewTab | Merge3Tab;
 /** ツアーの手順で用意する画面 */
-export type TourNeed = 'compare' | 'preview' | 'reviews' | 'gitlab-file' | 'gitlab-free' | 'gitlab-mr' | 'gitlab-mr-notes' | 'gitlab-folder';
+export type TourNeed = 'compare' | 'preview' | 'reviews' | 'merge3' | 'gitlab-file' | 'gitlab-free' | 'gitlab-mr' | 'gitlab-mr-notes' | 'gitlab-folder';
 export type DocTab = CompareTab | PreviewTab;
+
+/** 左の欄の［検索］（フォルダの中の全文検索）。タブを切り替えても結果を残す */
+export interface SearchState {
+  /** 探すフォルダ（空ならフォルダツリーのフォルダ） */
+  root: string;
+  query: string;
+  caseSensitive: boolean;
+  wholeWord: boolean;
+  regexp: boolean;
+  ext: ExtFilter;
+  recursive: boolean;
+  result: SearchResult | null;
+  loading: boolean;
+  error: string;
+  progress: LoadProgress | null;
+  /** 閉じたファイル（パス） */
+  collapsed: string[];
+  /** 結果を出したときの条件（開いた文書の中で、同じ語を F3 で探せるように） */
+  ran: FindQuery | null;
+  /** 選んでいる一致（ファイルのパスと番号。番号が -1 ならファイルの行） */
+  sel: { path: string; i: number } | null;
+  /** 入力欄にフォーカスを移す合図 */
+  focus: number;
+  /** ツアー用のサンプル（PC のファイルを読まない） */
+  demo?: boolean;
+}
 
 export interface FindQuery {
   text: string;
@@ -359,6 +410,10 @@ class AppState {
   selectedCommentId = $state<string | null>(null);
   /** 右の欄の表示：コメント一覧か、表記チェックか */
   rightView = $state<'comments' | 'notation'>('comments');
+  /** 左の欄：フォルダツリーか、フォルダの中の検索か */
+  leftView = $state<'tree' | 'search'>('tree');
+  search = $state<SearchState>({ root: '', query: '', caseSensitive: false, wholeWord: false, regexp: false, ext: { mode: 'md', exts: '' }, recursive: true, result: null, loading: false, error: '', progress: null, collapsed: [], ran: null, sel: null, focus: 0 });
+  private searchJob = createGitLabJob();
   /** 表記チェック：比較のときに調べる側（既定は右＝新しい方） */
   notationSide = $state<'left' | 'right'>('right');
   /** 設定を開いたときに見せる章 */
@@ -606,12 +661,135 @@ class AppState {
     if (!this.settings.treeRoot && !isGitlabPath(doc.path)) this.update('treeRoot', dirname(doc.path));
   }
 
+  // ------------------------------------------------------------------ 3 者比較
+  /** 3 者比較を開く（足りない側は、画面で選ぶかドロップする） */
+  async openMerge3(mine: string | null = null, base: string | null = null, theirs: string | null = null) {
+    const [m, b, t] = await Promise.all([mine, base, theirs].map((p) => (p ? this.loadDoc(p) : Promise.resolve(null))));
+    const tab: Merge3Tab = { id: newId('m3'), kind: 'merge3', title: '', mine: m, base: b, theirs: t, only: true, picks: {}, version: 0, diffIndex: -1, diffCount: 0 };
+    tab.title = merge3Title(tab);
+    this.pushTab(tab);
+  }
+
+  /** 3 者比較の 1 つの側を入れ替える */
+  async setMerge3Side(id: string, side: Merge3Side, path: string) {
+    const doc = await this.loadDoc(path);
+    const t = this.tabs.find((x) => x.id === id);
+    if (!doc || t?.kind !== 'merge3') return;
+    t[side] = doc;
+    t.picks = {};
+    t.title = merge3Title(t);
+    t.version++;
+  }
+
+  /** 3 者比較の 2 つの側を入れ替える */
+  swapMerge3(id: string, a: Merge3Side, b: Merge3Side) {
+    const t = this.tabs.find((x) => x.id === id);
+    if (t?.kind !== 'merge3' || t.demo) return;
+    [t[a], t[b]] = [t[b], t[a]];
+    t.picks = {};
+    t.title = merge3Title(t);
+    t.version++;
+  }
+
   // ------------------------------------------------------------------ レビュー結果の一覧表
   /** レビュー結果の一覧表を開く（開いていればそこへ移る） */
   /** 表記チェック：右の欄を表記チェックにして開く */
   openNotationCheck() {
     this.rightView = 'notation';
     this.setPane('right', true);
+  }
+
+  /** 左の欄を［検索］にして開く（folder を指定すれば、そのフォルダの中を探す） */
+  openSearch(folder?: string) {
+    const s = this.search;
+    if (s.demo) this.endSearchDemo();
+    if (folder) {
+      if (folder !== s.root) s.result = null;
+      s.root = folder;
+    } else if (!s.root) s.root = this.settings.treeRoot;
+    this.leftView = 'search';
+    this.setPane('left', true);
+    s.focus++;
+  }
+
+  /** フォルダの中を探す（前の検索は中止する） */
+  async runSearch() {
+    const s = this.search;
+    if (s.demo) return this.toast('ツアー用のサンプルです（ファイルは読みません）', 'info', 2500);
+    if (!s.root) s.root = this.settings.treeRoot;
+    if (!s.root) return void (s.error = 'フォルダを開いてください');
+    if (!s.query.trim()) return void (s.error = '探す文字を入れてください');
+    const op = this.searchJob.start();
+    s.loading = true;
+    s.error = '';
+    s.progress = null;
+    s.sel = null;
+    const ran: FindQuery = { text: s.query, caseSensitive: s.caseSensitive, regexp: s.regexp, wholeWord: s.wholeWord };
+    try {
+      const r = await api.searchFolder(s.root, { query: s.query, caseSensitive: s.caseSensitive, wholeWord: s.wholeWord, regexp: s.regexp, ...folderExtOptions(s.ext), recursive: s.recursive }, op, (p) => {
+        if (this.searchJob.isCurrent(op)) s.progress = p;
+      });
+      if (!this.searchJob.isCurrent(op)) return;
+      s.result = { ...r, files: frozen(r.files) };
+      s.collapsed = [];
+      s.ran = ran;
+    } catch (e) {
+      if (!this.searchJob.isCurrent(op)) return;
+      s.error = String(e).replace(/^Error: /, '');
+    } finally {
+      if (this.searchJob.isCurrent(op)) {
+        this.searchJob.end(op);
+        s.loading = false;
+        s.progress = null;
+      }
+    }
+  }
+
+  /** 検索を中止する */
+  cancelSearch() {
+    if (this.searchJob.cancel()) {
+      this.search.loading = false;
+      this.search.progress = null;
+      this.toast('検索を中止しました', 'info', 2000);
+    }
+  }
+
+  /** 検索結果の一致を開き、その文字を選ぶ（プレビューだけの表示なら、ソースと並べて出す） */
+  async openSearchHit(f: SearchFile, h: SearchHit | null) {
+    const s = this.search;
+    s.sel = { path: f.path, i: h ? f.hits.indexOf(h) : -1 };
+    if (s.demo) {
+      // ツアー：サンプルの新しい版だけを開ける（ほかはサンプルの結果だけ）
+      if (f.path !== `${SEARCH_SAMPLE_ROOT}\\${TOUR_RIGHT_NAME}`) return this.toast('ツアー用のサンプルです', 'info', 2000);
+      this.tourPrepare('preview');
+    } else {
+      await this.openPreview(f.path);
+    }
+    const t = this.active;
+    if (t?.kind !== 'preview') return;
+    if (s.ran) this.lastFind = { ...s.ran };
+    const hit = h ?? f.hits[0];
+    if (!hit) return;
+    if (t.pview === 'preview') t.pview = 'split';
+    // 表示を切り替えたときは、ソースの画面ができるのを待つ
+    for (let i = 0; i < 20 && !this.controller()?.revealRange; i++) await new Promise((r) => setTimeout(r, 50));
+    this.controller()?.revealRange?.('single', hit.line, hit.col, hit.col + hit.len);
+  }
+
+  /** ツアー：サンプルの検索結果を出す（PC のファイルは読まない） */
+  showSearchDemo() {
+    const s = this.search;
+    if (s.demo) return;
+    this.searchBackup = { ...$state.snapshot(s), result: s.result } as SearchState;
+    Object.assign(s, { query: 'Markdown', root: SEARCH_SAMPLE_ROOT, caseSensitive: false, wholeWord: false, regexp: false, result: searchSample(), loading: false, error: '', progress: null, collapsed: [], sel: null, ran: { text: 'Markdown', caseSensitive: false, regexp: false, wholeWord: false }, demo: true });
+  }
+  private searchBackup: SearchState | null = null;
+  endSearchDemo() {
+    if (!this.search.demo) return;
+    const b = this.searchBackup;
+    this.searchBackup = null;
+    if (b) Object.assign(this.search, { ...b, demo: false });
+    else this.search.demo = false;
   }
 
   /** 設定を、指定した章で開く */
@@ -1041,6 +1219,16 @@ class AppState {
     }
     if (t.kind === 'select') return;
     if (t.kind === 'reviews') return this.loadReviewTable(t.id);
+    if (t.kind === 'merge3') {
+      if (t.demo) return;
+      for (const side of ['mine', 'base', 'theirs'] as const) {
+        const d = t[side];
+        if (d) t[side] = (await this.loadDoc(d.path)) ?? d;
+      }
+      t.picks = {};
+      t.version++;
+      return this.toast('ファイルを再読み込みしました', 'success', 2000);
+    }
     if (t.kind === 'gitlab') {
       t.version++;
       return;
@@ -1115,7 +1303,7 @@ class AppState {
 
   // ------------------------------------------------------------------ ツアー用サンプル
   /** ツアーで開いたタブと、ツアー開始時に表示していたタブ */
-  private tourCtx: { prev: string | null; created: string[] } | null = null;
+  private tourCtx: { prev: string | null; created: string[]; left: 'tree' | 'search' } | null = null;
 
   /**
    * ツアーの手順に必要な画面を用意する。比較・プレビュー・GitLab 画面を開いていなければ、
@@ -1123,7 +1311,7 @@ class AppState {
    * 戻り値：サンプルを使って表示しているか
    */
   tourPrepare(need: TourNeed | undefined): boolean {
-    if (!this.tourCtx) this.tourCtx = { prev: this.activeId, created: [] };
+    if (!this.tourCtx) this.tourCtx = { prev: this.activeId, created: [], left: this.leftView };
     const ctx = this.tourCtx;
     const a = this.active;
     if (need === 'compare') {
@@ -1143,6 +1331,19 @@ class AppState {
       if (!t) {
         const doc = tourDoc(TOUR_RIGHT_NAME, TOUR_RIGHT);
         t = { id: newId('pv'), kind: 'preview', title: `サンプル：${doc.name}`, doc, pview: 'preview', reviewKey: '', comments: [], diffIndex: -1, diffCount: 0, version: 0, demo: true };
+        this.tabs.push(t);
+        ctx.created.push(t.id);
+      }
+      this.activeId = t.id;
+      return true;
+    }
+    if (need === 'merge3') {
+      // 3 者比較のサンプル（元＝旧、自分＝新、相手＝別に直したもの）
+      if (a?.kind === 'merge3' && a.mine && a.base && a.theirs) return !!a.demo;
+      let t = this.tabs.find((x) => x.kind === 'merge3' && x.demo) as Merge3Tab | undefined;
+      if (!t) {
+        t = { id: newId('m3'), kind: 'merge3', title: '', mine: tourDoc(TOUR_RIGHT_NAME, TOUR_RIGHT), base: tourDoc(TOUR_LEFT_NAME, TOUR_LEFT), theirs: tourDoc(TOUR_THEIRS_NAME, TOUR_THEIRS), only: true, picks: {}, version: 0, diffIndex: -1, diffCount: 0, demo: true };
+        t.title = `サンプル：${merge3Title(t)}`;
         this.tabs.push(t);
         ctx.created.push(t.id);
       }
@@ -1234,10 +1435,14 @@ class AppState {
 
   /** ツアーを終えたら、ツアーで開いたタブを閉じて元のタブへ戻る */
   tourCleanup() {
+    // 検索のサンプルの結果を消して、前の検索を戻す
+    this.endSearchDemo();
     const ctx = this.tourCtx;
     this.tourCtx = null;
+    // 左の欄は、ツアーを始めたときの表示に戻す
+    if (ctx) this.leftView = ctx.left;
     const created = new Set(ctx?.created ?? []);
-    for (const t of this.tabs) if ((isDocTab(t) || t.kind === 'gitlab' || t.kind === 'folder' || t.kind === 'reviews') && t.demo) created.add(t.id);
+    for (const t of this.tabs) if ((isDocTab(t) || t.kind === 'gitlab' || t.kind === 'folder' || t.kind === 'reviews' || t.kind === 'merge3') && t.demo) created.add(t.id);
     if (created.size === 0) return;
     this.tabs = this.tabs.filter((t) => !created.has(t.id));
     for (const id of created) this.controllers.delete(id);
@@ -1278,10 +1483,25 @@ class AppState {
     }
   }
 
-  async handleDrop(paths: string[], targetSide: 'left' | 'right' | null) {
+  async handleDrop(paths: string[], targetSide: 'left' | 'right' | Merge3Side | null) {
     if (paths.length === 0) return;
-    const kinds = await Promise.all(paths.slice(0, 2).map((p) => api.pathKind(p)));
+    const kinds = await Promise.all(paths.slice(0, 3).map((p) => api.pathKind(p)));
     const t = this.active;
+    // 3 者比較：ドロップした欄（または空いている欄）へ入れる
+    if (t?.kind === 'merge3' && !t.demo && kinds.every((k) => k === 'file')) {
+      const sides = ['mine', 'base', 'theirs'] as const;
+      const at = sides.find((s) => s === targetSide);
+      if (at) return this.setMerge3Side(t.id, at, paths[0]);
+      const empty = sides.filter((s) => !t[s]);
+      for (let i = 0; i < Math.min(paths.length, empty.length); i++) await this.setMerge3Side(t.id, empty[i], paths[i]);
+      if (empty.length) return;
+    }
+    // 3 つのファイル：3 者比較（左＝自分・中央＝元・右＝相手。違えば画面で入れ替える）
+    if (paths.length === 3 && kinds.every((k) => k === 'file')) {
+      await this.openMerge3(paths[0], paths[1], paths[2]);
+      return this.toast('3 者比較で開きました。左・中央・右の並びが違うときは、見出しの［入れ替え］で直せます', 'info', 6000);
+    }
+    if (targetSide !== 'left' && targetSide !== 'right') targetSide = null;
     // 「ファイルまたはフォルダの選択」画面：ドロップした欄（または空いている欄）へ入れる
     if (t?.kind === 'select') {
       if (paths.length >= 2) [t.left, t.right] = [paths[0], paths[1]];
@@ -1750,6 +1970,11 @@ function sampleGitLabTab(): GitLabTab {
     heads: structuredClone(SAMPLE_HEADS),
     demo: true,
   };
+}
+
+function merge3Title(t: Merge3Tab): string {
+  const name = t.base?.name ?? t.mine?.name ?? t.theirs?.name;
+  return name ? `3 者比較：${name}` : '3 者比較';
 }
 
 function tourDoc(name: string, text: string): DocState {

@@ -12,6 +12,7 @@ pub mod gitlab;
 pub mod limits;
 pub mod netpolicy;
 pub mod paths;
+pub mod search;
 pub mod shell;
 pub mod sources;
 pub mod store;
@@ -71,6 +72,7 @@ pub fn run() {
             commands::list_dir,
             commands::path_kind,
             commands::compare_folders,
+            commands::search_folder,
             commands::join_rel_path,
             commands::pick_paths,
             commands::load_settings,
@@ -82,6 +84,7 @@ pub fn run() {
             commands::export_markdown,
             commands::export_csv,
             commands::export_patch,
+            commands::save_text_as,
             commands::read_file_bytes,
             commands::encode_text,
             commands::get_selected_left,

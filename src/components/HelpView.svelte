@@ -67,6 +67,7 @@
       ['Ctrl + 0', '文字サイズを元に戻す'],
       ['Ctrl + O / Ctrl + N', 'ファイルまたはフォルダを選択して比較'],
       ['Ctrl + Shift + G', 'GitLab から開く（コミットの比較・マージリクエスト）'],
+      ['Ctrl + Shift + F', 'フォルダの中を検索'],
       ['Alt + F / E / V / T / H', 'メニュー（ファイル / 編集 / 表示 / ツール / ヘルプ）'],
       ['Ctrl + Shift + P', 'プレビューを別ウィンドウで開く'],
       ['Ctrl + B / Ctrl + Shift + M', 'フォルダツリー / コメント一覧の表示切替'],
@@ -107,6 +108,7 @@
         ['前回の指摘が直ったか確かめたい', '旧と新を比較し、一覧の取り込みボタンで前回の md を読み込む'],
         ['全文書の指摘を 1 つの表にまとめたい', 'ツールの［レビュー結果の一覧表］で集めて、CSV に出力'],
         ['表記ゆれを見つけたい', 'コメント一覧の［表記チェック］、押すとその文字へ移動'],
+        ['リンクや画像の切れを見つけたい', '［表記チェック］にリンク切れも出る、ファイルと見出しを確かめる'],
         ['社内の言い換えを登録したい', '設定の［表記チェック］の辞書に「誤 → 正」を 1 行ずつ'],
         ['書き出した md をどこに置くか決めたい', '設定 →「過去の指摘」で保存・検索するフォルダを指定'],
         ['差分を patch で渡したい', 'ツール バーの下矢印（差分を patch で出力）、▾ で β の機能'],
@@ -154,6 +156,8 @@
         ['エラーの詳しい内容を見たい', '設定 →「バージョン情報」の「エラーログ」（PC 内だけ、送信しない）'],
         ['タブの並びを変えたい', 'タブをドラッグ、右クリックの［左へ移動］［右へ移動］でも'],
         ['動作が重いときは', '点滅を「点滅しない」に、「同じ行を折りたたむ」をオンに'],
+        ['フォルダの中の文字を探したい', '左の欄の［検索］（Ctrl+Shift+F）、押すとその場所が開く'],
+        ['2 人が別々に直した資料を見比べたい', '開く →［3 者比較］で元・自分・相手を並べる'],
       ],
     },
   ];
@@ -241,6 +245,13 @@
             </div>
           </div>
           <div class="tip card">
+            <Icon name="search" size={20} />
+            <div>
+              <span class="ttl">フォルダの中を検索</span>
+              <span>左の欄の［検索］で md を文字で探す（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>）</span>
+            </div>
+          </div>
+          <div class="tip card">
             <Icon name="sparkle" size={20} />
             <div>
               <span class="ttl">画面ツアー</span>
@@ -315,6 +326,16 @@
             </ul>
           </div>
           <div class="lg card">
+            <h3><Icon name="merge" />3 者比較</h3>
+            <div class="m3demo" aria-hidden="true">
+              <span class="m3c" style="--c:#0f6cbd">自分</span><span class="m3c" style="--c:#616161">元</span><span class="m3c" style="--c:#107c10">相手</span>
+            </div>
+            <ul class="pts">
+              <li><span class="m3k" style="--c:#0f6cbd">青</span>自分だけ・<span class="m3k" style="--c:#107c10">緑</span>相手だけ・<span class="m3k" style="--c:#d13438">赤</span>衝突</li>
+              <li>衝突は使う側を選び、［マージ結果］で保存</li>
+            </ul>
+          </div>
+          <div class="lg card">
             <h3><Icon name="columns" />ソースと並べる</h3>
             <div class="lgrow">
               <SettingsArt name="sync" />
@@ -378,7 +399,7 @@
           <div class="tip card"><Icon name="user" size={20} /><div><span class="ttl">記入者名</span><span>既定は Windows のログイン名</span></div></div>
           <div class="tip card"><Icon name="import" size={20} /><div><span class="ttl">過去の指摘を取り込む</span><span>書き出した md を一覧の <Icon name="import" size={12} /> から読み戻す</span></div></div>
           <div class="tip card"><Icon name="table" size={20} /><div><span class="ttl">一覧表にまとめる</span><span>全文書の指摘を一覧の <Icon name="table" size={12} /> から表にし CSV に出力</span></div></div>
-          <div class="tip card"><Icon name="notation" size={20} /><div><span class="ttl">表記チェック</span><span>表記ゆれ・全角英数字を見つけてコメントに</span></div></div>
+          <div class="tip card"><Icon name="notation" size={20} /><div><span class="ttl">表記チェック</span><span>表記ゆれ・リンク切れを見つけてコメントに</span></div></div>
           <div class="tip card"><Icon name="tag" size={20} /><div><span class="ttl">分類は自由に</span><span>名前と色は設定で変えられる</span></div></div>
         </div>
       {:else if cur === 'gitlab'}
@@ -712,6 +733,30 @@
   }
   .orange {
     color: var(--mmchg);
+  }
+  .m3demo {
+    display: flex;
+    gap: 4px;
+    margin: 4px 0 8px;
+    font-size: 12px;
+  }
+  .m3c {
+    flex: 1;
+    padding: 4px 0;
+    border-radius: 4px;
+    text-align: center;
+    font-weight: 600;
+    color: #fff;
+    background: var(--c);
+  }
+  .m3k {
+    display: inline-block;
+    margin-right: 2px;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--c) 16%, transparent);
+    color: var(--c);
+    font-weight: 600;
   }
   .mmdemo {
     display: flex;
