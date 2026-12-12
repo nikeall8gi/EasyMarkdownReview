@@ -767,6 +767,14 @@
         v.focus();
       },
       revealComment: reveal,
+      revealRange(side, line, from, to) {
+        if (!mv) return;
+        const view = side === 'left' ? mv.a : mv.b;
+        const l = view.state.doc.line(Math.min(Math.max(1, line), view.state.doc.lines));
+        const a = l.from + Math.min(from, l.length);
+        view.dispatch({ selection: { anchor: a, head: l.from + Math.min(to, l.length) }, effects: EditorView.scrollIntoView(a, { y: 'center' }) });
+        view.focus();
+      },
       scrollToLine,
       commentAtCursor: () => (mv ? anchorOf(lastFocused ?? mv.b) : null),
       selectAll() {

@@ -227,6 +227,7 @@
         items: [
           { label: '設定…', shortcut: 'Ctrl+,', action: () => actions.openSettings('general') },
           { label: 'レビュー結果の一覧表', action: () => app.openReviewTable() },
+          { label: '表記チェック', disabled: !doc, action: () => app.openNotationCheck() },
           { separator: true },
           {
             label: '空白の扱い',

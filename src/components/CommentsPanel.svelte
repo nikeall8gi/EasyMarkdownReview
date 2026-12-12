@@ -6,6 +6,7 @@
   import { api } from '../lib/api';
   import { isGitLabSource } from '../lib/mrComments';
   import Icon from './Icon.svelte';
+  import NotationPanel from './NotationPanel.svelte';
 
   let filterCat = $state<string>('all');
   let filterStatus = $state<'all' | 'open' | 'done'>('all');
@@ -107,16 +108,23 @@
 
 <aside class="panel" data-tour="comments">
   <header>
-    <Icon name="comment" />
-    <h3>コメント</h3>
-    {#if tab}<span class="badge">{tab.comments.length}</span>{/if}
-    {#if openCount}<span class="badge open" title="未対応">未対応 {openCount}</span>{/if}
+    <div class="views" role="tablist" aria-label="右の欄の表示">
+      <button class="vt" class:on={app.rightView === 'comments'} role="tab" aria-selected={app.rightView === 'comments'} onclick={() => (app.rightView = 'comments')}>
+        <Icon name="comment" size={16} />コメント{#if tab}<span class="badge">{tab.comments.length}</span>{/if}
+      </button>
+      <button class="vt" class:on={app.rightView === 'notation'} role="tab" aria-selected={app.rightView === 'notation'} title="表記ゆれ・全角英数字・半角カナなどを調べる" data-tour="notation-tab" onclick={() => (app.rightView = 'notation')}>
+        <Icon name="notation" size={16} />表記チェック
+      </button>
+    </div>
+    {#if openCount && app.rightView === 'comments'}<span class="badge open" title="未対応">未対応 {openCount}</span>{/if}
     <span class="sp"></span>
     <button class="btn subtle icon small" title="閉じる (Ctrl+Shift+M)" onclick={() => app.setPane('right', false)}><Icon name="close" size={16} /></button>
   </header>
 
   {#if !tab}
     <div class="empty muted">比較またはプレビューを開くと、ここにコメントが表示されます。</div>
+  {:else if app.rightView === 'notation'}
+    <NotationPanel {tab} />
   {:else}
     <div class="filters">
       <div class="chips">
@@ -205,13 +213,46 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 8px 8px 14px;
+    padding: 8px 8px 8px 8px;
     border-bottom: 1px solid var(--stroke2);
   }
-  h3 {
-    margin: 0;
-    font-size: 14px;
+  .views {
+    display: flex;
+    gap: 2px;
+    min-width: 0;
+  }
+  .vt {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    color: var(--fg2);
+    white-space: nowrap;
+    cursor: pointer;
+    position: relative;
+  }
+  .vt:hover {
+    background: var(--bg-hover, var(--bg1));
+  }
+  .vt.on {
+    color: var(--fg1);
     font-weight: 600;
+  }
+  .vt.on::after {
+    content: '';
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: -9px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--brand);
   }
   .badge.open {
     background: color-mix(in srgb, #f2610c 18%, transparent);

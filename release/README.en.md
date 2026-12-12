@@ -202,6 +202,23 @@ Collect the comments from many documents into one table, for wrapping up a revie
 - **［CSV 出力…］ (Export CSV)** saves the rows shown as a CSV file that Excel can open.
 - Double-click a row to open the document and select that comment. Files opened from GitLab cannot be reopened.
 
+### Notation check
+
+The app finds small, recurring issues such as inconsistent spellings and full-width letters. It runs only on your PC and sends nothing.
+
+![Notation check](images/notation-check.svg)
+
+- Click **［表記チェック］ (Notation check)** above the comment list, or use **［ツール］ (Tools) → ［表記チェック］**. In a comparison the right (new) side is checked, and you can switch to the left (old) side.
+- What is checked
+  - **Inconsistent spellings**: when a document mixes forms such as 「サーバ」 and 「サーバー」, or 「全て」 and 「すべて」, it suggests the more common one. Nothing is shown if only one form is used.
+  - **Punctuation**: when 「、」 and 「，」, or 「。」 and 「．」 are mixed.
+  - **Full-width letters and digits** and **half-width katakana**: 「ＡＢＣ１２３」 becomes half-width, 「ｶﾀｶﾅ」 becomes full-width.
+  - **Dictionary**: add one "wrong → right" pair per line under ［表記チェック］ in the settings, and the app always reports them. Use it for your organization's preferred terms.
+- Code (\`…\` and code blocks), URLs, link targets and HTML comments are not checked.
+- Click an item to list where it occurs, then click a place to **select that text and jump to its line**. In the preview-only view it jumps to the paragraph.
+- The button at the right, or **［すべてコメントにする］ (Add all as comments)**, adds one 「誤字脱字」 (typo) comment per place. Places already commented get a ✓ and are never added twice.
+- The results update as soon as you edit the document.
+
 ## 8. Find, replace, bookmarks and go to line
 
 | Action | Key | Description |
@@ -446,6 +463,10 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.12.0 (December 2026)
+
+- Added the **notation check**. It finds inconsistent spellings, full-width letters and digits, half-width katakana, mixed punctuation and dictionary terms, and jumps to the text when clicked. You can also add them as comments in one go
 
 ### 1.11.0 (December 2026)
 

@@ -37,6 +37,7 @@
     { ch: 'コメント', sel: '[data-tour="comment"]', title: 'コメントを追加', text: '本文を右クリック →「コメントを追加」でも書けます。', need: 'compare' },
     { sel: '[data-tour="comments"]', pane: 'right', title: 'コメント一覧', text: 'ダブルクリックで対応状況と対応内容を記入します。下のボタンで md に書き出せます。', need: 'compare' },
     { sel: '[data-tour="comment-import"]', pane: 'right', title: '過去の指摘を取り込む', text: '書き出した md を読み戻して、前回の指摘を旧か新に付けます。直っていたら対応済みにします。', need: 'compare' },
+    { sel: '[data-tour="notation"]', pane: 'right', title: '表記チェック', text: '表記ゆれ・全角英数字・半角カナを見つけます。押すとその文字へ、まとめてコメントにも。', need: 'compare' },
     { sel: '[data-tour="review-table"]', title: 'レビュー結果の一覧表', text: 'すべての文書のコメントを 1 つの表に。絞り込んで CSV に出力、ダブルクリックで文書へ。', need: 'reviews' },
     { ch: 'GitLab', sel: '[data-tour="gitlab-projlist"]', title: 'GitLab：プロジェクトを選ぶ', text: '［一覧］を押すと、参加しているプロジェクトから選べます。', need: 'gitlab-file' },
     { sel: '[data-tour="gitlab-file-area"]', title: 'GitLab：ファイル比較', text: 'Ctrl+Shift+G で開き、ファイルとコミットを選んで［比較］。新しいコミットは［更新］で取得。', need: 'gitlab-file' },
@@ -78,6 +79,8 @@
     let tries = 0;
     const pane = steps[i].pane;
     untrack(() => !pane && (app.peek = null));
+    // 右の欄：表記チェックの手順だけ表記チェックを、ほかはコメント一覧を見せる
+    if (pane === 'right') untrack(() => (app.rightView = steps[i].sel.includes('notation') ? 'notation' : 'comments'));
     const find = () => {
       if (my !== seq || app.tourStep !== i) return;
       if (pane) app.setPane(pane, true);

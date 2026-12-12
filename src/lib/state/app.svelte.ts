@@ -266,6 +266,8 @@ export interface ViewController {
   replace?(q: FindQuery, replacement: string, all: boolean): number;
   goToLine?(line: number): void;
   revealComment?(c: ReviewComment): void;
+  /** 行の中の文字を選んで、画面の中央に出す（表記チェックから） */
+  revealRange?(side: Side, line: number, from: number, to: number): void;
   /** 指定した側の行が画面中央に来るようにスクロールする（ポップアップ・下ペインとの連動） */
   scrollToLine?(side: Side, line: number): void;
   commentAtCursor?(): CommentAnchor | null;
@@ -355,6 +357,12 @@ class AppState {
   loads = $state<Record<string, { label: string; p: LoadProgress | null; cancel?: () => void }>>({});
   previewZoom = $state(100);
   selectedCommentId = $state<string | null>(null);
+  /** 右の欄の表示：コメント一覧か、表記チェックか */
+  rightView = $state<'comments' | 'notation'>('comments');
+  /** 表記チェック：比較のときに調べる側（既定は右＝新しい方） */
+  notationSide = $state<'left' | 'right'>('right');
+  /** 設定を開いたときに見せる章 */
+  settingsSection = $state('general');
   ready = $state(false);
   systemDark = $state(false);
 
@@ -600,6 +608,18 @@ class AppState {
 
   // ------------------------------------------------------------------ レビュー結果の一覧表
   /** レビュー結果の一覧表を開く（開いていればそこへ移る） */
+  /** 表記チェック：右の欄を表記チェックにして開く */
+  openNotationCheck() {
+    this.rightView = 'notation';
+    this.setPane('right', true);
+  }
+
+  /** 設定を、指定した章で開く */
+  openSettings(section = 'general') {
+    this.settingsSection = section;
+    this.overlay = 'settings';
+  }
+
   openReviewTable() {
     const existing = this.tabs.find((t) => t.kind === 'reviews' && !t.demo);
     if (existing) return this.activate(existing.id);

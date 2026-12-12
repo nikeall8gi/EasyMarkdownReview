@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="300" viewBox="0 0 1000 300" role="img" aria-labelledby="t d">
+  <title id="t">表記チェック（表記ゆれ・全角英数字・半角カナ・句読点・辞書）</title>
+  <desc id="d">左に文書。「サーバー」が 2 か所、「サーバ」が 1 か所ある。右のコメント一覧を［表記チェック］に切り替えると「サーバ → サーバー」などが並ぶ。押すとその文字を選んで行へ移り、［コメントにする］で誤字脱字のコメントを付ける</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", sans-serif; fill: #242424; }
+      .h { font-size: 15px; font-weight: 700; }
+      .s { font-size: 13px; }
+      .xs { font-size: 12px; fill: #616161; }
+      .b { font-size: 13px; font-weight: 700; }
+      .k { font-size: 12px; font-weight: 600; fill: #0f6cbd; }
+      .tag { font-size: 11px; font-weight: 600; }
+    </style>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0f6cbd"/></marker>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-opacity="0.14"/></filter>
+  </defs>
+  <rect width="1000" height="300" fill="#f5f5f5"/>
+
+  <!-- 文書 -->
+  <g filter="url(#sh)"><rect x="24" y="24" width="500" height="252" rx="8" fill="#fff"/></g>
+  <text x="40" y="52" class="h">運用手順書.md</text>
+  <g class="s">
+    <text x="40" y="88" fill="#8a8a8a">5</text><text x="64" y="88">サーバーは毎日再起動します。サーバーの管理者は…</text>
+    <rect x="34" y="104" width="480" height="26" fill="#fff4ce"/>
+    <text x="40" y="122" fill="#8a8a8a">6</text><rect x="62" y="107" width="48" height="20" fill="#ffd966"/><text x="64" y="122">サーバ名は server01 とします。</text>
+    <text x="40" y="156" fill="#8a8a8a">10</text><text x="64" y="156">申し込みは２営業日以内に処理します．</text>
+    <text x="40" y="190" fill="#8a8a8a">12</text><text x="64" y="190">詳しくはﾌｫｰﾑの説明を参照してください。</text>
+  </g>
+  <text x="40" y="240" class="xs">コード（`…`）と URL は調べない・PC の中だけで動く</text>
+
+  <path d="M612 120 C 570 120, 560 118, 520 118" fill="none" stroke="#0f6cbd" stroke-width="2" marker-end="url(#ar)"/>
+  <text x="530" y="104" class="k">押すと移動</text>
+
+  <!-- 表記チェック -->
+  <g filter="url(#sh)"><rect x="612" y="24" width="364" height="252" rx="8" fill="#fff"/></g>
+  <text x="630" y="52" class="s" fill="#616161">コメント</text><text x="706" y="52" class="b">表記チェック</text>
+  <rect x="704" y="60" width="92" height="2" fill="#0f6cbd"/>
+  <g class="s">
+    <rect x="626" y="76" width="336" height="30" rx="5" fill="#fff" stroke="#e0e0e0"/>
+    <rect x="636" y="83" width="56" height="17" rx="8" fill="#fbe5d6"/><text x="642" y="96" class="tag" fill="#b5470d">表記ゆれ</text>
+    <text x="702" y="96" fill="#8a8a8a" text-decoration="line-through">サーバ</text><text x="752" y="96">→</text><text x="770" y="96" font-weight="700">サーバー</text>
+    <rect x="626" y="112" width="336" height="30" rx="5" fill="#fff" stroke="#e0e0e0"/>
+    <rect x="636" y="119" width="44" height="17" rx="8" fill="#f0f0f0"/><text x="642" y="132" class="tag" fill="#616161">句読点</text>
+    <text x="702" y="132" fill="#8a8a8a">．</text><text x="722" y="132">→</text><text x="740" y="132" font-weight="700">。</text>
+    <rect x="626" y="148" width="336" height="30" rx="5" fill="#fff" stroke="#e0e0e0"/>
+    <rect x="636" y="155" width="70" height="17" rx="8" fill="#f0f0f0"/><text x="642" y="168" class="tag" fill="#616161">全角英数字</text>
+    <text x="716" y="168" fill="#8a8a8a">２</text><text x="736" y="168">→</text><text x="754" y="168" font-weight="700">2</text>
+    <rect x="626" y="184" width="336" height="30" rx="5" fill="#fff" stroke="#e0e0e0"/>
+    <rect x="636" y="191" width="56" height="17" rx="8" fill="#f0f0f0"/><text x="642" y="204" class="tag" fill="#616161">半角カナ</text>
+    <text x="702" y="204" fill="#8a8a8a">ﾌｫｰﾑ</text><text x="740" y="204">→</text><text x="758" y="204" font-weight="700">フォーム</text>
+  </g>
+  <rect x="626" y="230" width="336" height="32" rx="4" fill="#0f6cbd"/><text x="730" y="251" class="s" fill="#fff" font-weight="600">すべてコメントにする</text>
+</svg>

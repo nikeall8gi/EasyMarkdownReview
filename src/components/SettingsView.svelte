@@ -11,6 +11,14 @@
   import Icon from './Icon.svelte';
   import FontPicker from './FontPicker.svelte';
   import SettingsArt from './SettingsArt.svelte';
+  import { parseDictionary } from '../lib/notation';
+
+  const NOTATION_SWITCHES = [
+    { k: 'variants', label: '表記ゆれ', sub: '「サーバ」と「サーバー」が混ざっていれば、多い方に揃える' },
+    { k: 'punctuation', label: '句読点のゆれ', sub: '「、」と「，」など、句読点の書き方が混ざっているとき' },
+    { k: 'fullwidthAlnum', label: '全角英数字', sub: '「ＡＢＣ１２３」を半角に' },
+    { k: 'halfwidthKana', label: '半角カナ', sub: '「ｶﾀｶﾅ」を全角に' },
+  ] as const;
 
   let { initialSection = 'general' }: { initialSection?: string } = $props();
 
@@ -18,6 +26,7 @@
     { id: 'general', label: '一般', icon: 'user' },
     { id: 'categories', label: 'コメント分類', icon: 'tag' },
     { id: 'reviews', label: '過去の指摘', icon: 'import' },
+    { id: 'notation', label: '表記チェック', icon: 'notation' },
     { id: 'display', label: '表示・フォント', icon: 'font' },
     { id: 'compare', label: '比較', icon: 'compare' },
     { id: 'patch', label: 'patch', icon: 'export' },
@@ -337,6 +346,25 @@
               <option value="right">右（新）に付ける</option>
             </select>
           </div>
+        </div>
+      </section>
+      {/if}
+
+      <!-- 表記チェック -->
+      {#if current === 'notation'}
+      <section id="set-notation">
+        <h3>表記チェック</h3>
+        <p class="desc">コメント一覧の［表記チェック］で調べる項目　コードと URL は調べません</p>
+        {#each NOTATION_SWITCHES as sw (sw.k)}
+          <div class="row">
+            <div class="lbl"><strong>{sw.label}</strong><span>{sw.sub}</span></div>
+            <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.notation[sw.k]} onchange={save} /><span>{s.notation[sw.k] ? 'オン' : 'オフ'}</span></label></div>
+          </div>
+        {/each}
+        <div class="row stack">
+          <div class="lbl"><strong>辞書</strong><span>1 行に「誤 → 正」　文書に出れば必ず知らせます　# で始まる行はメモ</span></div>
+          <textarea class="input dict" rows="7" spellcheck="false" placeholder={'例）\nレビュ → レビュー\n下記 → 以下\nログイン → サインイン'} bind:value={s.notation.dictionary} onchange={save} aria-label="表記の辞書"></textarea>
+          <span class="muted small">登録 {parseDictionary(s.notation.dictionary).length} 件</span>
         </div>
       </section>
       {/if}
@@ -976,6 +1004,14 @@
     line-height: 1.8;
   }
   /* 絵で選ぶカード */
+  .dict {
+    width: 100%;
+    min-height: 120px;
+    resize: vertical;
+    font-family: var(--font-code);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
   .row.stack {
     flex-direction: column;
     align-items: stretch;
