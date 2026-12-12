@@ -20,6 +20,7 @@
       return `項目: ${n}${n < r.entries.length ? ` / ${r.entries.length}` : ''}${same}`;
     }
     if (t.kind === 'select') return 'ファイルまたはフォルダを選択してください';
+    if (t.kind === 'reviews') return t.rows ? `コメント ${t.rows.length} 件` : '';
     if (t.kind === 'gitlab') return 'GitLab：ファイルの履歴、またはマージリクエストを選んで比較します';
     if (t.kind === 'compare') {
       if (!t.left || !t.right) return '比較するファイルを指定してください';

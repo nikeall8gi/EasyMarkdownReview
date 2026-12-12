@@ -4,7 +4,7 @@
   import Icon from './Icon.svelte';
   import { dropSlot } from '../lib/tabOrder';
 
-  const icon = (t: Tab): IconName => (t.kind === 'compare' ? 'compare' : t.kind === 'folder' ? 'folderCompare' : t.kind === 'select' ? 'folderOpen' : t.kind === 'gitlab' ? 'branch' : 'book');
+  const icon = (t: Tab): IconName => (t.kind === 'compare' ? 'compare' : t.kind === 'folder' ? 'folderCompare' : t.kind === 'select' ? 'folderOpen' : t.kind === 'gitlab' ? 'branch' : t.kind === 'reviews' ? 'table' : 'book');
 
   function menu(e: MouseEvent, t: Tab) {
     e.preventDefault();

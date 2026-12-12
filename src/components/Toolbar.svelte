@@ -31,6 +31,7 @@
       { separator: true },
       { label: 'フォルダをツリーに開く…', icon: 'folderOpen', action: openFolder },
       { label: 'GitLab から開く（コミットの比較・マージリクエスト）…', icon: 'branch', shortcut: 'Ctrl+Shift+G', action: () => app.openGitLab() },
+      { label: 'レビュー結果の一覧表', icon: 'table', action: () => app.openReviewTable() },
       { separator: true },
       {
         label: '最近使ったファイル',

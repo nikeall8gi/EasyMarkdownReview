@@ -226,6 +226,7 @@
         key: 'T',
         items: [
           { label: '設定…', shortcut: 'Ctrl+,', action: () => actions.openSettings('general') },
+          { label: 'レビュー結果の一覧表', action: () => app.openReviewTable() },
           { separator: true },
           {
             label: '空白の扱い',

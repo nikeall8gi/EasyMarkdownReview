@@ -189,6 +189,19 @@ Read an exported file (`名前_レビュー_日付.md`, i.e. name_review_date.md
 - The same comment is never imported twice. Importing again updates **only the status and the response** from the file, so if someone edits the 状態 (Status) and 対応 (Response) columns of the table directly, those changes are picked up.
 - In Settings → ［過去の指摘］ (Earlier comments) you can choose to **search automatically when a file is opened**, the **folder to save to and search** (also where exports are saved), and **which side to attach to in a comparison**.
 
+### Review results table
+
+Collect the comments from many documents into one table, for wrapping up a review meeting or reporting.
+
+![Review results table](images/review-table.svg)
+
+- Open it from **［ツール］ (Tools) → ［レビュー結果の一覧表］ (Review results table)**, from the ▾ of ［開く］ (Open) on the toolbar, or with the table button below the comment list.
+- **［この PC のコメント］ (Comments on this PC)**: collects the comments written on this PC, from every document.
+- **［フォルダのレビュー md］ (Review files in a folder)**: collects the exported `名前_レビュー_日付.md` files from the folder you choose. When the same document was exported several times, the newest file is used.
+- Filter by status, category, author or text, and click a column heading to sort.
+- **［CSV 出力…］ (Export CSV)** saves the rows shown as a CSV file that Excel can open.
+- Double-click a row to open the document and select that comment. Files opened from GitLab cannot be reopened.
+
 ## 8. Find, replace, bookmarks and go to line
 
 | Action | Key | Description |
@@ -428,6 +441,10 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.10.0 (December 2026)
+
+- Added the **review results table**. It collects the comments on this PC, or the review files in a folder, into one table that you can filter and export as CSV. Double-click a row to open the document
 
 ### 1.9.1 (December 2026)
 

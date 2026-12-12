@@ -69,6 +69,7 @@ export const api = {
   saveSettings: (settings: unknown) => invoke<void>('save_settings', { settings }),
   defaultUserName: () => invoke<string>('default_user_name'),
   loadReview: (key: string) => invoke<Partial<ReviewData>>('load_review', { key }),
+  listReviews: () => invoke<Partial<ReviewData>[]>('list_reviews'),
   saveReview: (key: string, data: ReviewData) => invoke<void>('save_review', { key, data }),
   exportMarkdown: (defaultName: string, content: string, defaultDir: string | null = null) => invoke<string | null>('export_markdown', { defaultName, content, defaultDir }),
   /** CSV を保存する（保存先は Rust 側のダイアログで選ぶ。キャンセルなら null） */

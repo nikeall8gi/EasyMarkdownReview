@@ -77,6 +77,7 @@ pub fn run() {
             commands::save_settings,
             commands::default_user_name,
             commands::load_review,
+            commands::list_reviews,
             commands::save_review,
             commands::export_markdown,
             commands::export_csv,

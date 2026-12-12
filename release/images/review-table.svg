@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="300" viewBox="0 0 1000 300" role="img" aria-labelledby="t d">
+  <title id="t">レビュー結果の一覧表（いくつもの文書のコメントを 1 つの表に）</title>
+  <desc id="d">左に集める元（この PC のコメント、またはフォルダのレビュー md）。右に一覧表。状態・分類・記入者で絞り込み、CSV に出力する。行をダブルクリックすると文書が開く</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", sans-serif; fill: #242424; }
+      .h { font-size: 15px; font-weight: 700; }
+      .s { font-size: 13px; }
+      .xs { font-size: 12px; fill: #616161; }
+      .th { font-size: 12px; font-weight: 600; fill: #424242; }
+      .k { font-size: 12px; font-weight: 600; fill: #0f6cbd; }
+      .r { font-size: 12px; font-weight: 600; fill: #c50f1f; }
+    </style>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0f6cbd"/></marker>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-opacity="0.14"/></filter>
+  </defs>
+  <rect width="1000" height="300" fill="#f5f5f5"/>
+
+  <!-- 集める元 -->
+  <g filter="url(#sh)"><rect x="24" y="30" width="220" height="104" rx="8" fill="#fff"/></g>
+  <text x="40" y="58" class="h">この PC のコメント</text>
+  <text x="40" y="82" class="xs">文書を開いて書いたコメントを</text>
+  <text x="40" y="100" class="xs">すべての文書から集める</text>
+  <g filter="url(#sh)"><rect x="24" y="160" width="220" height="104" rx="8" fill="#fff"/></g>
+  <text x="40" y="188" class="h">フォルダのレビュー md</text>
+  <text x="40" y="212" class="xs">各自が書き出した</text>
+  <text x="40" y="230" class="xs">名前_レビュー_日付.md を集める</text>
+  <path d="M252 82 C 290 82, 290 150, 318 150" fill="none" stroke="#0f6cbd" stroke-width="2" marker-end="url(#ar)"/>
+  <path d="M252 212 C 290 212, 290 150, 318 150" fill="none" stroke="#0f6cbd" stroke-width="2" marker-end="url(#ar)"/>
+
+  <!-- 一覧表 -->
+  <g filter="url(#sh)"><rect x="326" y="30" width="650" height="234" rx="8" fill="#fff"/></g>
+  <rect x="342" y="44" width="92" height="26" rx="4" fill="#fff" stroke="#d1d1d1"/><text x="352" y="62" class="s">未対応 ▾</text>
+  <rect x="442" y="44" width="92" height="26" rx="4" fill="#fff" stroke="#d1d1d1"/><text x="452" y="62" class="s">指摘 ▾</text>
+  <rect x="542" y="44" width="110" height="26" rx="4" fill="#fff" stroke="#d1d1d1"/><text x="552" y="62" class="s">記入者 ▾</text>
+  <rect x="852" y="44" width="110" height="26" rx="4" fill="#fff" stroke="#d1d1d1"/><text x="864" y="62" class="s">CSV 出力…</text>
+  <text x="664" y="62" class="xs">全 12 件・</text><text x="722" y="62" class="r">未対応 5 件</text>
+  <rect x="342" y="82" width="620" height="28" fill="#f0f0f0"/>
+  <text x="352" y="101" class="th">文書</text><text x="500" y="101" class="th">行</text><text x="548" y="101" class="th">分類</text><text x="620" y="101" class="th">コメント</text><text x="826" y="101" class="th">記入者</text><text x="900" y="101" class="th">状態</text>
+  <g class="s">
+    <text x="352" y="134">要件定義書.md</text><text x="500" y="134">L12</text><circle cx="554" cy="129" r="4" fill="#d13438"/><text x="562" y="134">指摘</text><text x="620" y="134">期限の根拠を書いてください</text><text x="826" y="134">佐藤</text>
+    <rect x="896" y="120" width="56" height="20" rx="10" fill="#fde7e9"/><text x="902" y="134" class="r">未対応</text>
+    <rect x="342" y="148" width="620" height="34" fill="#ebf3fc"/><rect x="342" y="148" width="3" height="34" fill="#0f6cbd"/>
+    <text x="352" y="170">基本設計書.md</text><text x="500" y="170">L40</text><circle cx="554" cy="165" r="4" fill="#0f6cbd"/><text x="562" y="170">質問</text><text x="620" y="170">画面の遷移はこれで全部ですか</text><text x="826" y="170">山田</text>
+    <rect x="896" y="156" width="56" height="20" rx="10" fill="#fde7e9"/><text x="902" y="170" class="r">未対応</text>
+    <text x="352" y="206" fill="#8a8a8a">手順書.md</text><text x="500" y="206" fill="#8a8a8a">L8</text><circle cx="554" cy="201" r="4" fill="#107c10"/><text x="562" y="206" fill="#8a8a8a">誤字</text><text x="620" y="206" fill="#8a8a8a">「設定」の漢字の誤り</text><text x="826" y="206" fill="#8a8a8a">鈴木</text>
+    <rect x="890" y="192" width="68" height="20" rx="10" fill="#f0f0f0"/><text x="896" y="206" class="xs">対応済み</text>
+  </g>
+  <text x="352" y="246" class="k">ダブルクリックで文書を開き、そのコメントを選ぶ</text>
+</svg>

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "EasyMarkdownReview",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "identifier": "io.github.easymarkdownreview",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -73,7 +73,8 @@
       "../release/images/screen-layout.svg": "images/screen-layout.svg",
       "../release/images/scroll-sync.svg": "images/scroll-sync.svg",
       "../release/images/gitlab-flow.svg": "images/gitlab-flow.svg",
-      "../release/images/review-cycle.svg": "images/review-cycle.svg"
+      "../release/images/review-cycle.svg": "images/review-cycle.svg",
+      "../release/images/review-table.svg": "images/review-table.svg"
     },
     "copyright": "EasyMarkdownReview contributors",
     "icon": [
