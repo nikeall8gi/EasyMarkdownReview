@@ -1,7 +1,7 @@
 /** 設定項目の定義と既定値 */
 import { defaultExtFilter, sanitizeExtFilter, type ExtFilter } from './fileFilter';
 import { sanitizeColWidths } from './colWidths';
-import { DEFAULT_NOTATION, type NotationOptions } from './notation';
+import { COMMA_LIMIT_RANGE, DEFAULT_NOTATION, SENTENCE_LENGTH_RANGE, type NotationOptions } from './notation';
 
 export interface Category {
   id: string;
@@ -336,11 +336,24 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   return s;
 }
 
-/** 表記チェックの設定：真偽は真偽だけ、辞書は 2 万字まで */
+/** 表記チェックの設定：真偽は真偽だけ、辞書は 2 万字まで、数は決まった幅に、用語集は文字列だけ */
 function sanitizeNotation(v: unknown): NotationOptions {
   const o = (v && typeof v === 'object' ? v : {}) as Partial<Record<keyof NotationOptions, unknown>>;
-  const b = (k: 'variants' | 'fullwidthAlnum' | 'halfwidthKana' | 'punctuation' | 'links') => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_NOTATION[k]);
-  return { variants: b('variants'), fullwidthAlnum: b('fullwidthAlnum'), halfwidthKana: b('halfwidthKana'), punctuation: b('punctuation'), dictionary: typeof o.dictionary === 'string' ? o.dictionary.slice(0, 20000) : '', links: b('links') };
+  const b = (k: 'variants' | 'fullwidthAlnum' | 'halfwidthKana' | 'punctuation' | 'links' | 'style' | 'readability') => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_NOTATION[k]);
+  const n = (k: 'sentenceLength' | 'commaLimit', [min, max]: readonly [number, number]) => (typeof o[k] === 'number' ? clamp(o[k] as number, min, max) : DEFAULT_NOTATION[k]);
+  return {
+    variants: b('variants'),
+    fullwidthAlnum: b('fullwidthAlnum'),
+    halfwidthKana: b('halfwidthKana'),
+    punctuation: b('punctuation'),
+    dictionary: typeof o.dictionary === 'string' ? o.dictionary.slice(0, 20000) : '',
+    links: b('links'),
+    style: b('style'),
+    readability: b('readability'),
+    sentenceLength: n('sentenceLength', SENTENCE_LENGTH_RANGE),
+    commaLimit: n('commaLimit', COMMA_LIMIT_RANGE),
+    glossaryPath: typeof o.glossaryPath === 'string' ? o.glossaryPath.slice(0, 1000) : '',
+  };
 }
 
 /** プロジェクトごとの基準のブランチ：文字列だけ・100 件まで */

@@ -221,9 +221,11 @@ Collect the comments from many documents into one table, for wrapping up a revie
 
 ### Notation check
 
-The app finds small, recurring issues such as inconsistent spellings and full-width letters. It runs only on your PC and sends nothing.
+The app finds small, recurring issues such as inconsistent spellings, mixed writing styles and long sentences. It runs only on your PC and sends nothing.
 
 ![Notation check](images/notation-check.svg)
+
+![Glossary, writing style and hard-to-read sentences](images/notation-style.svg)
 
 - Click **［表記チェック］ (Notation check)** above the comment list, or use **［ツール］ (Tools) → ［表記チェック］**. In a comparison the right (new) side is checked, and you can switch to the left (old) side.
 - What is checked
@@ -231,6 +233,9 @@ The app finds small, recurring issues such as inconsistent spellings and full-wi
   - **Punctuation**: when 「、」 and 「，」, or 「。」 and 「．」 are mixed.
   - **Full-width letters and digits** and **half-width katakana**: 「ＡＢＣ１２３」 becomes half-width, 「ｶﾀｶﾅ」 becomes full-width.
   - **Dictionary**: add one "wrong → right" pair per line under ［表記チェック］ in the settings, and the app always reports them. Use it for your organization's preferred terms.
+  - **Glossary (CSV)**: choose your organization's glossary file under ［表記チェック］ → ［用語集（CSV）］ (Glossary) in the settings. Write one "form to avoid, correct form, note" per line. If the first line has headings such as 「誤」 (wrong), 「正」 (right) and 「説明」 (note), those columns are used. Separate several forms to avoid with 「、」. CSV files saved from Excel can be read, and thousands of entries do not slow the check down. The note is added to the comment.
+  - **Mixed writing style**: when 「です・ます」 (polite) and 「だ・である」 (plain) endings are mixed, the endings of the less common style are shown. Body text and list items are counted separately.
+  - **Hard-to-read sentences**: long sentences (by default, more than 100 characters), sentences with many commas (by default, 4 or more) and double negatives such as 「ないわけではない」. The limits can be changed in the settings. These become 「提案」 (suggestion) comments.
   - **Broken links**: when the file or image of a relative link, or the heading of a `#heading` link, does not exist. The app only checks whether the file is on your PC and never connects to URLs. For GitLab documents only headings in the same document are checked. Broken links become 「指摘」 (issue) comments.
 - Code (\`…\` and code blocks), URLs, link targets and HTML comments are not checked.
 - Click an item to list where it occurs, then click a place to **select that text and jump to its line**. In the preview-only view it jumps to the paragraph.
@@ -495,6 +500,11 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.14.0 (December 2026)
+
+- The notation check now finds **mixed writing styles** (です・ます / だ・である) and **hard-to-read sentences** (long sentences, many commas, double negatives)
+- Load your organization's **glossary (CSV)** to report wording other than the agreed terms. The dictionary also accepts "wrong[Tab]right" pasted from a table
 
 ### 1.13.0 (December 2026)
 

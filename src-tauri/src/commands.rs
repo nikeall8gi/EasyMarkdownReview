@@ -130,14 +130,30 @@ pub fn join_rel_path(root: String, rel: String) -> String {
     folder::join_rel(&root, &rel).to_string_lossy().to_string()
 }
 
+/// 用語集（CSV）を読む。文書と違い、そのフォルダの画像をプレビューに出す許可は与えない
 #[tauri::command]
-pub async fn pick_paths(app: AppHandle, folder: bool, multiple: bool, title: Option<String>) -> Vec<String> {
+pub fn read_glossary(path: String) -> Result<String, String> {
+    let d = docio::read_text_file(&PathBuf::from(&path))?;
+    if d.binary {
+        return Err("テキストのファイルではありません。CSV かタブ区切りのファイルを指定してください".into());
+    }
+    Ok(d.text)
+}
+
+/// ファイル・フォルダを選ぶ。kind が "csv" なら CSV・タブ区切りを先に出す（既定は Markdown）
+#[tauri::command]
+pub async fn pick_paths(app: AppHandle, folder: bool, multiple: bool, title: Option<String>, kind: Option<String>) -> Vec<String> {
     let mut d = app.dialog().file();
     if let Some(t) = title {
         d = d.set_title(t);
     }
     if !folder {
-        d = d.add_filter("Markdown", docio::MARKDOWN_EXTS).add_filter("すべてのファイル", &["*"]);
+        d = if kind.as_deref() == Some("csv") {
+            d.add_filter("CSV・タブ区切り", &["csv", "tsv", "txt"])
+        } else {
+            d.add_filter("Markdown", docio::MARKDOWN_EXTS)
+        }
+        .add_filter("すべてのファイル", &["*"]);
     }
     let picked = match (folder, multiple) {
         (true, true) => d.blocking_pick_folders().unwrap_or_default(),

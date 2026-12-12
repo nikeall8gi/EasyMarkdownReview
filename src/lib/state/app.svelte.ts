@@ -12,6 +12,7 @@ import type { LoadProgress } from '../progress';
 import type { CommitFilter } from '../commitFilter';
 import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME, TOUR_THEIRS, TOUR_THEIRS_NAME } from '../tourSample';
 import type { Merge3Pick } from '../diff/merge3';
+import { parseGlossary, type TermPair } from '../notation';
 import { sampleMrThreads, SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE, sampleFolderResult } from '../gitlabSample';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
@@ -416,6 +417,9 @@ class AppState {
   private searchJob = createGitLabJob();
   /** 表記チェック：比較のときに調べる側（既定は右＝新しい方） */
   notationSide = $state<'left' | 'right'>('right');
+  /** 表記チェックの用語集（設定の CSV を読んだもの。表記チェックを開いたときに読む） */
+  glossary = $state.raw<{ path: string; pairs: TermPair[]; skipped: number; error: string; loading: boolean }>({ path: '', pairs: [], skipped: 0, error: '', loading: false });
+  private glossarySeq = 0;
   /** 設定を開いたときに見せる章 */
   settingsSection = $state('general');
   ready = $state(false);
@@ -471,6 +475,47 @@ class AppState {
       fontSize: Math.round((s.previewFontSize * this.previewZoom) / 100),
       mermaid: { dark: this.dark, look: s.mermaidLook, layout: s.mermaidLayout, fontFamily: s.previewFontFamily, autoFix: s.mermaidAutoFix },
     };
+  }
+
+  // ------------------------------------------------------------------ 用語集
+  /**
+   * 設定の用語集（CSV）を読む。同じファイルを読み終えていれば読み直さない（force で読み直す）。
+   * 読めないときは error に理由を入れ、表記チェックは用語集なしで続ける
+   */
+  async loadGlossary(force = false) {
+    const path = this.settings.notation.glossaryPath;
+    const g = this.glossary;
+    if (!force && g.path === path && (g.loading || g.pairs.length || g.error || !path)) return;
+    const my = ++this.glossarySeq;
+    if (!path) {
+      this.glossary = { path: '', pairs: [], skipped: 0, error: '', loading: false };
+      return;
+    }
+    this.glossary = { path, pairs: g.path === path ? g.pairs : [], skipped: 0, error: '', loading: true };
+    try {
+      const r = parseGlossary(await api.readGlossary(path));
+      if (my === this.glossarySeq) this.glossary = { path, ...r, error: r.pairs.length ? '' : '言い換えの行が見つかりません', loading: false };
+    } catch (e) {
+      if (my === this.glossarySeq) this.glossary = { path, pairs: [], skipped: 0, error: String(e), loading: false };
+    }
+  }
+
+  /** 用語集の CSV を選んで読む */
+  async pickGlossary() {
+    const [p] = await api.pickPaths(false, false, '用語集（CSV）を選択', 'csv');
+    if (!p) return;
+    this.settings.notation.glossaryPath = p;
+    this.saveSettingsSoon();
+    await this.loadGlossary(true);
+    const g = this.glossary;
+    if (g.error) this.toast(`用語集を読めません：${g.error}`, 'error');
+    else this.toast(`用語集を読みました：${g.pairs.length} 組`, 'success', 2500);
+  }
+
+  clearGlossary() {
+    this.settings.notation.glossaryPath = '';
+    this.saveSettingsSoon();
+    void this.loadGlossary(true);
   }
 
   // ------------------------------------------------------------------ 設定

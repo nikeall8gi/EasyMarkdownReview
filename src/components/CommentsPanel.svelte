@@ -112,7 +112,7 @@
       <button class="vt" class:on={app.rightView === 'comments'} role="tab" aria-selected={app.rightView === 'comments'} onclick={() => (app.rightView = 'comments')}>
         <Icon name="comment" size={16} />コメント{#if tab}<span class="badge">{tab.comments.length}</span>{/if}
       </button>
-      <button class="vt" class:on={app.rightView === 'notation'} role="tab" aria-selected={app.rightView === 'notation'} title="表記ゆれ・全角英数字・半角カナなどを調べる" data-tour="notation-tab" onclick={() => (app.rightView = 'notation')}>
+      <button class="vt" class:on={app.rightView === 'notation'} role="tab" aria-selected={app.rightView === 'notation'} title="表記ゆれ・文体・読みにくい文・用語集・リンク切れなどを調べる" data-tour="notation-tab" onclick={() => (app.rightView = 'notation')}>
         <Icon name="notation" size={16} />表記チェック
       </button>
     </div>

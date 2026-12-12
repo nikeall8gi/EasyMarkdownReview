@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="300" viewBox="0 0 1000 300" role="img" aria-labelledby="t d">
+  <title id="t">用語集（CSV）・文体の混在・読みにくい文</title>
+  <desc id="d">左は用語集の CSV。1 行に使わない書き方・正しい書き方・説明を書く。右の表記チェックには、用語集の言い換え、です・ます と だ・である の混在、二重否定、長い文、読点の多い文が並ぶ</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", sans-serif; fill: #242424; }
+      .h { font-size: 15px; font-weight: 700; }
+      .s { font-size: 13px; }
+      .b { font-size: 13px; font-weight: 700; }
+      .xs { font-size: 12px; fill: #616161; }
+      .m { font-family: "Cascadia Mono", "Consolas", "BIZ UDGothic", monospace; font-size: 13px; }
+      .tag { font-size: 11px; font-weight: 600; }
+    </style>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0f6cbd"/></marker>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-opacity="0.14"/></filter>
+  </defs>
+  <rect width="1000" height="300" fill="#f5f5f5"/>
+
+  <!-- 用語集（CSV） -->
+  <g filter="url(#sh)"><rect x="24" y="24" width="400" height="200" rx="8" fill="#fff"/></g>
+  <text x="40" y="52" class="h">用語集.csv</text>
+  <rect x="34" y="66" width="380" height="26" fill="#ebf3fc"/>
+  <text x="44" y="84" class="b">使わない書き方</text><text x="172" y="84" class="b">正しい書き方</text><text x="290" y="84" class="b">説明</text>
+  <line x1="34" y1="92" x2="414" y2="92" stroke="#d1d1d1"/>
+  <g class="s">
+    <text x="44" y="116">ログイン、ログオン</text><text x="172" y="116">サインイン</text><text x="290" y="116">画面の言葉に合わせる</text>
+    <text x="44" y="144">下記</text><text x="172" y="144">以下</text>
+    <text x="44" y="172">申込書</text><text x="172" y="172">申請フォーム</text><text x="290" y="172">2026 年度から</text>
+  </g>
+  <line x1="164" y1="66" x2="164" y2="186" stroke="#e0e0e0"/>
+  <line x1="282" y1="66" x2="282" y2="186" stroke="#e0e0e0"/>
+  <text x="40" y="208" class="xs">Excel の CSV も可・使わない書き方は「、」で区切る</text>
+
+  <path d="M430 124 C 470 124, 480 96, 512 96" fill="none" stroke="#0f6cbd" stroke-width="2" marker-end="url(#ar)"/>
+
+  <!-- 表記チェック -->
+  <g filter="url(#sh)"><rect x="520" y="24" width="456" height="252" rx="8" fill="#fff"/></g>
+  <text x="536" y="52" class="h">表記チェック</text>
+  <text x="960" y="52" class="xs" text-anchor="end">7 か所・5 種類</text>
+
+  <rect x="532" y="66" width="432" height="34" rx="4" fill="#fafafa"/>
+  <rect x="540" y="74" width="48" height="18" rx="9" fill="#0f6cbd" fill-opacity="0.14"/><text x="564" y="87" class="tag" text-anchor="middle" fill="#0f6cbd">用語集</text>
+  <text x="598" y="88" class="s" fill="#616161" text-decoration="line-through">ログイン</text><text x="660" y="88" class="s">→</text><text x="680" y="88" class="b">サインイン</text>
+  <text x="950" y="88" class="xs" text-anchor="end">3</text>
+
+  <rect x="532" y="106" width="432" height="34" rx="4" fill="#fafafa"/>
+  <rect x="540" y="114" width="40" height="18" rx="9" fill="#8764b8" fill-opacity="0.16"/><text x="560" y="127" class="tag" text-anchor="middle" fill="#7a5aab">文体</text>
+  <text x="590" y="128" class="s" fill="#616161" text-decoration="line-through">だ・である</text><text x="666" y="128" class="s">→</text><text x="686" y="128" class="b">です・ます</text><text x="764" y="128" class="xs">本文</text>
+  <text x="950" y="128" class="xs" text-anchor="end">2</text>
+
+  <rect x="532" y="146" width="432" height="34" rx="4" fill="#fafafa"/>
+  <rect x="540" y="154" width="60" height="18" rx="9" fill="#107c10" fill-opacity="0.14"/><text x="570" y="167" class="tag" text-anchor="middle" fill="#107c10">二重否定</text>
+  <text x="610" y="168" class="s">ないわけではない</text>
+  <text x="950" y="168" class="xs" text-anchor="end">1</text>
+
+  <rect x="532" y="186" width="432" height="34" rx="4" fill="#fafafa"/>
+  <rect x="540" y="194" width="48" height="18" rx="9" fill="#107c10" fill-opacity="0.14"/><text x="564" y="207" class="tag" text-anchor="middle" fill="#107c10">長い文</text>
+  <text x="598" y="208" class="s">100 字より長い文</text><text x="722" y="208" class="xs">132 字</text>
+  <text x="950" y="208" class="xs" text-anchor="end">1</text>
+
+  <rect x="532" y="226" width="432" height="34" rx="4" fill="#fafafa"/>
+  <rect x="540" y="234" width="40" height="18" rx="9" fill="#107c10" fill-opacity="0.14"/><text x="560" y="247" class="tag" text-anchor="middle" fill="#107c10">読点</text>
+  <text x="590" y="248" class="s">読点が 4 個以上の文</text><text x="726" y="248" class="xs">読点 5 個</text>
+  <text x="950" y="248" class="xs" text-anchor="end">1</text>
+
+  <text x="24" y="292" class="xs">文体は本文と箇条書きを別に数える・長い文の字数と読点の数は設定で変える・読みにくい文は「提案」のコメントに</text>
+</svg>

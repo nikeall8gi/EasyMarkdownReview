@@ -110,6 +110,8 @@
         ['表記ゆれを見つけたい', 'コメント一覧の［表記チェック］、押すとその文字へ移動'],
         ['リンクや画像の切れを見つけたい', '［表記チェック］にリンク切れも出る、ファイルと見出しを確かめる'],
         ['社内の言い換えを登録したい', '設定の［表記チェック］の辞書に「誤 → 正」を 1 行ずつ'],
+        ['社内の用語集で確かめたい', '設定の［表記チェック］→［用語集（CSV）］でファイルを選ぶ'],
+        ['文体や長い文を見直したい', '［表記チェック］に文体の混在・長い文・二重否定も出る'],
         ['書き出した md をどこに置くか決めたい', '設定 →「過去の指摘」で保存・検索するフォルダを指定'],
         ['差分を patch で渡したい', 'ツール バーの下矢印（差分を patch で出力）、▾ で β の機能'],
       ],
@@ -399,7 +401,7 @@
           <div class="tip card"><Icon name="user" size={20} /><div><span class="ttl">記入者名</span><span>既定は Windows のログイン名</span></div></div>
           <div class="tip card"><Icon name="import" size={20} /><div><span class="ttl">過去の指摘を取り込む</span><span>書き出した md を一覧の <Icon name="import" size={12} /> から読み戻す</span></div></div>
           <div class="tip card"><Icon name="table" size={20} /><div><span class="ttl">一覧表にまとめる</span><span>全文書の指摘を一覧の <Icon name="table" size={12} /> から表にし CSV に出力</span></div></div>
-          <div class="tip card"><Icon name="notation" size={20} /><div><span class="ttl">表記チェック</span><span>表記ゆれ・リンク切れを見つけてコメントに</span></div></div>
+          <div class="tip card"><Icon name="notation" size={20} /><div><span class="ttl">表記チェック</span><span>表記ゆれ・文体・長い文・リンク切れを見つけてコメントに</span></div></div>
           <div class="tip card"><Icon name="tag" size={20} /><div><span class="ttl">分類は自由に</span><span>名前と色は設定で変えられる</span></div></div>
         </div>
       {:else if cur === 'gitlab'}
