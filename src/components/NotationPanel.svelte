@@ -3,11 +3,12 @@
    * 表記チェックの結果（右の欄）。文書を開いたまま、表記ゆれ・全角英数字・半角カナ・句読点・辞書の当たりを並べる。
    * 押すとその文字を選んで行へ移り、［コメントにする］で「誤字脱字」のコメントを付ける。PC の中だけで動く。
    * リンクと画像の切れ（ファイル・見出しが見つからない）も同じ一覧に出す（PC の中のファイルがあるかを見るだけ）。
+   * 文体の混在・読みにくい文（長い文・読点の多い文・二重否定）・用語集（CSV）の言い換えも出す。
    */
   import { api, dirname, isVirtualPath, resolvePath } from '../lib/api';
   import { app, type DocTab } from '../lib/state/app.svelte';
   import { checkLinks } from '../lib/linkCheck';
-  import { checkNotation, KIND_LABEL, notationCommentBody, snippet, type NotationHit, type NotationIssue, type NotationOptions } from '../lib/notation';
+  import { checkNotation, isSentenceKind, KIND_LABEL, notationCommentBody, snippet, type NotationHit, type NotationIssue, type NotationOptions } from '../lib/notation';
   import type { ReviewComment, Side } from '../lib/types';
   import Icon from './Icon.svelte';
 
@@ -21,12 +22,18 @@
   /** 結果：文書を直している間は少し待ってから調べ直す（大きな文書でも入力が重くならないように） */
   let notationIssues = $state.raw<NotationIssue[]>([]);
   let shownDoc: unknown = null;
+  // 用語集は、表記チェックを開いたとき（と設定でファイルを変えたとき）に読む
+  $effect(() => {
+    void app.settings.notation.glossaryPath;
+    void app.loadGlossary();
+  });
   $effect(() => {
     const t = text;
     const o: NotationOptions = JSON.parse(JSON.stringify(app.settings.notation));
+    const g = app.glossary.pairs;
     const same = shownDoc === doc;
     const id = setTimeout(() => {
-      notationIssues = t ? checkNotation(t, o) : [];
+      notationIssues = t ? checkNotation(t, o, g) : [];
       shownDoc = doc;
     }, same ? 250 : 0);
     return () => clearTimeout(id);
@@ -55,11 +62,11 @@
   const lines = $derived(text.replace(/\r\n?/g, '\n').split('\n'));
   const total = $derived(issues.reduce((n, i) => n + i.hits.length, 0));
   const opt = $derived(app.settings.notation);
-  const nothingOn = $derived(!opt.variants && !opt.fullwidthAlnum && !opt.halfwidthKana && !opt.punctuation && !opt.dictionary.trim() && !opt.links);
+  const nothingOn = $derived(!opt.variants && !opt.fullwidthAlnum && !opt.halfwidthKana && !opt.punctuation && !opt.dictionary.trim() && !opt.links && !opt.style && !opt.readability && !opt.glossaryPath);
 
   /** 付けたコメントの印（同じ側・同じ行・同じ本文） */
   const commented = $derived(new Set(tab.comments.map((c) => `${c.side}|${c.lineStart}|${c.body}`)));
-  const keyOf = (i: NotationIssue, h: NotationHit) => `${docSide}|${h.line}|${notationCommentBody(i)}`;
+  const keyOf = (i: NotationIssue, h: NotationHit) => `${docSide}|${h.line}|${notationCommentBody(i, h)}`;
   const doneCount = (i: NotationIssue) => i.hits.filter((h) => commented.has(keyOf(i, h))).length;
   const left = $derived(issues.reduce((n, i) => n + i.hits.length - doneCount(i), 0));
 
@@ -69,9 +76,9 @@
     else ctl?.revealComment?.({ side: docSide, lineStart: h.line, lineEnd: h.line } as ReviewComment);
   }
 
-  /** 「誤字脱字」の分類（リンク切れは「指摘」。無ければ先頭の分類） */
+  /** 分類：表記は「誤字脱字」、リンク切れは「指摘」、読みにくい文は「提案」（無ければ先頭の分類） */
   const category = (i: NotationIssue) => {
-    const [id, name] = i.kind === 'link' ? ['issue', '指摘'] : ['typo', '誤字脱字'];
+    const [id, name] = i.kind === 'link' ? ['issue', '指摘'] : isSentenceKind(i.kind) ? ['suggest', '提案'] : ['typo', '誤字脱字'];
     return app.settings.categories.find((c) => c.id === id || c.name === name)?.name ?? app.settings.categories[0]?.name ?? '';
   };
 
@@ -79,7 +86,7 @@
     let n = 0;
     for (const { i, h } of list) {
       if (commented.has(keyOf(i, h))) continue;
-      app.saveComment(tab.id, { side: docSide, lineStart: h.line, lineEnd: h.line, quote: lines[h.line - 1] ?? '', origin: 'text' }, { category: category(i), body: notationCommentBody(i) }, null);
+      app.saveComment(tab.id, { side: docSide, lineStart: h.line, lineEnd: h.line, quote: lines[h.line - 1] ?? '', origin: 'text' }, { category: category(i), body: notationCommentBody(i, h) }, null);
       n++;
     }
     return n;
@@ -108,9 +115,13 @@
       ...(h ? [{ label: '該当箇所へ移動', icon: 'goTo' as const, action: () => reveal(h) }, { label: 'この箇所をコメントにする', icon: 'commentAdd' as const, action: () => commentOne(i, h) }] : []),
       { label: `「${i.text}」をすべてコメントにする`, icon: 'commentAdd', action: () => commentIssue(i) },
       { separator: true },
-      i.kind === 'link'
-        ? { label: 'リンク先をコピー', icon: 'copy', action: () => navigator.clipboard.writeText(i.text) }
-        : { label: `「${i.text}」→「${i.suggestion}」をコピー`, icon: 'copy', action: () => navigator.clipboard.writeText(`${i.text}\t${i.suggestion}`) },
+      ...(i.kind === 'link'
+        ? [{ label: 'リンク先をコピー', icon: 'copy' as const, action: () => navigator.clipboard.writeText(i.text) }]
+        : isSentenceKind(i.kind)
+          ? h
+            ? [{ label: 'この行をコピー', icon: 'copy' as const, action: () => navigator.clipboard.writeText(lines[h.line - 1] ?? '') }]
+            : []
+          : [{ label: `「${i.text}」→「${i.suggestion}」をコピー`, icon: 'copy' as const, action: () => navigator.clipboard.writeText(`${i.text}\t${i.suggestion}`) }]),
       { label: '表記チェックの設定…', icon: 'settings', action: () => app.openSettings('notation') },
     ]);
   }
@@ -126,8 +137,11 @@
     {/if}
     <span class="sum">{#if issues.length}<b>{total}</b> か所・{issues.length} 種類{:else if text}問題なし{/if}</span>
     <span class="sp"></span>
-    <button class="btn subtle icon small" title="表記チェックの設定（辞書・調べる項目）" aria-label="表記チェックの設定" onclick={() => app.openSettings('notation')}><Icon name="settings" size={14} /></button>
+    <button class="btn subtle icon small" title="表記チェックの設定（辞書・用語集・調べる項目）" aria-label="表記チェックの設定" onclick={() => app.openSettings('notation')}><Icon name="settings" size={14} /></button>
   </div>
+  {#if app.glossary.error && opt.glossaryPath}
+    <div class="gerr" role="alert"><Icon name="warning" size={14} /><span title={app.glossary.error}>用語集を読めません</span><button class="btn subtle small" onclick={() => app.loadGlossary(true)}>読み直す</button></div>
+  {/if}
 
   <div class="list">
     {#if !doc}
@@ -137,8 +151,8 @@
     {:else if !issues.length}
       <div class="empty muted">
         <Icon name="check" size={28} />
-        <p>表記の問題とリンク切れは見つかりませんでした</p>
-        <p class="xs">表記ゆれ・全角英数字・半角カナ・句読点・辞書・リンク切れを調べます。コードと URL は除きます</p>
+        <p>表記・文・リンクの問題は見つかりませんでした</p>
+        <p class="xs">表記ゆれ・文体・読みにくい文・辞書・用語集・リンク切れなどを調べます。コードと URL は除きます</p>
       </div>
     {:else}
       {#each issues as i (i.key)}
@@ -151,8 +165,10 @@
             <span class="kind k-{i.kind}">{KIND_LABEL[i.kind]}</span>
             {#if i.kind === 'link'}
               <span class="pair" title="{i.text}：{i.note}"><span class="lk">{i.text}</span><span class="nt">{i.note?.replace('が見つかりません', 'なし')}</span></span>
+            {:else if isSentenceKind(i.kind)}
+              <span class="pair"><span class="sx">{i.text}</span></span>
             {:else}
-              <span class="pair"><s>{i.text}</s><Icon name="arrowRight" size={12} /><b>{i.suggestion}</b></span>
+              <span class="pair" title={i.note ?? ''}><s>{i.text}</s><Icon name="arrowRight" size={12} /><b>{i.suggestion}</b>{#if i.kind === 'style'}<span class="nt">{i.note}</span>{/if}</span>
             {/if}
             <span class="n" title={done ? `コメント済み ${done} か所` : ''}>{done ? `${done}/` : ''}{i.hits.length}</span>
             <button class="btn subtle icon small" title="すべてコメントにする" aria-label="「{i.text}」をすべてコメントにする" disabled={done === i.hits.length} onclick={(e) => (e.stopPropagation(), commentIssue(i))}><Icon name="commentAdd" size={14} /></button>
@@ -165,6 +181,7 @@
               <!-- svelte-ignore a11y_no_static_element_interactions -->
               <div class="hit" onclick={() => reveal(h)} ondblclick={() => commentOne(i, h)} oncontextmenu={(e) => menu(e, i, h)} title="押すと移動、ダブルクリックでコメントにする">
                 <span class="ln">L{h.line}</span>
+                {#if h.note}<span class="nt">{h.note}</span>{/if}
                 <span class="tx">{sn.pre}<mark>{sn.hit}</mark>{sn.post}</span>
                 {#if has}<span class="ok" title="コメント済み"><Icon name="check" size={12} /></span>{/if}
               </div>
@@ -266,6 +283,45 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .k-glossary {
+    background: color-mix(in srgb, #0f6cbd 14%, transparent);
+    color: var(--brand-fg);
+  }
+  .k-style {
+    background: color-mix(in srgb, #8764b8 16%, transparent);
+    color: #7a5aab;
+  }
+  :global(:root[data-theme='dark']) .k-style {
+    color: #c3a8ec;
+  }
+  :global(:root[data-theme='dark']) .k-variant {
+    color: #f2a06b;
+  }
+  .k-long,
+  .k-commas,
+  .k-negative {
+    background: color-mix(in srgb, #107c10 14%, transparent);
+    color: var(--success, #107c10);
+  }
+  .sx {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .gerr {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--stroke2);
+    font-size: 12px;
+    color: var(--danger);
+  }
+  .gerr span {
+    flex: 1;
+    min-width: 0;
   }
   .k-dictionary {
     background: color-mix(in srgb, #0f6cbd 14%, transparent);

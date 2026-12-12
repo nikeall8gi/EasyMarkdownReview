@@ -109,6 +109,8 @@ const files: Record<string, string> = {
   'C:\\Docs\\v1\\要件定義書.md': OLD,
   'C:\\Docs\\v2\\要件定義書.md': NEW,
   'C:\\Docs\\v2\\README.md': '# README\n\nサンプルです。\n\n- [ ] 未完了タスク\n- [x] 完了タスク\n\n[外部リンク](https://example.com)\n',
+  // 用語集（設定の［用語集］で選ぶと読む）
+  'C:\\Docs\\用語集.csv': '使わない表記,正しい表記,説明\n申請書、申込書,申請フォーム,画面の名前に合わせる\n承認者,決裁者,\nシステム,仕組み,\n',
 };
 
 /** 大規模サンプル（samples/large・samples/design）。開くときだけ読み込む */
@@ -539,7 +541,13 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'join_rel_path':
       return `${args.root}\\${String(args.rel).replace(/\//g, '\\')}`;
     case 'pick_paths':
+      if (args.kind === 'csv') return ['C:\\Docs\\用語集.csv'];
       return args.folder ? ['C:\\Docs'] : ['C:\\Docs\\v2\\README.md'];
+    case 'read_glossary': {
+      const t = files[String(args.path)];
+      if (t === undefined) throw `ファイルを開けません: ${args.path}`;
+      return t;
+    }
     case 'load_settings':
       return settings;
     case 'save_settings':

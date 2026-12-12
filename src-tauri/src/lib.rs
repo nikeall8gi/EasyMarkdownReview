@@ -85,6 +85,7 @@ pub fn run() {
             commands::export_csv,
             commands::export_patch,
             commands::save_text_as,
+            commands::read_glossary,
             commands::read_file_bytes,
             commands::encode_text,
             commands::get_selected_left,

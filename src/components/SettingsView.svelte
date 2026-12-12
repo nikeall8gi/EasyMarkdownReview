@@ -11,7 +11,8 @@
   import Icon from './Icon.svelte';
   import FontPicker from './FontPicker.svelte';
   import SettingsArt from './SettingsArt.svelte';
-  import { parseDictionary } from '../lib/notation';
+  import { COMMA_LIMIT_RANGE, parseDictionary, SENTENCE_LENGTH_RANGE } from '../lib/notation';
+  import { basename } from '../lib/api';
 
   const NOTATION_SWITCHES = [
     { k: 'variants', label: '表記ゆれ', sub: '「サーバ」と「サーバー」が混ざっていれば、多い方に揃える' },
@@ -19,7 +20,16 @@
     { k: 'fullwidthAlnum', label: '全角英数字', sub: '「ＡＢＣ１２３」を半角に' },
     { k: 'halfwidthKana', label: '半角カナ', sub: '「ｶﾀｶﾅ」を全角に' },
     { k: 'links', label: 'リンクと画像の切れ', sub: 'リンク先のファイル・画像・見出しが無いとき　PC の中を見るだけ' },
+    { k: 'style', label: '文体の混在', sub: '「です・ます」と「だ・である」が混ざっていれば、少ない方を出す' },
+    { k: 'readability', label: '読みにくい文', sub: '長い文・読点の多い文・二重否定（ないわけではない など）' },
   ] as const;
+
+  /** 読みにくい文の決まり（字数・読点の数） */
+  function setLimit(k: 'sentenceLength' | 'commaLimit', v: number) {
+    const [min, max] = k === 'sentenceLength' ? SENTENCE_LENGTH_RANGE : COMMA_LIMIT_RANGE;
+    s.notation[k] = Math.min(max, Math.max(min, Math.round(Number(v) || min)));
+    save();
+  }
 
   let { initialSection = 'general' }: { initialSection?: string } = $props();
 
@@ -214,6 +224,15 @@
   </div>
 {/snippet}
 
+{#snippet limitbox(k: 'sentenceLength' | 'commaLimit', range: readonly [number, number], step: number, unit: string, label: string)}
+  <div class="numbox">
+    <button class="nb" title="小さく" aria-label="{label}を減らす" disabled={s.notation[k] <= range[0]} onclick={() => setLimit(k, s.notation[k] - step)}>−</button>
+    <input type="number" min={range[0]} max={range[1]} {step} value={s.notation[k]} onchange={(e) => setLimit(k, Number(e.currentTarget.value))} aria-label={label} />
+    <button class="nb" title="大きく" aria-label="{label}を増やす" disabled={s.notation[k] >= range[1]} onclick={() => setLimit(k, s.notation[k] + step)}>＋</button>
+    <span class="unit">{unit}</span>
+  </div>
+{/snippet}
+
 {#snippet numbox(k: 'uiFontSize' | 'codeFontSize' | 'previewFontSize' | 'diffContext', min: number, max: number, unit: string, label: string, disabled = false)}
   <div class="numbox" class:dis={disabled}>
     <button class="nb" title="小さく" aria-label="{label}を減らす" disabled={disabled || s[k] <= min} onclick={() => ((s[k] = Math.max(min, s[k] - 1)), save())}>−</button>
@@ -362,10 +381,41 @@
             <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.notation[sw.k]} onchange={save} /><span>{s.notation[sw.k] ? 'オン' : 'オフ'}</span></label></div>
           </div>
         {/each}
+        {#if s.notation.readability}
+          <div class="row">
+            <div class="lbl"><strong>長い文</strong><span>この字数より長い文を知らせる</span></div>
+            <div class="ctl">{@render limitbox('sentenceLength', SENTENCE_LENGTH_RANGE, 10, '字', '長い文の字数')}</div>
+          </div>
+          <div class="row">
+            <div class="lbl"><strong>読点の多い文</strong><span>1 文の読点がこの数以上なら知らせる</span></div>
+            <div class="ctl">{@render limitbox('commaLimit', COMMA_LIMIT_RANGE, 1, '個', '読点の数')}</div>
+          </div>
+        {/if}
         <div class="row stack">
           <div class="lbl"><strong>辞書</strong><span>1 行に「誤 → 正」　文書に出れば必ず知らせます　# で始まる行はメモ</span></div>
           <textarea class="input dict" rows="7" spellcheck="false" placeholder={'例）\nレビュ → レビュー\n下記 → 以下\nログイン → サインイン'} bind:value={s.notation.dictionary} onchange={save} aria-label="表記の辞書"></textarea>
-          <span class="muted small">登録 {parseDictionary(s.notation.dictionary).length} 件</span>
+          <span class="muted small">登録 {parseDictionary(s.notation.dictionary).length} 件　表から「誤［Tab］正」で貼り付けても読める</span>
+        </div>
+        <div class="row">
+          <div class="lbl">
+            <strong>用語集（CSV）</strong>
+            <span>1 行に「使わない書き方, 正しい書き方, 説明」　Excel の CSV も可</span>
+            {#if s.notation.glossaryPath}
+              <span class="gl" title={s.notation.glossaryPath}>
+                <Icon name="file" size={14} />{basename(s.notation.glossaryPath)}
+                {#if app.glossary.loading}<span class="muted">読み込み中…</span>
+                {:else if app.glossary.error}<span class="err">読めません：{app.glossary.error}</span>
+                {:else if app.glossary.path === s.notation.glossaryPath}<span class="muted">{app.glossary.pairs.length} 組{app.glossary.skipped ? `（読めない行 ${app.glossary.skipped}）` : ''}</span>{/if}
+              </span>
+            {/if}
+          </div>
+          <div class="ctl">
+            <button class="btn" onclick={() => app.pickGlossary()}><Icon name="folderOpen" size={16} />選択…</button>
+            {#if s.notation.glossaryPath}
+              <button class="btn" title="ファイルを直したあとに読み直す" onclick={() => app.loadGlossary(true)}><Icon name="refresh" size={16} />読み直し</button>
+              <button class="btn subtle" title="用語集を使わない" onclick={() => app.clearGlossary()}>外す</button>
+            {/if}
+          </div>
         </div>
       </section>
       {/if}
@@ -1005,6 +1055,19 @@
     line-height: 1.8;
   }
   /* 絵で選ぶカード */
+  .gl {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--fg1);
+    overflow-wrap: anywhere;
+  }
+  .gl .err {
+    color: var(--danger);
+  }
   .dict {
     width: 100%;
     min-height: 120px;

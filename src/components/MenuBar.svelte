@@ -231,6 +231,7 @@
           { label: 'レビュー結果の一覧表', action: () => app.openReviewTable() },
           { label: '表記チェック', disabled: !doc, action: () => app.openNotationCheck() },
           { label: 'リンク切れの確認', disabled: !doc, action: () => app.openNotationCheck() },
+          { label: '用語集（CSV）を選択…', action: () => app.pickGlossary() },
           { separator: true },
           {
             label: '空白の扱い',

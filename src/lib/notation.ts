@@ -1,5 +1,6 @@
 /**
- * 表記チェック：文書の中の表記ゆれ・全角英数字・半角カナ・句読点のゆれ・辞書の言い換えを見つける。
+ * 表記チェック：文書の中の表記ゆれ・全角英数字・半角カナ・句読点のゆれ・辞書と用語集の言い換え・
+ * 文体（です・ます／だ・である）の混在・読みにくい文（長い文・読点の多い文・二重否定）を見つける。
  * - PC の中だけで動く（どこへも送らない）
  * - コードブロック・インラインコード・URL・リンク先・HTML コメント・front matter は調べない
  */
@@ -17,11 +18,45 @@ export interface NotationOptions {
   dictionary: string;
   /** リンクと画像の切れ（ファイル・見出しが見つからない） */
   links: boolean;
+  /** 文体の混在（です・ます と だ・である が混ざっているとき、少ない方を出す） */
+  style: boolean;
+  /** 読みにくい文（長い文・読点の多い文・二重否定） */
+  readability: boolean;
+  /** この字数より長い文を「長い文」とする */
+  sentenceLength: number;
+  /** 1 文の読点がこの数以上なら「読点が多い」とする */
+  commaLimit: number;
+  /** 用語集（CSV）のファイル。空なら使わない */
+  glossaryPath: string;
 }
 
-export const DEFAULT_NOTATION: NotationOptions = { variants: true, fullwidthAlnum: true, halfwidthKana: true, punctuation: true, dictionary: '', links: true };
+export const DEFAULT_NOTATION: NotationOptions = {
+  variants: true,
+  fullwidthAlnum: true,
+  halfwidthKana: true,
+  punctuation: true,
+  dictionary: '',
+  links: true,
+  style: true,
+  readability: true,
+  sentenceLength: 100,
+  commaLimit: 4,
+  glossaryPath: '',
+};
 
-export type NotationKind = 'variant' | 'dictionary' | 'fullwidth' | 'halfkana' | 'punct' | 'link';
+/** 長い文・読点の数の決まり（設定で選べる幅） */
+export const SENTENCE_LENGTH_RANGE = [40, 300] as const;
+export const COMMA_LIMIT_RANGE = [2, 10] as const;
+
+export type NotationKind = 'variant' | 'dictionary' | 'glossary' | 'fullwidth' | 'halfkana' | 'punct' | 'style' | 'long' | 'commas' | 'negative' | 'link';
+
+/** 言い換えの 1 組（辞書・用語集） */
+export interface TermPair {
+  from: string;
+  to: string;
+  /** 用語集の説明（コメントに添える） */
+  note?: string;
+}
 
 /** 見つかった 1 か所 */
 export interface NotationHit {
@@ -32,6 +67,8 @@ export interface NotationHit {
   to: number;
   text: string;
   suggestion: string;
+  /** 長い文・読点の多い文：その文の字数・読点の数など（コメントに添える） */
+  note?: string;
 }
 
 /** 同じ直し方のまとまり（「サーバ → サーバー」など） */
@@ -177,13 +214,13 @@ export function maskMarkdown(text: string): string[] {
   );
 }
 
-/** 辞書の行を読む（「誤 → 正」「誤 => 正」「誤 = 正」。# の行と空行は飛ばす） */
-export function parseDictionary(src: string): { from: string; to: string }[] {
-  const out: { from: string; to: string }[] = [];
+/** 辞書の行を読む（「誤 → 正」「誤 => 正」「誤 = 正」、表から貼った「誤<タブ>正」。# の行と空行は飛ばす） */
+export function parseDictionary(src: string): TermPair[] {
+  const out: TermPair[] = [];
   for (const raw of src.split(/\r?\n/)) {
     const s = raw.trim();
     if (!s || s.startsWith('#')) continue;
-    const m = /^(.+?)\s*(?:→|=>|->|＝|=)\s*(.+)$/.exec(s);
+    const m = /^(.+?)\s*(?:→|=>|->|＝|=)\s*(.+)$/.exec(s) ?? /^([^\t]+)\t+([^\t]+)/.exec(s);
     if (!m) continue;
     const from = m[1].trim();
     const to = m[2].trim();
@@ -236,6 +273,253 @@ function findWord(doc: Doc, word: string): number[] {
   return out;
 }
 
+/**
+ * 言い換えの組（辞書・用語集）を探す。組を頭の文字ごとに分けておき、文を 1 回なめるだけで探す
+ * （用語集が何千組あっても重くならないように）。同じ頭の文字では長い組から当てる。
+ * カタカナの語は、前後がカタカナや「ー」のときは別の語なので当てない。
+ */
+function findTerms(doc: Doc, pairs: TermPair[], kind: 'dictionary' | 'glossary', out: NotationIssue[]) {
+  if (!pairs.length) return;
+  const byHead = new Map<string, TermPair[]>();
+  for (const p of pairs) {
+    const l = byHead.get(p.from[0]);
+    if (l) l.push(p);
+    else byHead.set(p.from[0], [p]);
+  }
+  for (const l of byHead.values()) l.sort((a, b) => b.from.length - a.from.length);
+  const groups = new Map<string, NotationIssue>();
+  const t = doc.text;
+  for (let i = 0; i < t.length; i++) {
+    const l = byHead.get(t[i]);
+    if (!l) continue;
+    for (const p of l) {
+      const n = p.from.length;
+      if (!t.startsWith(p.from, i)) continue;
+      if (isKatakanaWord(p.from) && ((i > 0 && KATA.test(t[i - 1])) || (i + n < t.length && KATA.test(t[i + n])))) continue;
+      if (!doc.free(i, n)) continue;
+      doc.take(i, n);
+      const key = `${kind}:${p.from}`;
+      let g = groups.get(key);
+      if (!g) groups.set(key, (g = { key, kind, text: p.from, suggestion: p.to, note: p.note, hits: [] }));
+      g.hits.push(doc.hit(i, n, p.to));
+      i += n - 1;
+      break;
+    }
+  }
+  out.push(...groups.values());
+}
+
+/** CSV を読む（"…" の中の , と改行、"" を扱う。先頭の BOM は外す） */
+export function parseCsv(src: string): string[][] {
+  const s = src.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let q = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) {
+      if (c === '"') {
+        if (s[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else q = false;
+      } else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ',' || c === '\t') {
+      row.push(cell);
+      cell = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && s[i + 1] === '\n') i++;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else cell += c;
+  }
+  if (cell || row.length) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+/** 用語集に入れられる組の数（これより多い分は読まない） */
+export const GLOSSARY_MAX = 20000;
+
+/**
+ * 用語集（CSV・タブ区切り）を読む。1 行に「使わない書き方, 正しい書き方, 説明」。
+ * 1 行目が見出し（「誤」「正」「説明」など）なら、その列を使う。使わない書き方は「、」「／」「|」「;」で区切って何個でも
+ */
+export function parseGlossary(src: string): { pairs: TermPair[]; skipped: number } {
+  const rows = parseCsv(src).filter((r) => r.some((c) => c.trim()));
+  let [fi, ti, ni] = [0, 1, 2];
+  if (rows.length) {
+    const head = rows[0].map((c) => c.trim());
+    const f = head.findIndex((c) => /誤|NG|使わない|禁止|非推奨|正しくない|ゆれ|揺れ|置換前|変更前|旧/i.test(c));
+    const t = head.findIndex((c, k) => k !== f && /^(正|OK|推奨|統一|使う|置換後|変更後|標準|新)/i.test(c));
+    if (f >= 0 && t >= 0) {
+      [fi, ti] = [f, t];
+      const n = head.findIndex((c, k) => k !== f && k !== t && /説明|備考|メモ|理由|注/.test(c));
+      ni = n;
+      rows.shift();
+    }
+  }
+  const pairs: TermPair[] = [];
+  const seen = new Set<string>();
+  let skipped = 0;
+  for (const r of rows) {
+    const to = (r[ti] ?? '').trim();
+    const note = ni >= 0 ? (r[ni] ?? '').trim() : '';
+    const froms = (r[fi] ?? '').split(/[、／|;；\n]/).map((x) => x.trim()).filter(Boolean);
+    if (r[0]?.trim().startsWith('#')) continue;
+    if (!to || !froms.length) {
+      skipped++;
+      continue;
+    }
+    for (const from of froms) {
+      // 正しい書き方の一部になる語は、正しい所にも当たるので入れない（カタカナの語は前後で見分けられるので入れる）
+      if (from === to || seen.has(from) || (to.includes(from) && !isKatakanaWord(from))) continue;
+      if (pairs.length >= GLOSSARY_MAX) return { pairs, skipped: skipped + 1 };
+      seen.add(from);
+      pairs.push(note ? { from, to, note } : { from, to });
+    }
+  }
+  return { pairs, skipped };
+}
+
+/** 文の範囲（文書全体での位置）。見出し・表・コードは入れない */
+interface Sentence {
+  at: number;
+  end: number;
+  /** 句点（。！？）で終わる */
+  closed: boolean;
+  /** 箇条書きの中の文 */
+  list: boolean;
+}
+
+const BLOCK_START = /^\s{0,3}(?:[-*+]\s+|\d+[.)]\s+|>\s?)/;
+const SKIP_LINE = /^\s{0,3}(?:#{1,6}(?:\s|$)|\||[-*_](?:\s*[-*_]){2,}\s*$)|^\s*(?:=+|-+)\s*$/;
+
+/** 文に分ける。段落の中の改行はつなぎ、句点か段落・項目の切れ目で区切る */
+function sentences(doc: Doc): Sentence[] {
+  const t = doc.text;
+  const out: Sentence[] = [];
+  let start = -1;
+  let last = -1;
+  let list = false;
+  const flush = () => {
+    if (start >= 0 && last > start) out.push({ at: start, end: last, closed: false, list });
+    start = -1;
+  };
+  let off = 0;
+  for (const line of t.split('\n')) {
+    const blank = !line.trim();
+    const skip = SKIP_LINE.test(line);
+    const block = BLOCK_START.exec(line);
+    if (blank || skip || block) flush();
+    if (block) list = !/^\s{0,3}>/.test(block[0]);
+    else if (blank || skip) list = false;
+    if (!blank && !skip) {
+      for (let i = block ? block[0].length : 0; i < line.length; i++) {
+        const c = line[i];
+        if (start < 0) {
+          if (/\s/.test(c)) continue;
+          start = off + i;
+        }
+        if (!/\s/.test(c)) last = off + i + 1;
+        if (/[。！？!?]/.test(c)) {
+          let e = i + 1;
+          while (e < line.length && /[」』）)"'”’】]/.test(line[e])) e++;
+          out.push({ at: start, end: off + e, closed: true, list });
+          start = -1;
+          i = e - 1;
+        }
+      }
+    }
+    off += line.length + 1;
+  }
+  flush();
+  return out;
+}
+
+const DESU = /(?:です|でした|ます|ました|ません|ませんでした|ましょう|でしょう|ください|ございます)(?:か|ね|よ)?$/;
+const DEARU = /(?:である|であった|であろう|だった|だろう|ではない|ではなかった|でない|なかった|ない|だ|た|い|ず|[うくぐすつぬぶむる])$/;
+
+/** 文の終わりの言い方（です・ます／だ・である／どちらでもない） */
+function endingOf(doc: Doc, s: Sentence): { type: 'desu' | 'dearu'; at: number; len: number } | null {
+  let e = s.end;
+  const t = doc.text;
+  while (e > s.at && /[。！？!?」』）)"'”’】\s]/.test(t[e - 1])) e--;
+  const body = t.slice(s.at, e);
+  const m = DESU.exec(body) ?? DEARU.exec(body);
+  if (!m) return null;
+  const type = DESU.test(body) ? 'desu' : 'dearu';
+  // 短い終わり（「る」「た」など）は前の字も入れて、どこか分かるようにする
+  let at = s.at + m.index;
+  while (e - at < 4 && at > s.at && t[at - 1] !== '\n' && /[ぁ-ゖ一-龯々ァ-ヺー]/.test(t[at - 1])) at--;
+  return { type, at, len: e - at };
+}
+
+const STYLE_NAME = { desu: 'です・ます', dearu: 'だ・である' } as const;
+
+/** 文体の混在：本文と箇条書きを別に数え、両方の言い方があれば少ない方を出す（同数なら です・ます に揃える） */
+function checkStyle(doc: Doc, list: Sentence[], out: NotationIssue[]) {
+  for (const inList of [false, true]) {
+    const found = { desu: [] as NotationHit[], dearu: [] as NotationHit[] };
+    for (const s of list) {
+      if (!s.closed || s.list !== inList) continue;
+      const e = endingOf(doc, s);
+      if (e) found[e.type].push(doc.hit(e.at, e.len));
+    }
+    if (!found.desu.length || !found.dearu.length) continue;
+    const major = found.desu.length >= found.dearu.length ? 'desu' : 'dearu';
+    const minor = major === 'desu' ? 'dearu' : 'desu';
+    const where = inList ? '箇条書き' : '本文';
+    out.push({
+      key: `style:${inList ? 'list' : 'body'}`,
+      kind: 'style',
+      text: STYLE_NAME[minor],
+      suggestion: STYLE_NAME[major],
+      majorityCount: found[major].length,
+      note: where,
+      hits: found[minor].map((h) => ({ ...h, suggestion: STYLE_NAME[major] })),
+    });
+  }
+}
+
+/** 二重否定（ないわけではない・なくはない・ないとは限らない など。です・ます の形も） */
+const DOUBLE_NEGATIVE =
+  /(?:ない|無い)(?:こと|わけ|訳)(?:は|も|では|でも|じゃ)(?:ない|無い|ありません|ございません)|なく(?:は|も)(?:ない|ありません)|ないで(?:は|も)(?:ない|ありません)|ない(?:とは|と)(?:限らない|かぎらない|限りません|かぎりません|言えない|いえない|言えません|いえません)|ずに(?:は)?いられ(?:ない|ません)|ざるを得(?:ない|ません)/g;
+
+/** 読みにくい文：長い文・読点の多い文・二重否定 */
+function checkReadability(doc: Doc, list: Sentence[], opt: NotationOptions, out: NotationIssue[]) {
+  const t = doc.text;
+  const long: NotationHit[] = [];
+  const commas: NotationHit[] = [];
+  for (const s of list) {
+    const body = t.slice(s.at, s.end);
+    // 見せる所は文の最初の行の中だけ（行をまたぐ印は付けられない）
+    const nl = body.indexOf('\n');
+    const len1 = nl < 0 ? body.length : nl;
+    const chars = body.replace(/\s/g, '').length;
+    if (chars > opt.sentenceLength) long.push({ ...doc.hit(s.at, len1), note: `${chars} 字` });
+    const n = (body.match(/[、，]/g) ?? []).length;
+    if (n >= opt.commaLimit) commas.push({ ...doc.hit(s.at, len1), note: `読点 ${n} 個` });
+  }
+  const neg = new Map<string, NotationIssue>();
+  DOUBLE_NEGATIVE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = DOUBLE_NEGATIVE.exec(t))) {
+    let g = neg.get(m[0]);
+    if (!g) neg.set(m[0], (g = { key: `negative:${m[0]}`, kind: 'negative', text: m[0], suggestion: '', hits: [] }));
+    g.hits.push(doc.hit(m.index, m[0].length));
+  }
+  out.push(...neg.values());
+  if (long.length) out.push({ key: 'long', kind: 'long', text: `${opt.sentenceLength} 字より長い文`, suggestion: '', hits: long });
+  if (commas.length) out.push({ key: 'commas', kind: 'commas', text: `読点が ${opt.commaLimit} 個以上の文`, suggestion: '', hits: commas });
+}
+
 const toHalf = (s: string) => s.replace(/[Ａ-Ｚａ-ｚ０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
 
 const HALF_KANA: Record<string, string> = Object.fromEntries(
@@ -275,19 +559,17 @@ function byPattern(doc: Doc, re: RegExp, fix: (s: string) => string, kind: Notat
   out.push(...groups.values());
 }
 
-/** 文書を調べる。並びは：辞書 → 表記ゆれ → 句読点 → 全角英数字 → 半角カナ（各まとまりの中は最初に出る行の順） */
-export function checkNotation(text: string, opt: NotationOptions): NotationIssue[] {
+/**
+ * 文書を調べる。並びは：辞書 → 用語集 → 表記ゆれ → 句読点 → 全角英数字 → 半角カナ → 文体 → 二重否定 → 長い文 → 読点
+ * （各まとまりの中は最初に出る行の順）。glossary は読み込んだ用語集（parseGlossary）
+ */
+export function checkNotation(text: string, opt: NotationOptions, glossary: TermPair[] = []): NotationIssue[] {
   const doc = new Doc(maskMarkdown(text));
   const out: NotationIssue[] = [];
 
-  // 辞書（長い語から。同じ所を二度出さない）
-  const dict = parseDictionary(opt.dictionary).sort((a, b) => b.from.length - a.from.length);
-  for (const d of dict) {
-    const at = findWord(doc, d.from).filter((p) => doc.free(p, d.from.length));
-    if (!at.length) continue;
-    for (const p of at) doc.take(p, d.from.length);
-    out.push({ key: `dictionary:${d.from}`, kind: 'dictionary', text: d.from, suggestion: d.to, hits: at.map((p) => doc.hit(p, d.from.length, d.to)) });
-  }
+  // 辞書が先、用語集が後（同じ所を二度出さない）
+  findTerms(doc, parseDictionary(opt.dictionary), 'dictionary', out);
+  findTerms(doc, glossary, 'glossary', out);
 
   if (opt.variants) {
     for (const group of VARIANT_GROUPS) {
@@ -331,25 +613,44 @@ export function checkNotation(text: string, opt: NotationOptions): NotationIssue
   if (opt.fullwidthAlnum) byPattern(doc, /[Ａ-Ｚａ-ｚ０-９]+/g, toHalf, 'fullwidth', out);
   if (opt.halfwidthKana) byPattern(doc, /[ｦ-ﾟ｡-･]+/g, toFullKana, 'halfkana', out);
 
-  const order: NotationKind[] = ['dictionary', 'variant', 'punct', 'fullwidth', 'halfkana'];
+  if (opt.style || opt.readability) {
+    const list = sentences(doc);
+    if (opt.style) checkStyle(doc, list, out);
+    if (opt.readability) checkReadability(doc, list, opt, out);
+  }
+
+  const order: NotationKind[] = ['dictionary', 'glossary', 'variant', 'punct', 'fullwidth', 'halfkana', 'style', 'negative', 'long', 'commas'];
   return out.sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind) || x.hits[0].line - y.hits[0].line || x.hits[0].from - y.hits[0].from);
 }
 
 export const KIND_LABEL: Record<NotationKind, string> = {
   dictionary: '辞書',
+  glossary: '用語集',
   variant: '表記ゆれ',
   punct: '句読点',
   fullwidth: '全角英数字',
   halfkana: '半角カナ',
   link: 'リンク切れ',
+  style: '文体',
+  negative: '二重否定',
+  long: '長い文',
+  commas: '読点',
 };
 
-/** コメントの本文 */
-export function notationCommentBody(i: Pick<NotationIssue, 'kind' | 'text' | 'suggestion' | 'majorityCount' | 'note'>): string {
+/** 文の書き方の指摘（直す語が決まっていないもの） */
+export const isSentenceKind = (k: NotationKind) => k === 'long' || k === 'commas' || k === 'negative';
+
+/** コメントの本文。長い文・読点は、その文の字数・読点の数（h.note）を入れる */
+export function notationCommentBody(i: Pick<NotationIssue, 'kind' | 'text' | 'suggestion' | 'majorityCount' | 'note'>, h?: Pick<NotationHit, 'note'>): string {
   if (i.kind === 'link') return `リンク先「${i.text}」：${i.note ?? '見つかりません'}`;
+  if (i.kind === 'long') return `長い文です${h?.note ? `（${h.note}）` : ''}：2 つ以上に分けると読みやすくなります`;
+  if (i.kind === 'commas') return `読点の多い文です${h?.note ? `（${h.note}）` : ''}：文を分けるか、読点を減らしてください`;
+  if (i.kind === 'negative') return `二重否定「${i.text}」：言い切る形にすると伝わりやすくなります`;
+  if (i.kind === 'style') return `文体を「${i.suggestion}」に揃えてください（この文書の${i.note ?? '本文'}は「${i.suggestion}」が ${i.majorityCount} 文）`;
   const base = `「${i.text}」→「${i.suggestion}」`;
   if (i.kind === 'variant' || i.kind === 'punct') return `${base}：表記を揃えてください（この文書では「${i.suggestion}」が ${i.majorityCount} か所）`;
   if (i.kind === 'dictionary') return `${base}：辞書の表記に揃えてください`;
+  if (i.kind === 'glossary') return `${base}：用語集の表記に揃えてください${i.note ? `（${i.note}）` : ''}`;
   if (i.kind === 'fullwidth') return `${base}：英数字は半角にしてください`;
   return `${base}：カタカナは全角にしてください`;
 }
