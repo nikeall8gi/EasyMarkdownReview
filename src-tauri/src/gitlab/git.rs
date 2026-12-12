@@ -365,8 +365,39 @@ fn reason(err: &str) -> &'static str {
     }
 }
 
+/// GitLab と通信する。GitLab が混んでいる（429・503）と答えたら、アプリ全体で少し止めてから送り直す
+/// （API と同じ待ち。止めている間は送らない）。once：1 回分。混んでいたら引数を true にする
+fn polite<T>(q: &Request, mut once: impl FnMut(&mut bool) -> Result<T, GitError>) -> Result<T, GitError> {
+    let base = q.approved.base().as_str();
+    let mut tries = 0;
+    loop {
+        super::busy::wait(base, q.cancelled, &|_| (q.progress)(None)).map_err(|w| match w {
+            super::busy::Waited::Cancelled => GitError::Cancelled,
+            super::busy::Waited::TooLong(d) => GitError::Failed(super::busy::message(d)),
+        })?;
+        let mut busy = false;
+        match once(&mut busy) {
+            Err(_) if busy => {
+                // Git は待つ長さの指示を教えてくれないので、決まった長さだけ止める
+                let d = super::busy::delay(None, tries);
+                super::busy::pause(base, d);
+                if tries >= super::busy::RETRIES {
+                    // API に切り替えると、混んでいるサーバーにさらに送ることになるので、ここで止める
+                    return Err(GitError::Failed(super::busy::message(d)));
+                }
+                tries += 1;
+            }
+            r => return r,
+        }
+    }
+}
+
 /// GitLab から受け取る。args：受け取り方と「origin 受け取るもの…」。extra：通信の設定に足すもの
 fn fetch(git: &Path, dir: &Path, q: &Request, extra: &[(String, String)], args: &[String]) -> Result<(), GitError> {
+    polite(q, |busy| fetch_once(git, dir, q, extra, args, busy))
+}
+
+fn fetch_once(git: &Path, dir: &Path, q: &Request, extra: &[(String, String)], args: &[String], busy: &mut bool) -> Result<(), GitError> {
     let (cancelled, progress) = (q.cancelled, q.progress);
     let mut config = net_config(q.approved, q.auth);
     config.extend_from_slice(extra);
@@ -422,11 +453,16 @@ fn fetch(git: &Path, dir: &Path, q: &Request, extra: &[(String, String)], args: 
     }
     let msg = text.split(['\r', '\n']).filter(|l| l.contains("fatal") || l.contains("error") || l.contains("remote:")).collect::<Vec<_>>().join(" / ");
     crate::applog::error("Git での一覧の受け取り", &msg);
+    *busy = super::busy::is_busy_text(&msg);
     Err(unusable(reason(&msg)))
 }
 
 /// GitLab に聞いて、答え（標準出力）を受け取る（ls-remote など。中止できる）
 fn net_output(git: &Path, dir: &Path, q: &Request, args: &[&str]) -> Result<Vec<u8>, GitError> {
+    polite(q, |busy| net_output_once(git, dir, q, args, busy))
+}
+
+fn net_output_once(git: &Path, dir: &Path, q: &Request, args: &[&str], busy: &mut bool) -> Result<Vec<u8>, GitError> {
     let mut c = command(git, dir, &net_config(q.approved, q.auth));
     c.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut run = Running::spawn(c).map_err(|e| GitError::Unusable(format!("Git を起動できない（{}）", e)))?;
@@ -455,6 +491,7 @@ fn net_output(git: &Path, dir: &Path, q: &Request, args: &[&str]) -> Result<Vec<
             }
             let msg = String::from_utf8_lossy(&err).trim().to_string();
             crate::applog::error("Git での確認", &msg);
+            *busy = super::busy::is_busy_text(&msg);
             return Err(unusable(reason(&msg)));
         }
         if t0.elapsed() > STALL {

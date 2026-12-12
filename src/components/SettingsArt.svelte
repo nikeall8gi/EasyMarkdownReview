@@ -103,6 +103,14 @@
     {#each [22, 29, 36] as y}<rect x="75" {y} width="14" height="3" rx="1" fill="var(--stroke2)" opacity=".6" />{/each}
     <circle cx="94" cy="44" r="8" fill="var(--fg3)" /><path d="M91 41l6 6M97 41l-6 6" stroke="var(--bg1)" stroke-width="1.8" />
     <text x="12" y="58" font-size="8" fill="var(--fg2)">一覧</text><text x="70" y="58" font-size="8" fill="var(--fg2)">中身</text>
+  {:else if name === 'parallel'}
+    <!-- PC から GitLab へ同時に送る要求の数（1〜3 本） -->
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <rect x="8" y="14" width="22" height="16" rx="2" fill="var(--bg2)" stroke="var(--fg3)" /><path d="M14 34h10" stroke="var(--fg3)" stroke-width="1.6" />
+    <text x="12" y="50" font-size="8" fill="var(--fg2)">PC</text>
+    {#each [14, 22, 30] as y, i}<path d="M36 {y}h34" stroke={i === 2 ? 'var(--stroke2)' : 'var(--brand)'} stroke-width="1.8" stroke-dasharray={i === 2 ? '3 2' : undefined} /><path d="M67 {y - 3}l4 3-4 3" fill="none" stroke={i === 2 ? 'var(--stroke2)' : 'var(--brand)'} stroke-width="1.6" />{/each}
+    <path d="M80 22l9-7 9 7v12H80z" fill="#fc6d26" opacity=".85" /><text x="76" y="50" font-size="8" fill="var(--fg2)">GitLab</text>
+    <text x="38" y="46" font-size="8" fill="var(--fg2)">1〜3 本</text>
   {:else if name === 'gitlab-cache'}
     <!-- GitLab の一覧を PC に保存して、次は通信せずに開く -->
     <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
