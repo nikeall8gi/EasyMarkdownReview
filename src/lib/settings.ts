@@ -46,7 +46,6 @@ export interface Settings {
   folderView: { tree: boolean; empty: boolean };
   folderIgnoreEol: boolean;
   /** 旧設定（フォルダツリーですべてのファイルを表示）。treeFilter へ移行済み */
-  treeShowAll: boolean;
   /** フォルダツリーの拡張子の絞り込み */
   treeFilter: ExtFilter;
   /** GitLab のフォルダツリー・変更ファイル一覧の拡張子の絞り込み */
@@ -106,7 +105,7 @@ export interface Settings {
   gitlabBases: Record<string, string>;
   /** GitLab から取得した一覧を PC に保存し、次から使う（ディスクのキャッシュ。既定はオン） */
   gitlabCache: boolean;
-  /** GitLab のフォルダ比較に Git を使う（一覧だけを受け取る。既定はオン） */
+  /** GitLab から Git で受け取る（ブランチ・フォルダ・ファイルの中身・ブランチの流れ・フォルダ比較。既定はオン） */
   gitCompare: boolean;
   /** はじめての起動で、Git のダウンロードを勧めたか */
   gitAsked: boolean;
@@ -225,7 +224,6 @@ export function defaultSettings(userName = ''): Settings {
     folderMarkdownOnly: true,
     folderView: { tree: true, empty: false },
     folderIgnoreEol: true,
-    treeShowAll: false,
     treeFilter: defaultExtFilter(),
     gitlabFilter: defaultExtFilter(),
     treeRoot: '',
@@ -328,7 +326,7 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   // 既定のテーマを「システム設定に合わせる」から「ライト」に変えた。自分で選んでいない人はライトにする
   if (!s.themeChosen && s.theme === 'system') s.theme = 'light';
   // 旧設定 treeShowAll からの移行
-  s.treeFilter = 'treeFilter' in (saved ?? {}) ? sanitizeExtFilter(s.treeFilter) : { mode: s.treeShowAll ? 'all' : 'md', exts: '' };
+  s.treeFilter = 'treeFilter' in (saved ?? {}) ? sanitizeExtFilter(s.treeFilter) : { mode: saved?.treeShowAll === true ? 'all' : 'md', exts: '' };
   s.gitlabFilter = sanitizeExtFilter(s.gitlabFilter);
   if (s.reviewImportSide !== 'left' && s.reviewImportSide !== 'right') s.reviewImportSide = 'left';
   s.notation = sanitizeNotation(s.notation);

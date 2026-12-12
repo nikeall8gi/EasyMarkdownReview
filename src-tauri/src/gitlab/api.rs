@@ -7,6 +7,10 @@
 //! - フォルダの中身: `GET /projects/:id/repository/tree?ref=&path=`（開いたフォルダの 1 階層だけ。フォルダ比較のときだけ `recursive=true` でサブフォルダまで）
 //! - マージリクエスト: `GET /projects/:id/merge_requests`・`/merge_requests/:iid`・`/merge_requests/:iid/diffs`（失敗時は `/changes`・`/repository/compare`）
 //! - ログイン（ID・パスワード）: `POST /oauth/token`（grant_type=password）
+//!
+//! 設定「Git で比較」がオンなら、ブランチ・ブランチ名からコミット・フォルダ・ファイルの中身・ブランチの流れは
+//! Git で受け取る（`git.rs`）。API を使うのは、Git を使えないときと、Git では取れないもの
+//! （プロジェクト・ファイルの履歴・マージリクエスト）だけ
 
 use super::http::{self, Response};
 use super::{Approved, Auth};
@@ -73,6 +77,8 @@ pub fn error_message(r: &Response) -> String {
     }
 }
 
+const NOT_FOUND: &str = "見つかりません（プロジェクト名・パス・ハッシュ・番号を確認してください）";
+
 pub fn status_message(r: &Response) -> String {
     match r.status {
         300..=399 => format!(
@@ -82,7 +88,7 @@ pub fn status_message(r: &Response) -> String {
         400 => "要求が正しくありません（入力内容を確認してください）".into(),
         401 => "認証に失敗しました（アクセストークンの有効期限・権限、またはログインを確認してください）".into(),
         403 => "権限がありません（プロジェクトへのアクセス権、トークンの権限 read_api を確認してください）".into(),
-        404 => "見つかりません（プロジェクト名・パス・ハッシュ・番号を確認してください）".into(),
+        404 => NOT_FOUND.into(),
         429 => "GitLab への要求が多すぎます。しばらく待ってからやり直してください".into(),
         500..=599 => format!("GitLab サーバーでエラーが発生しました（HTTP {}）", r.status),
         s => format!("GitLab から予期しない応答がありました（HTTP {}）", s),
@@ -397,16 +403,19 @@ pub fn is_cancelled(op: u64) -> bool {
 
 pub const CANCELLED: &str = "取得を中止しました";
 
-/// 順番待ち：同じ GitLab への要求は、アプリのどこから呼んでも 1 つずつ、頼んだ順に送る（サーバーに優しく）。
-/// 長い取得の途中でも、次の要求の前に、ほかの画面の要求が 1 つずつ割り込める
+/// 同じ GitLab へ同時に送る API の要求の数の上限（サーバーに優しく、応答も待たせない）
+pub const MAX_PARALLEL: u64 = 3;
+
+/// 順番待ち：同じ GitLab への API の要求は、アプリのどこから呼んでも同時に MAX_PARALLEL 本まで、頼んだ順に送る。
+/// 長い取得の途中でも、次の要求の前に、ほかの画面の要求が割り込める
 #[derive(Default)]
 struct Line {
-    /// （次に配る番号、今の番号）
+    /// （次に配る番号、終わった要求の数）。番号が「終わった数 + 上限」より小さければ送ってよい
     n: std::sync::Mutex<(u64, u64)>,
     moved: std::sync::Condvar,
 }
 
-/// 自分の番。捨てると次の人の番になる（途中で失敗しても必ず進む）
+/// 自分の番。捨てると次の人が送れる（途中で失敗しても必ず進む）
 struct Turn(std::sync::Arc<Line>);
 
 impl Turn {
@@ -427,7 +436,7 @@ impl Turn {
             let mut n = line.n.lock().unwrap_or_else(|e| e.into_inner());
             let mine = n.0;
             n.0 += 1;
-            while n.1 != mine {
+            while mine >= n.1 + MAX_PARALLEL {
                 n = line.moved.wait(n).unwrap_or_else(|e| e.into_inner());
             }
         }
@@ -479,6 +488,42 @@ static TREE_CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, std
 /// 起動中に覚えたフォルダの一覧を忘れる（キャッシュの消去）
 pub fn clear_memory_cache() {
     *TREE_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    HEADS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// プロジェクトの既定のブランチ（「接続先|プロジェクト」と名前）。プロジェクトを開いたときに覚える
+static DEFAULT_BRANCH: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+/// Git で確かめたブランチの先頭（「接続先|プロジェクト」・確かめた時刻・名前とコミット）
+type Heads = std::sync::Arc<Vec<(String, String)>>;
+static HEADS: std::sync::Mutex<Vec<(String, std::time::Instant, Heads)>> = std::sync::Mutex::new(Vec::new());
+/// ブランチ名からコミットを求めるとき、確かめ直さずに使う時間（フォルダを開くたびに聞かない）。［更新］では確かめ直す
+const HEADS_FRESH: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// GitLab のブランチの検索と同じ決まりで、名前が search に合うか（大文字小文字を区別しない。^ は先頭、$ は末尾）
+pub fn branch_matches(name: &str, search: &str) -> bool {
+    let (n, s) = (name.to_lowercase(), search.trim().to_lowercase());
+    let (head, s) = s.strip_prefix('^').map_or((false, s.as_str()), |x| (true, x));
+    let (tail, s) = s.strip_suffix('$').map_or((false, s), |x| (true, x));
+    match (head, tail) {
+        (true, true) => n == s,
+        (true, false) => n.starts_with(s),
+        (false, true) => n.ends_with(s),
+        (false, false) => n.contains(s),
+    }
+}
+
+fn too_big(max: u64) -> String {
+    format!("ファイルが大きすぎます（{}MB 超）", max / 1024 / 1024)
+}
+
+/// 受け取ったファイルの中身を、文字コードを判定して文書にする
+fn text_doc(base: TextDoc, body: &[u8]) -> TextDoc {
+    if looks_binary(body) {
+        return TextDoc { binary: true, size: body.len() as u64, ..base };
+    }
+    let d = decode(body);
+    let eol = detect_eol(&d.text).to_string();
+    TextDoc { size: body.len() as u64, text: d.text, encoding: d.encoding.into(), bom: d.bom, eol, ..base }
 }
 
 /// 覚えておく項目数の上限（超えたら忘れる）
@@ -533,24 +578,29 @@ impl Client {
         if shas.contains(&NULL_SHA) {
             return Ok(None);
         }
-        self.by_git(project, |q, turn| super::git::read(q, shas, turn, f))
+        self.by_git(project, |q| super::git::read(q, shas, f))
     }
 
     /// Git で読む。使わない・使えないときは None（理由を覚えて、呼ぶ側は API で続ける）
-    fn by_git<R>(&self, project: &str, f: impl FnOnce(&super::git::Request, &dyn Fn() -> Turn) -> Result<R, super::git::GitError>) -> Result<Option<R>, ApiError> {
+    fn by_git<R>(&self, project: &str, f: impl FnOnce(&super::git::Request) -> Result<R, super::git::GitError>) -> Result<Option<R>, ApiError> {
+        self.by_git_as(project, "ファイルの一覧を受け取っています", f)
+    }
+
+    /// by_git と同じ。stage：進み具合に出す文
+    fn by_git_as<R>(&self, project: &str, stage: &str, f: impl FnOnce(&super::git::Request) -> Result<R, super::git::GitError>) -> Result<Option<R>, ApiError> {
         if !self.git {
             return Ok(None);
         }
-        const STAGE: &str = "ファイルの一覧を受け取っています";
-        self.report(STAGE, 0, None);
+        self.report(stage, 0, None);
         let q = super::git::Request {
             approved: &self.approved,
             auth: &self.auth,
             project,
             cancelled: &|| self.cancelled(),
-            progress: &|p| self.report(STAGE, p.unwrap_or(0), p.map(|_| 100)),
+            progress: &|p| self.report(stage, p.unwrap_or(0), p.map(|_| 100)),
         };
-        match f(&q, &|| Turn::wait(self.approved.base().as_str())) {
+        // Git の受け取りは、API の順番待ちに入れない（同時に動かしてよい）
+        match f(&q) {
             Ok(v) => Ok(Some(v)),
             Err(super::git::GitError::Cancelled) => Err(ApiError::from(CANCELLED.to_string())),
             Err(super::git::GitError::Failed(m)) => Err(ApiError::from(m)),
@@ -564,7 +614,7 @@ impl Client {
     /// 2 つのコミットの間で変わったファイルを Git で求める（使えなければ None）
     fn changes_by_git(&self, project: &str, from: &str, to: &str) -> Result<Option<Vec<MrChange>>, ApiError> {
         let (from, to) = (from.to_lowercase(), to.to_lowercase());
-        let got = self.by_git(project, |q, turn| super::git::changed(q, &from, &to, turn))?;
+        let got = self.by_git(project, |q| super::git::changed(q, &from, &to))?;
         Ok(got.map(|(before, after)| super::compare::changed_files(&before, &after)))
     }
 
@@ -789,7 +839,68 @@ impl Client {
     }
 
     pub fn project(&self, project: &str) -> Result<Project, ApiError> {
-        self.get_json(&format!("/api/v4/projects/{}", Self::proj(project)?))
+        let p: Project = self.get_json(&format!("/api/v4/projects/{}", Self::proj(project)?))?;
+        if let Some(d) = &p.default_branch {
+            let mut v = DEFAULT_BRANCH.lock().unwrap_or_else(|e| e.into_inner());
+            for name in [project, p.path_with_namespace.as_str()] {
+                let k = self.key(name);
+                v.retain(|x| x.0 != k);
+                v.push((k, d.clone()));
+            }
+        }
+        Ok(p)
+    }
+
+    /// 接続先とプロジェクトのキー
+    fn key(&self, project: &str) -> String {
+        format!("{}|{}", self.approved.base().as_str(), project)
+    }
+
+    /// 既定のブランチ（覚えていなければ GitLab に聞く。分からなければ None）
+    fn default_branch(&self, project: &str) -> Option<String> {
+        let k = self.key(project);
+        if let Some(d) = DEFAULT_BRANCH.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|x| x.0 == k) {
+            return Some(d.1.clone());
+        }
+        self.project(project).ok()?.default_branch
+    }
+
+    /// Git で確かめたブランチの先頭。fresh より前に確かめたものは使わずに聞き直す（Git を使えないときは None）
+    fn heads(&self, project: &str, fresh: std::time::Duration) -> Result<Option<Heads>, ApiError> {
+        if !self.git {
+            return Ok(None);
+        }
+        let k = self.key(project);
+        if let Some(h) = HEADS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|h| h.0 == k && h.1.elapsed() < fresh) {
+            return Ok(Some(h.2.clone()));
+        }
+        let Some(v) = self.by_git_as(project, "ブランチを確認しています", |q| super::git::remote_refs(q, false))? else { return Ok(None) };
+        let v: Heads = std::sync::Arc::new(v);
+        let mut all = HEADS.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|h| h.0 != k);
+        all.push((k, std::time::Instant::now(), v.clone()));
+        Ok(Some(v))
+    }
+
+    /// ブランチ名・タグを Git で完全なハッシュにする（短いハッシュ・見つからない・Git を使えないときは None）
+    fn resolve_by_git(&self, project: &str, r: &str) -> Result<Option<String>, ApiError> {
+        if !self.git {
+            return Ok(None);
+        }
+        if is_full_sha(r) {
+            return Ok(Some(r.to_lowercase()));
+        }
+        let Some(heads) = self.heads(project, HEADS_FRESH)? else { return Ok(None) };
+        if let Some((_, id)) = heads.iter().find(|(n, _)| n == r) {
+            return Ok(Some(id.clone()));
+        }
+        // 短いハッシュらしいものは、タグを聞かずに API で求める
+        if r.len() >= 7 && r.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Ok(None);
+        }
+        let Some(tags) = self.by_git_as(project, "タグを確認しています", |q| super::git::remote_refs(q, true))? else { return Ok(None) };
+        let peeled = format!("{}^{{}}", r);
+        Ok(tags.iter().find(|(n, _)| *n == peeled).or_else(|| tags.iter().find(|(n, _)| n == r)).map(|(_, id)| id.clone()))
     }
 
     /// 参加しているプロジェクト（最近動きのあった順に 100 件まで。要求は 1 回だけ）。search を指定すると名前で絞り込む
@@ -806,6 +917,19 @@ impl Client {
 
     /// ブランチの一覧（すべてのページ。上限 MAX_PAGES × 100 件）。search を指定すると名前で絞り込む
     pub fn branches(&self, project: &str, search: &str) -> Result<Vec<Branch>, ApiError> {
+        // Git なら 1 回で全部取れる。すべてを読み込むとき（開いたとき・［更新］）は確かめ直し、検索は確かめたものの中から探す
+        let fresh = if search.trim().is_empty() { std::time::Duration::ZERO } else { HEADS_FRESH };
+        if let Some(heads) = self.heads(project, fresh)? {
+            let default = self.default_branch(project);
+            let mut list: Vec<Branch> = heads
+                .iter()
+                .filter(|(n, _)| branch_matches(n, search))
+                .map(|(n, id)| Branch { name: n.clone(), default: default.as_deref() == Some(n.as_str()), commit: Some(BranchHead { id: id.clone() }) })
+                .collect();
+            list.sort_by(|a, b| b.default.cmp(&a.default).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+            list.truncate(MAX_PAGES as usize * 100);
+            return Ok(list);
+        }
         let q = if search.trim().is_empty() { String::new() } else { format!("?search={}", encode_component(search.trim())) };
         let mut list: Vec<Branch> = self.get_all(&format!("/api/v4/projects/{}/repository/branches{}", Self::proj(project)?, q))?;
         // 既定のブランチを先頭に、あとは名前順
@@ -904,30 +1028,21 @@ impl Client {
         Ok(v)
     }
 
-    /// 直下の項目が 100 件を超えるフォルダは、何ページも読まずに Git で読む（100 件以下・Git を使えないときは None）
-    fn big_level(&self, project: &str, git_ref: &str, path: &str) -> Result<Option<Vec<TreeItem>>, ApiError> {
+    /// フォルダの 1 階層を Git で読む。コミットのフォルダの一覧を一度受け取れば、ほかのフォルダは通信せずに読める
+    /// （Git を使えないときは None。その版に無いフォルダは API と同じく 404）
+    fn tree_by_git(&self, project: &str, git_ref: &str, path: &str) -> Result<Option<Vec<TreeItem>>, ApiError> {
         let path = check_path(path)?;
-        let key = self.cache_key(project, git_ref, &path, false);
-        if !self.git || Self::cached(&key).is_some() {
-            return Ok(None);
+        let Some(rev) = self.resolve_by_git(project, check_ref(git_ref)?)? else { return Ok(None) };
+        match self.read_git(project, &[&rev], |t| t.dir(&rev, &path))? {
+            Some(Some(v)) => Ok(Some(v)),
+            Some(None) => Err(ApiError { status: Some(404), message: NOT_FOUND.into() }),
+            None => Ok(None),
         }
-        let mut q = format!("/api/v4/projects/{}/repository/tree?ref={}", Self::proj(project)?, encode_component(check_ref(git_ref)?));
-        if !path.is_empty() {
-            q.push_str(&format!("&path={}", encode_component(&path)));
-        }
-        let p = Pages { per_page: 100, max_pages: Some(1), max_items: usize::MAX, stage: None, hint: None, keyset: true };
-        let (items, more) = self.get_pages::<TreeItem>(&q, &p)?;
-        if !more {
-            Self::remember(key, &items);
-            return Ok(Some(items));
-        }
-        let rev = if is_full_sha(git_ref) { git_ref.to_string() } else { self.resolve(project, git_ref)?.id }.to_lowercase();
-        self.read_git(project, &[&rev], |t| t.level(&rev, &path, ""))
     }
 
     /// フォルダの 1 階層だけを取得（フォルダが先、名前順）
     pub fn tree(&self, project: &str, git_ref: &str, path: &str) -> Result<Vec<TreeItem>, ApiError> {
-        let mut items = match self.big_level(project, git_ref, path)? {
+        let mut items = match self.tree_by_git(project, git_ref, path)? {
             Some(v) => v,
             None => self.tree_level(project, git_ref, path)?,
         };
@@ -936,8 +1051,11 @@ impl Client {
         Ok(items)
     }
 
-    /// ブランチ名・タグ・短いハッシュを完全なコミットに解決する
+    /// ブランチ名・タグ・短いハッシュを完全なコミットに解決する（Git で求めたときは id と short_id だけ）
     pub fn resolve(&self, project: &str, git_ref: &str) -> Result<Commit, ApiError> {
+        if let Some(id) = self.resolve_by_git(project, check_ref(git_ref)?)? {
+            return Ok(Commit { short_id: id.chars().take(8).collect(), id, ..Default::default() });
+        }
         self.get_json(&format!("/api/v4/projects/{}/repository/commits/{}", Self::proj(project)?, encode_component(check_ref(git_ref)?)))
     }
 
@@ -1188,6 +1306,9 @@ impl Client {
 
     /// すべてのブランチのコミット（新しい順・1 ページ 100 件）。ブランチの流れの図に使う
     pub fn all_commits(&self, project: &str, page: u32) -> Result<CommitPage, ApiError> {
+        if let Some((commits, has_more)) = self.by_git_as(project, "コミットを受け取っています", |q| super::git::log(q, page, 100))? {
+            return Ok(CommitPage { commits, has_more });
+        }
         let r = self.get(&format!("/api/v4/projects/{}/repository/commits?all=true&per_page=100&page={}", Self::proj(project)?, page.max(1)))?;
         let commits: Vec<Commit> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;
         let has_more = r.header("x-next-page").map(|s| !s.trim().is_empty()).unwrap_or(false);
@@ -1214,6 +1335,17 @@ impl Client {
         if sha == NULL_SHA {
             return Ok(base);
         }
+        let max = crate::limits::max_text_bytes();
+        // Git なら、そのファイルの中身だけを受け取る
+        if is_full_sha(sha) {
+            let s = sha.to_lowercase();
+            if let Some(got) = self.by_git_as(project, "ファイルを受け取っています", |q| super::git::blob(q, &s, &file_path, max, &too_big(max)))? {
+                return match got {
+                    Some(body) => Ok(text_doc(base, &body)),
+                    None => Err(ApiError { status: Some(404), message: not_in_version(sha, &file_path) }),
+                };
+            }
+        }
         let api_path = gitlab_raw_file_api_path(project, &file_path, sha)?;
         let r = match self.get(&api_path) {
             Ok(r) => r,
@@ -1226,16 +1358,10 @@ impl Client {
             },
             Err(e) => return Err(e),
         };
-        let max = crate::limits::max_text_bytes();
         if r.body.len() as u64 > max {
-            return Err(ApiError::from(format!("ファイルが大きすぎます（{}MB 超）", max / 1024 / 1024)));
+            return Err(ApiError::from(too_big(max)));
         }
-        if looks_binary(&r.body) {
-            return Ok(TextDoc { binary: true, size: r.body.len() as u64, ..base });
-        }
-        let d = decode(&r.body);
-        let eol = detect_eol(&d.text).to_string();
-        Ok(TextDoc { size: r.body.len() as u64, text: d.text, encoding: d.encoding.into(), bom: d.bom, eol, ..base })
+        Ok(text_doc(base, &r.body))
     }
 
     /// フォルダの一覧から blob の ID を探して取得する。フォルダやファイルがその版に無ければ None
@@ -1489,6 +1615,41 @@ fn token_request(approved: &Approved, body: &str) -> Result<Auth, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Git で取ったブランチの検索は、GitLab の検索と同じ決まり
+    #[test]
+    fn branch_search_like_gitlab() {
+        let hit = |s: &str| ["main", "feature/Main-fix", "release"].into_iter().filter(|n| branch_matches(n, s)).collect::<Vec<_>>();
+        assert_eq!(hit("main"), vec!["main", "feature/Main-fix"]);
+        assert_eq!(hit("^MAIN"), vec!["main"]);
+        assert_eq!(hit("fix$"), vec!["feature/Main-fix"]);
+        assert_eq!(hit("^release$"), vec!["release"]);
+        assert_eq!(hit(" "), vec!["main", "feature/Main-fix", "release"]);
+    }
+
+    /// 同じ GitLab への要求は同時に 3 本まで。4 本目以降は、どれかが終わるまで待つ
+    #[test]
+    fn turns_allow_three_at_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let hs: Vec<_> = (0..8)
+            .map(|_| {
+                let (now, most) = (now.clone(), most.clone());
+                std::thread::spawn(move || {
+                    let _t = Turn::wait("https://turn-test.example/");
+                    let n = now.fetch_add(1, Ordering::SeqCst) + 1;
+                    most.fetch_max(n, Ordering::SeqCst);
+                    std::thread::sleep(std::time::Duration::from_millis(60));
+                    now.fetch_sub(1, Ordering::SeqCst);
+                })
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap();
+        }
+        assert_eq!(most.load(Ordering::SeqCst), MAX_PARALLEL as usize);
+    }
 
     #[test]
     fn mr_web_url_is_built_from_approved_base() {

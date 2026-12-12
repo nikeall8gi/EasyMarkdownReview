@@ -706,12 +706,9 @@ class AppState {
     if (!this.settings.treeRoot && !isGitlabPath(doc.path)) this.update('treeRoot', dirname(doc.path));
   }
 
-  /** いくつかの文書を読む。手元のファイルは同時に、GitLab のファイルはサーバーに優しく 1 つずつ順番に読む */
-  private async loadDocs(paths: (string | null)[]): Promise<(DocState | null)[]> {
-    if (!paths.some((p) => isGitlabPath(p))) return Promise.all(paths.map((p) => (p ? this.loadDoc(p) : null)));
-    const out: (DocState | null)[] = [];
-    for (const p of paths) out.push(p ? await this.loadDoc(p) : null);
-    return out;
+  /** いくつかの文書を同時に読む（GitLab へ同時に送る数は、アプリ側で 3 本までに抑える） */
+  private loadDocs(paths: (string | null)[]): Promise<(DocState | null)[]> {
+    return Promise.all(paths.map((p) => (p ? this.loadDoc(p) : null)));
   }
 
   // ------------------------------------------------------------------ 3 者比較
@@ -1698,14 +1695,6 @@ class AppState {
       c.status = c.status === 'done' ? 'open' : 'done';
       c.updatedAt = new Date().toISOString();
     }
-    this.saveReviewSoon(t);
-  }
-
-  /** 外部ウィンドウ（ポップアッププレビュー）で作成されたコメントを取り込む */
-  importComment(tabId: string, c: ReviewComment) {
-    const t = this.tabs.find((x) => x.id === tabId);
-    if (!isDocTab(t)) return;
-    if (!t.comments.some((x) => x.id === c.id)) t.comments.push(c);
     this.saveReviewSoon(t);
   }
 

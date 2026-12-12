@@ -125,11 +125,6 @@ pub async fn search_folder(root: String, options: crate::search::SearchOptions, 
     r?
 }
 
-#[tauri::command]
-pub fn join_rel_path(root: String, rel: String) -> String {
-    folder::join_rel(&root, &rel).to_string_lossy().to_string()
-}
-
 /// 用語集（CSV）を読む。文書と違い、そのフォルダの画像をプレビューに出す許可は与えない
 #[tauri::command]
 pub fn read_glossary(path: String) -> Result<String, String> {

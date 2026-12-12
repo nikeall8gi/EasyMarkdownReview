@@ -821,9 +821,9 @@ fn own_history_leaves_out_the_base_branch() {
     assert!(c.file_commits(SQUASH_PROJECT, "feature", "docs/a.md", 1, Some("a..b")).is_err());
 }
 
-/// 別々の画面から同時に頼んでも、GitLab へは 1 つずつ送る
+/// 別々の画面から同時に頼んでも、GitLab へ同時に送るのは 3 本まで（同時に送れる所は同時に送る）
 #[test]
-fn requests_never_overlap() {
+fn requests_overlap_up_to_three() {
     let srv = start(false, 0);
     std::thread::scope(|s| {
         for _ in 0..6 {
@@ -836,7 +836,9 @@ fn requests_never_overlap() {
         }
     });
     assert_eq!(srv.seen.lock().unwrap().len(), 30);
-    assert_eq!(srv.peak.load(Ordering::SeqCst), 1);
+    let peak = srv.peak.load(Ordering::SeqCst);
+    assert!(peak as u64 <= emr_lib::gitlab::api::MAX_PARALLEL, "同時に {} 本", peak);
+    assert!(peak >= 2, "同時に送っていない（{} 本）", peak);
 }
 
 /// 中止した取得は、順番が来ても GitLab へ送らない

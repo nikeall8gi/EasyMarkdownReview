@@ -107,10 +107,9 @@ fn serve(root: PathBuf) -> Server {
                     let (b, h) = mr.lock().unwrap().clone();
                     return reply(&mut s, "200 OK", "application/json", format!(r#"{{"iid":1,"title":"t","diff_refs":{{"base_sha":"{b}","head_sha":"{h}"}},"changes_count":"1000+"}}"#).as_bytes());
                 }
-                // 直下の項目が 100 件を超えるフォルダ（次のページがある）
-                if path.ends_with("/repository/tree") && query.contains("path=%E8%B3%87%E6%96%99") {
-                    let items = (0..100).map(|i| format!(r#"{{"id":"{i:040}","name":"n{i}","type":"tree","path":"資料/n{i}"}}"#)).collect::<Vec<_>>().join(",");
-                    return reply(&mut s, "200 OK", "application/json\r\nx-next-page: 2", format!("[{items}]").as_bytes());
+                // プロジェクト（既定のブランチ）
+                if path.ends_with("/projects/grp%2Fsub%2Fdocs") {
+                    return reply(&mut s, "200 OK", "application/json", br#"{"id":1,"name":"docs","path_with_namespace":"grp/sub/docs","default_branch":"main","web_url":""}"#);
                 }
                 if !git_path {
                     return reply(&mut s, "200 OK", "application/json", b"[]");
@@ -181,6 +180,7 @@ fn folder_compare_by_git_listing() {
     run(&work, &["add", "-A"]);
     run(&work, &["commit", "-q", "-m", "left"]);
     let left = run(&work, &["rev-parse", "HEAD"]);
+    run(&work, &["tag", "-a", "-m", "注釈付き", "v1", &left]);
     for d in 0..n {
         write(&work, &format!("資料/章{d:03}/節 0.md"), "変更後");
     }
@@ -302,12 +302,55 @@ fn folder_compare_by_git_listing() {
     assert_eq!(client().files(PROJECT, &copied).unwrap().len(), n * 8 + 2);
     println!("ファイルの一覧: {:?}", t0.elapsed());
     assert!(take().is_empty());
-    // 項目の多いフォルダを開くときは、1 ページ目のあとを Git で読む
+    // フォルダを開くときも、受け取った一覧を読む（通信しない）
     let level = client().tree(PROJECT, &copied, "資料").unwrap();
     assert_eq!((level.len(), level[0].path.as_str(), level[0].kind.as_str()), (n, "資料/章000", "tree"));
-    assert_eq!(take().len(), 1);
+    assert!(take().is_empty());
     // 無いフォルダ・上限（API には戻らない）
     assert!(client().folder_files(PROJECT, &copied, "", "無い", false, &opts).unwrap().is_empty());
+
+    // ブランチ：Git で 1 回で全部。既定のブランチは、プロジェクトの情報から（API 1 回）
+    let b = client().branches(PROJECT, "").unwrap();
+    assert_eq!(b.iter().map(|x| (x.name.as_str(), x.default)).collect::<Vec<_>>(), vec![("main", true), ("copy", false)]);
+    assert_eq!(b[0].commit.as_ref().map(|c| c.id.as_str()), Some(right.as_str()));
+    let s = take();
+    assert!(s.iter().all(|x| x.0.contains(".git/") || x.0.ends_with("/projects/grp%2Fsub%2Fdocs")), "{s:?}");
+    assert_eq!(s.iter().filter(|x| x.0.starts_with("/api/")).count(), 1, "{s:?}");
+    // 検索とブランチ名からコミットは、確かめたものから（通信しない）。［更新］（すべて読み込む）では確かめ直す
+    assert_eq!(client().branches(PROJECT, "^CO").unwrap().iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["copy"]);
+    assert_eq!(client().resolve(PROJECT, "main").unwrap().id, right);
+    assert!(take().is_empty());
+    client().branches(PROJECT, "").unwrap();
+    assert_eq!(take().iter().filter(|x| x.0.starts_with("/api/")).count(), 0, "既定のブランチは覚えている");
+    // タグ（注釈付きはコミットにする）
+    assert_eq!(client().resolve(PROJECT, "v1").unwrap().id, left);
+    assert!(take().iter().all(|x| x.0.contains(".git/")));
+    // ブランチ名のフォルダ・無いフォルダ
+    let top = client().tree(PROJECT, "main", "").unwrap();
+    assert_eq!(top.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), vec!["同じ", "増えた", "資料"]);
+    assert_eq!(client().tree(PROJECT, "main", "無い").unwrap_err().status, Some(404));
+    assert!(take().is_empty());
+    // ファイルの中身：開くファイルの分だけ受け取る。2 回目は通信しない
+    let d = client().read_file(PROJECT, &right, "増えた/c.md").unwrap();
+    assert_eq!((d.text.as_str(), d.readonly), ("new", true));
+    let s = take();
+    assert!(!s.is_empty() && s.iter().all(|x| x.0.contains(".git/")), "{s:?}");
+    assert_eq!(client().read_file(PROJECT, &right, "増えた/c.md").unwrap().text, "new");
+    assert_eq!(client().read_file(PROJECT, &right, "増えた/無い.md").unwrap_err().status, Some(404));
+    assert!(take().is_empty());
+    let lists = git::stored().into_iter().find(|x| x.project == PROJECT).unwrap();
+    let objects = run(&tmp, &["--git-dir", tmp.join("git").join(&lists.id).to_str().unwrap(), "cat-file", "--batch-all-objects", "--batch-check"]);
+    assert_eq!(objects.matches(" blob ").count(), 1, "開いたファイルの中身だけ");
+    // ブランチの流れ：コミットだけを、別の保存先に受け取る
+    let g = client().all_commits(PROJECT, 1).unwrap();
+    assert_eq!(g.commits.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec![copied.as_str(), right.as_str(), left.as_str()]);
+    assert_eq!((g.commits[0].parent_ids.clone(), g.commits[0].short_id.len(), g.has_more), (vec![right.clone()], 8, false));
+    assert_eq!((g.commits[0].title.as_str(), g.commits[0].author_name.as_str()), ("copy", "Tester"));
+    assert!(take().iter().all(|x| x.0.contains(".git/")));
+    let log = git::stored().into_iter().find(|x| x.project.ends_with("（ブランチの流れ）")).unwrap();
+    let objects = run(&tmp, &["--git-dir", tmp.join("git").join(&log.id).to_str().unwrap(), "cat-file", "--batch-all-objects", "--batch-check"]);
+    assert!(objects.contains(" commit ") && !objects.contains(" tree ") && !objects.contains(" blob "), "コミットだけ: {objects}");
+    assert!(client().all_commits(PROJECT, 2).unwrap().commits.is_empty());
     git::delete(None).unwrap();
 
     // 5. ［中止］ですぐ止まり、Git も残らない。止めたあとは使える
