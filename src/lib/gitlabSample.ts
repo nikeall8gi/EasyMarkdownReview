@@ -3,7 +3,7 @@
  * GitLab に接続していなくても「読み込めたらどう見えるか」を、実際の画面で示すために使う。
  * ブランチは git-flow（main・develop・feature・release・hotfix）の形にしている。
  */
-import type { EntryStatus, FolderCompareResult, FolderEntry, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabTreeItem } from './types';
+import type { EntryStatus, FolderCompareResult, FolderEntry, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabMrThread, GitLabTreeItem } from './types';
 
 export const SAMPLE_PROJECT = 'sample/製品資料';
 export const SAMPLE_FILE = 'docs/製品仕様書.md';
@@ -83,6 +83,17 @@ export const SAMPLE_MR_DETAIL: GitLabMrDetail = {
     { oldPath: 'docs/画面設計/画面図.png', newPath: 'docs/画面設計/画面図.png', newFile: false, deletedFile: false, renamedFile: false },
   ],
 };
+
+/** ツアー用：MR のコメント（行のもの・解決済み・MR 全体） */
+export function sampleMrThreads(): GitLabMrThread[] {
+  const at = (path: string, newLine: number) => ({ oldPath: path, newPath: path, oldLine: null, newLine, headSha: SAMPLE_MR_DETAIL.headSha });
+  const n = (id: number, name: string, body: string, position: ReturnType<typeof at> | null = null, resolved = false) => ({ id, body, author: { name, username: '' }, createdAt: '2026-12-02T10:00:00+09:00', updatedAt: '2026-12-02T10:00:00+09:00', resolvable: !!position, resolved, position });
+  return [
+    { id: 's1', notes: [n(1, '鈴木 一郎', '全体として問題ありません。用語の表記だけ確認をお願いします')] },
+    { id: 's2', notes: [n(2, '鈴木 一郎', '「推奨」と「必須」の違いを書いてください', at('docs/製品仕様書.md', 12)), n(3, '佐藤 花子', '表に「必須」の列を足しました')] },
+    { id: 's3', notes: [n(4, '山田 太郎', '略語の読み方も載せると親切です', at('docs/用語集.md', 5), true)] },
+  ];
+}
 
 /** ツアー用：GitLab のフォルダ比較の結果（release/1.0 ⇔ develop の docs。消えたフォルダ・増えたファイル・同一のフォルダ） */
 export function sampleFolderResult(): FolderCompareResult {

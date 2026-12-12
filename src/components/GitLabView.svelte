@@ -30,7 +30,8 @@
   import GitLabFreeCompare from './GitLabFreeCompare.svelte';
   import GitLabRefPicker, { forgetBranches, rememberBranches } from './GitLabRefPicker.svelte';
   import type { LoadProgress as Progress } from '../lib/progress';
-  import { countByFile, generalThreads } from '../lib/mrComments';
+  import { countByFile, generalThreads, mrThreadRows, type MrThreadRow } from '../lib/mrComments';
+  import MrCommentList from './MrCommentList.svelte';
 
   let { tab }: { tab: GitLabTab } = $props();
 
@@ -57,6 +58,8 @@
   /** GitLab から一度に取る件数の上限（Rust 側 MAX_PAGES × 100） */
   const BRANCH_LIMIT = 5000;
   let selectedChange = $state(-1);
+  /** MR の右の欄：変更ファイルか、取得したコメントか（タブに覚える） */
+  const mrView = $derived(tab.mrView ?? 'files');
   /** 拡張子の絞り込み（設定に保存）と名前の絞り込み（ツリー・変更ファイル一覧で別々） */
   const ext = $derived(app.settings.gitlabFilter);
   const setExt = (f: ExtFilter) => app.update('gitlabFilter', f);
@@ -662,6 +665,7 @@
     tab.mr = r ? { ...r, changes: frozen(r.changes) } : null;
     tab.mrThreads = null;
     selectedChange = -1;
+    tab.mrView = 'files';
   }
 
   // ------------------------------------------------------------------ MR のコメント（読み取りだけ）
@@ -672,6 +676,8 @@
     const r = await run('コメントを取得中', () => api.gitlabMrDiscussions(tab.project, mr.mr.iid));
     if (!r || tab.mr !== mr) return;
     tab.mrThreads = r;
+    // 取得したら、並べて読めるよう［コメント］に切り替える
+    tab.mrView = 'comments';
     const res = applyMrComments(r);
     const onLine = r.length - generalThreads(r).length;
     const parts = [`ファイルの行 ${onLine} 件`, `MR 全体 ${r.length - onLine} 件`];
@@ -689,7 +695,27 @@
   /** MR の変更ファイル：番号・状態・ファイル・コメント（コメントの列は取得したときだけ） */
   const mrCols = $derived([colW('mr.no', 64), colW('mr.kind', 90), colW('mr.file', 0), ...(noteCount ? [colW('mr.notes', 88)] : [])]);
   const countOf = (c: GitLabMrChange) => (noteCount?.get(c.newPath) ?? 0) + (c.oldPath !== c.newPath ? (noteCount?.get(c.oldPath) ?? 0) : 0);
-  const mrGeneral = $derived(tab.mrThreads ? generalThreads(tab.mrThreads) : []);
+  /** コメントを並べて読む一覧の行 */
+  const mrRows = $derived(tab.mrThreads && tab.mr ? mrThreadRows(tab.mrThreads, tab.mr.headSha) : []);
+  /** コメントの付いたファイルの、変更ファイルの一覧での行（変更前・変更後のパスで探す） */
+  const changeOf = (r: MrThreadRow) => (r.path ? tab.mr?.changes.find((c) => (r.side === 'left' ? c.oldPath : c.newPath) === r.path) : undefined);
+
+  /** コメントの行の比較を開き、そのコメントを選ぶ（コメントは取得済みのものを付ける。GitLab へ取りに行かない） */
+  async function openThread(r: MrThreadRow) {
+    const c = changeOf(r);
+    const mr = tab.mr;
+    if (!c || !mr) return;
+    await openChange(c);
+    const t = app.active;
+    if (t?.kind !== 'compare') return;
+    const id = `gitlab:${tab.project}!${mr.mr.iid}:${r.id}`;
+    const cm = t.comments.find((x) => x.id === id || x.sourceId === id);
+    if (!cm) return;
+    app.setPane('right', true);
+    app.selectedCommentId = cm.id;
+    await new Promise((res) => setTimeout(res, 120));
+    app.controller()?.revealComment?.(cm);
+  }
 
   const changes = $derived.by(() => {
     const m = nameMatcher(mrName);
@@ -1203,20 +1229,17 @@
             <button class="mrlink" title="GitLab のマージリクエストの画面を、既定のブラウザーで開きます" onclick={() => openMrPage(tab.mr!.mr.iid)}><strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong><Icon name="external" size={12} /></button>
             {@render mrMeta(tab.mr.mr)}
             <span class="muted small">{tab.mr.mr.sourceBranch} → {tab.mr.mr.targetBranch}　比較：<code>{tab.mr.baseSha.slice(0, 8)}</code>（マージ先）⇔ <code>{tab.mr.headSha.slice(0, 8)}</code>（変更後）</span>
-            {#if mrGeneral.length}
-              <details class="mrnotes">
-                <summary class="small">MR 全体へのコメント {mrGeneral.length} 件</summary>
-                {#each mrGeneral as th (th.id)}
-                  <div class="mrnote">
-                    {#each th.notes as n, j (n.id)}
-                      <div class:reply={j > 0}><b class="small">{n.author.name || n.author.username}</b> <span class="muted small">{fmtDate(n.createdAt)}</span><div class="nb">{n.body}</div></div>
-                    {/each}
-                  </div>
-                {/each}
-              </details>
-            {/if}
             {#if mrOverLimit}<span class="muted small" title="GitLab は、ファイル数（既定 1,000）・変更行の合計（既定 5 万行）・差分の大きさのどれかが上限を超えると、差分を途中（{tab.mr.mr.changesCount}）で打ち切ります。中身が同じまま移動したファイルは名前変更として表示します">GitLab が差分を途中までしか返さなかったため（ファイル数・行数・大きさの上限）、ファイルの一覧を突き合わせて全件を求めました</span>{/if}
           </div>
+          {#if tab.mrThreads}
+            <div class="seg mrview" role="tablist" aria-label="表示する一覧">
+              <button class="btn small" class:on={mrView === 'files'} role="tab" aria-selected={mrView === 'files'} onclick={() => (tab.mrView = 'files')}><Icon name="file" size={14} />変更ファイル<span class="cnt">{mrTotal.toLocaleString('ja-JP')}</span></button>
+              <button class="btn small" class:on={mrView === 'comments'} role="tab" aria-selected={mrView === 'comments'} onclick={() => (tab.mrView = 'comments')}><Icon name="comment" size={14} />コメント<span class="cnt">{mrRows.length}</span></button>
+            </div>
+          {/if}
+          {#if mrView === 'comments' && tab.mrThreads}
+            <MrCommentList rows={mrRows} project={tab.project} iid={tab.mr.mr.iid} fmt={fmtDate} canOpen={(r) => !!changeOf(r)} onOpen={openThread} />
+          {:else}
           <FileFilterBar idPrefix="gl-mr" {ext} bind:name={mrName} onExt={setExt} />
           <div class="tablewrap" bind:this={mrWrap} bind:clientHeight={mrViewH} onscroll={onMrScroll}>
             <table class="commits fixed mrtbl" style:width={tableW(mrCols)}>
@@ -1246,6 +1269,7 @@
               </tbody>
             </table>
           </div>
+          {/if}
           <div class="row acts">
             <button class="btn primary" disabled={selectedChange < 0 || !!busy} onclick={() => changes[selectedChange] && openChange(changes[selectedChange])}><Icon name="compare" size={16} />選択中のファイルを比較</button>
             <button class="btn" disabled={!changes.some((c) => isMd(c.newPath) || isMd(c.oldPath)) || !!busy} onclick={openAllChanges}>Markdown を一括で開く</button>
@@ -1784,20 +1808,16 @@
   .mrlink:hover strong {
     text-decoration: underline;
   }
-  .mrnotes {
-    max-height: 160px;
-    overflow: auto;
+  .mrview {
+    align-self: flex-start;
   }
-  .mrnote {
-    padding: 4px 0;
-    border-bottom: 1px solid var(--stroke2);
+  .mrview .cnt {
+    margin-left: 4px;
+    color: var(--fg3);
+    font-variant-numeric: tabular-nums;
   }
-  .mrnote .reply {
-    margin-left: 16px;
-  }
-  .nb {
-    white-space: pre-wrap;
-    font-size: 12.5px;
+  .mrview .on .cnt {
+    color: inherit;
   }
   /* 状態：枠は付けず、文字の色で見分ける */
   .kind {

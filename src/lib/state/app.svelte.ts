@@ -11,7 +11,7 @@ import { api, basename, dirname, displayPath, isGitlabPath, isTauri, isTourPath,
 import type { LoadProgress } from '../progress';
 import type { CommitFilter } from '../commitFilter';
 import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME } from '../tourSample';
-import { SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE, sampleFolderResult } from '../gitlabSample';
+import { sampleMrThreads, SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE, sampleFolderResult } from '../gitlabSample';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
 import { buildPatch, patchFileCount, patchFileName, type PatchFile, type PatchSide } from '../patch';
@@ -175,6 +175,8 @@ export interface GitLabTab {
   mr: GitLabMrDetail | null;
   /** 選択中の MR のコメント（［コメント取得］で取ったもの。MR を選び直すと消える） */
   mrThreads?: GitLabMrThread[] | null;
+  /** MR の欄の表示：変更ファイルか、取得したコメントか */
+  mrView?: 'files' | 'comments';
   /** 右の一覧：選択中のファイルの履歴／ブランチの流れ（すべてのブランチのコミット） */
   histView?: 'file' | 'graph';
   graph?: GitLabCommit[];
@@ -223,7 +225,7 @@ export interface ReviewTab {
 
 export type Tab = CompareTab | PreviewTab | FolderTab | SelectTab | GitLabTab | ReviewTab;
 /** ツアーの手順で用意する画面 */
-export type TourNeed = 'compare' | 'preview' | 'reviews' | 'gitlab-file' | 'gitlab-free' | 'gitlab-mr' | 'gitlab-folder';
+export type TourNeed = 'compare' | 'preview' | 'reviews' | 'gitlab-file' | 'gitlab-free' | 'gitlab-mr' | 'gitlab-mr-notes' | 'gitlab-folder';
 export type DocTab = CompareTab | PreviewTab;
 
 export interface FindQuery {
@@ -1154,7 +1156,7 @@ class AppState {
       this.activeId = t.id;
       return true;
     }
-    if (need === 'gitlab-file' || need === 'gitlab-free' || need === 'gitlab-mr') {
+    if (need === 'gitlab-file' || need === 'gitlab-free' || need === 'gitlab-mr' || need === 'gitlab-mr-notes') {
       // GitLab に接続していなくても読み込めたときの画面を見せるため、サンプルの GitLab 画面を開く（通信しない）
       let t = this.tabs.find((x) => x.kind === 'gitlab' && x.demo) as GitLabTab | undefined;
       if (!t) {
@@ -1163,6 +1165,11 @@ class AppState {
         ctx.created.push(t.id);
       }
       t.mode = need === 'gitlab-file' ? 'file' : need === 'gitlab-free' ? 'free' : 'mr';
+      // MR のコメント：取得したあとの「並べて読む」画面を見せる（戻ったときは変更ファイルへ）
+      if (need === 'gitlab-mr-notes') {
+        t.mrThreads ??= sampleMrThreads();
+        t.mrView = 'comments';
+      } else if (need === 'gitlab-mr') t.mrView = 'files';
       // 左右を個別に指定：ブランチもファイルも違う 2 つを選んだところを見せる
       if (need === 'gitlab-free' && !t.free) {
         t.free = { l: { ref: 'release/1.0', path: SAMPLE_FILE, sha: SAMPLE_FILE_HISTORY[2].id }, r: { ref: 'develop', path: SAMPLE_FILE, sha: SAMPLE_FILE_HISTORY[0].id } };
