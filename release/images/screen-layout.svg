@@ -193,8 +193,8 @@
   <!-- ⑦ ステータス バー -->
   <rect x="20" y="744" width="1160" height="36" fill="#f5f5f5" stroke="#e0e0e0"/>
   <text x="34" y="766" class="xs">差分 312 箇所　💬 1 / 2</text>
-  <text x="820" y="766" class="xs">UTF-8　LF　100%　🔒 閲覧専用　</text>
-  <text x="1040" y="766" class="xs" style="fill:#107c10">🛡 外部通信: 遮断中</text>
+  <text x="820" y="766" class="xs">UTF-8　LF　100%　</text>
+  <text x="1040" y="766" class="xs" style="fill:#107c10">🛡 外部通信：遮断中</text>
 
   <!-- 番号バッジ -->
   <g>

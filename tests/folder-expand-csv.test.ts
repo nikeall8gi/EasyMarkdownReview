@@ -77,7 +77,7 @@ describe('片側のみのフォルダの中：Git なら一度に、Git が無�
     // 比較結果の印は、アイコンの左下に重ねる
     expect(v).toContain('<StatusMark status={e.status} dir={e.isDir} />');
     // 項目の数はステータスバーに出す
-    expect(src('components/StatusBar.svelte')).toContain('`項目: ${n}');
+    expect(src('components/StatusBar.svelte')).toContain('`項目：${n}');
     // 名前で絞り込んでいる間は、閉じたフォルダの中も探す
     expect(v).toContain('new Set(finding ? foundClosed : collapsed)');
     // 絞り込んでも、消えた・増えたフォルダは「左のみ」「右のみ」のまま

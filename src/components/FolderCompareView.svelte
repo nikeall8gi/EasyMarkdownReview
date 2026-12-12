@@ -342,7 +342,7 @@
     const name = folderCsvFileName(g && glSha ? { project: g.project, left: glSha.l, right: glSha.r } : null);
     try {
       const saved = await api.exportCsv(name, folderCompareCsv(list));
-      if (saved) app.toast(`書き出しました（${list.length} 件）: ${saved}`, 'success', 5000);
+      if (saved) app.toast(`書き出しました（${list.length} 件）：${saved}`, 'success', 5000);
     } catch (e) {
       app.toast(String(e), 'error');
     }
@@ -595,7 +595,7 @@
           class="input exts"
           class:bad={ext.exts.trim() !== '' && parseExts(ext.exts).length === 0}
           spellcheck="false"
-          placeholder="例: md, txt, csv"
+          placeholder="例：md, txt, csv"
           title="比較する拡張子を「md, txt, csv」のように指定し、Enter で比較し直します。空欄ならすべてのファイルを比較します"
           aria-label="比較する拡張子"
           value={ext.exts}

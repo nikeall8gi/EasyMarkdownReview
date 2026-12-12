@@ -148,7 +148,7 @@
     const dir = isVirtualPath(d.path) ? null : dirname(d.path);
     try {
       const saved = await api.saveTextAs(`${stem}_マージ.md`, r.text, d.encoding, d.bom, d.eol === 'Mixed' || d.eol === 'None' ? 'LF' : d.eol, dir);
-      if (saved) app.toast(`保存しました: ${saved}`, 'success', 5000);
+      if (saved) app.toast(`保存しました：${saved}`, 'success', 5000);
     } catch (e) {
       app.toast(String(e), 'error');
     }

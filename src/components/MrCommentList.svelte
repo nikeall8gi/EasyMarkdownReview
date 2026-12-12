@@ -43,7 +43,7 @@
   async function exportCsv() {
     try {
       const saved = await api.exportCsv(mrCommentsCsvFileName(project, iid), mrCommentsCsv(shown, fmt));
-      if (saved) app.toast(`書き出しました（${shown.length} 件）: ${saved}`, 'success', 5000);
+      if (saved) app.toast(`書き出しました（${shown.length} 件）：${saved}`, 'success', 5000);
     } catch (e) {
       app.toast(String(e), 'error');
     }

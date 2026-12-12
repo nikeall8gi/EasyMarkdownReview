@@ -536,7 +536,7 @@ class AppState {
   saveSettingsSoon() {
     if (this.settingsTimer) clearTimeout(this.settingsTimer);
     this.settingsTimer = setTimeout(() => {
-      api.saveSettings($state.snapshot(this.settings)).catch((e) => this.toast(`設定を保存できません: ${e}`, 'error'));
+      api.saveSettings($state.snapshot(this.settings)).catch((e) => this.toast(`設定を保存できません：${e}`, 'error'));
     }, 400);
   }
 
@@ -610,11 +610,11 @@ class AppState {
   async loadDoc(path: string): Promise<DocState | null> {
     try {
       const g = parseGitlabDocPath(path);
-      if (isGitlabPath(path) && !g) throw new Error(`GitLab のファイルの指定が正しくありません: ${path}`);
+      if (isGitlabPath(path) && !g) throw new Error(`GitLab のファイルの指定が正しくありません：${path}`);
       const d = g ? await api.gitlabReadFile(g.project, g.sha, g.filePath) : await api.readTextFile(path);
       if (g) this.gitlabApproved = true;
       if (d.binary) {
-        this.toast(`バイナリファイルは開けません: ${d.name}`, 'warning');
+        this.toast(`バイナリファイルは開けません：${d.name}`, 'warning');
         return null;
       }
       return toDocState(d);
@@ -639,7 +639,7 @@ class AppState {
       (t) => t.kind === 'compare' && t.left?.path === leftPath && t.right?.path === rightPath && !!leftPath && !!rightPath,
     );
     if (existing) return this.activate(existing.id);
-    const [left, right] = await Promise.all([leftPath ? this.loadDoc(leftPath) : null, rightPath ? this.loadDoc(rightPath) : null]);
+    const [left, right] = await this.loadDocs([leftPath, rightPath]);
     if (!wanted() || (leftPath && !left && rightPath && !right)) return;
     const key = `cmp:${left?.path ?? ''}|${right?.path ?? ''}`;
     const tab: CompareTab = {
@@ -706,10 +706,18 @@ class AppState {
     if (!this.settings.treeRoot && !isGitlabPath(doc.path)) this.update('treeRoot', dirname(doc.path));
   }
 
+  /** いくつかの文書を読む。手元のファイルは同時に、GitLab のファイルはサーバーに優しく 1 つずつ順番に読む */
+  private async loadDocs(paths: (string | null)[]): Promise<(DocState | null)[]> {
+    if (!paths.some((p) => isGitlabPath(p))) return Promise.all(paths.map((p) => (p ? this.loadDoc(p) : null)));
+    const out: (DocState | null)[] = [];
+    for (const p of paths) out.push(p ? await this.loadDoc(p) : null);
+    return out;
+  }
+
   // ------------------------------------------------------------------ 3 者比較
   /** 3 者比較を開く（足りない側は、画面で選ぶかドロップする） */
   async openMerge3(mine: string | null = null, base: string | null = null, theirs: string | null = null) {
-    const [m, b, t] = await Promise.all([mine, base, theirs].map((p) => (p ? this.loadDoc(p) : Promise.resolve(null))));
+    const [m, b, t] = await this.loadDocs([mine, base, theirs]);
     const tab: Merge3Tab = { id: newId('m3'), kind: 'merge3', title: '', mine: m, base: b, theirs: t, only: true, picks: {}, version: 0, diffIndex: -1, diffCount: 0 };
     tab.title = merge3Title(tab);
     this.pushTab(tab);
@@ -1585,7 +1593,7 @@ class AppState {
   async selectLeft(path: string | null) {
     await api.setSelectedLeft(path);
     this.selectedLeft = path;
-    if (path) this.toast(`左側として選択: ${basename(path)}（次に「比較」で右側を選びます）`, 'info');
+    if (path) this.toast(`左側として選択：${basename(path)}（次に「比較」で右側を選びます）`, 'info');
   }
 
   async compareWithSelected(path: string) {
@@ -1720,7 +1728,7 @@ class AppState {
     if (t.kind === 'compare' && (!t.left || !t.right)) return;
     api
       .saveReview(t.reviewKey, { version: 1, comments: $state.snapshot(t.comments) as ReviewComment[] })
-      .catch((e) => this.toast(`コメントを保存できません: ${e}`, 'error'));
+      .catch((e) => this.toast(`コメントを保存できません：${e}`, 'error'));
   }
 
   flushAll() {
@@ -1750,7 +1758,7 @@ class AppState {
       const parts = await buildPatch([{ oldPath: l.path, newPath: r.path, old: l.side, new: r.side }], opts);
       if (!parts.length) return this.toast(opts.eol ? '差異はありません' : '差異はありません（改行コードだけの違いは含めません）', 'info', 2500);
       const saved = await api.exportPatch(patchFileName(basename(r.path)), parts);
-      if (saved) this.toast(`書き出しました: ${saved}`, 'success', 5000);
+      if (saved) this.toast(`書き出しました：${saved}`, 'success', 5000);
     } catch (e) {
       this.toast(String(e), 'error');
     }
@@ -1784,7 +1792,7 @@ class AppState {
       }
     }
     const note = () => (skipped.length ? `。読めなかった ${skipped.length} 件（大きすぎるなど）は含めていません` : '');
-    const log = () => void (skipped.length && api.writeLog('patch の書き出し', `読めなかったもの: ${skipped.join(', ')}`));
+    const log = () => void (skipped.length && api.writeLog('patch の書き出し', `読めなかったもの：${skipped.join(', ')}`));
     if (list.length === 0) {
       log();
       return this.toast(`書き出す差異がありません${note()}`, skipped.length ? 'warning' : 'info', skipped.length ? 5000 : 1500);
@@ -1814,7 +1822,7 @@ class AppState {
       }
       const saved = await api.exportPatch(patchFileName(basename(tab.right.replace(/[\\/]+$/, '')) || 'folder'), parts);
       if (!saved) return;
-      this.toast(`書き出しました（${patchFileCount(parts)} ファイル）: ${saved}${note()}`, skipped.length ? 'warning' : 'success', 6000);
+      this.toast(`書き出しました（${patchFileCount(parts)} ファイル）：${saved}${note()}`, skipped.length ? 'warning' : 'success', 6000);
       log();
     } catch (e) {
       this.toast(String(e), 'error');
@@ -1838,7 +1846,7 @@ class AppState {
       const docPath = t.kind === 'preview' ? t.doc.path : (t.right ?? t.left)?.path;
       const dir = this.settings.reviewFolder || (docPath && !isGitlabPath(docPath) && !isTourPath(docPath) ? dirname(docPath) : '');
       const saved = await api.exportMarkdown(exportFileName(t.kind === 'preview' ? t.doc.name : t.title), md, dir || null);
-      if (saved) this.toast(`書き出しました: ${saved}`, 'success', 5000);
+      if (saved) this.toast(`書き出しました：${saved}`, 'success', 5000);
     } catch (e) {
       this.toast(String(e), 'error');
     }
@@ -1902,7 +1910,7 @@ class AppState {
     try {
       md = (await api.readTextFile(path)).text;
     } catch (e) {
-      return this.toast(`読み込めません: ${e}`, 'error');
+      return this.toast(`読み込めません：${e}`, 'error');
     }
     if (!looksLikeReviewMarkdown(md)) return this.toast('このアプリで書き出したコメント一覧ではありません', 'warning', 5000);
     const parsed = parseReviewMarkdown(md);

@@ -212,7 +212,7 @@
       if (effMode === 'side') {
         const grid = el('div', 'pv-side');
         const head = el('div', 'pv-row pv-head');
-        head.append(Object.assign(el('div', 'pv-cell pv-l'), { textContent: `左（旧）: ${displayPath(left!.path)}` }), Object.assign(el('div', 'pv-cell pv-r'), { textContent: `右（新）: ${displayPath(right!.path)}` }));
+        head.append(Object.assign(el('div', 'pv-cell pv-l'), { textContent: `左（旧）：${displayPath(left!.path)}` }), Object.assign(el('div', 'pv-cell pv-r'), { textContent: `右（新）：${displayPath(right!.path)}` }));
         grid.append(head);
         let gap: HTMLElement | null = null;
         let gapN = 0;
@@ -514,7 +514,7 @@
       if (pair) await markMermaidDiff(block, holder, src, pair);
     } else {
       const err = el('div', 'mm-error');
-      err.textContent = `Mermaid を表示できません: ${r.error ?? '不明なエラー'}`;
+      err.textContent = `Mermaid を表示できません：${r.error ?? '不明なエラー'}`;
       const pre = el('pre', 'mm-src-show');
       pre.textContent = src;
       block.append(err, pre);
