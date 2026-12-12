@@ -12,7 +12,7 @@ import type { LoadProgress } from '../progress';
 import type { CommitFilter } from '../commitFilter';
 import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME, TOUR_THEIRS, TOUR_THEIRS_NAME } from '../tourSample';
 import type { Merge3Pick } from '../diff/merge3';
-import { parseGlossary, type TermPair } from '../notation';
+import { glossaryTemplate, parseGlossary, type TermPair } from '../notation';
 import { sampleMrThreads, SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE, sampleFolderResult } from '../gitlabSample';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
@@ -510,6 +510,22 @@ class AppState {
     const g = this.glossary;
     if (g.error) this.toast(`用語集を読めません：${g.error}`, 'error');
     else this.toast(`用語集を読みました：${g.pairs.length} 組`, 'success', 2500);
+  }
+
+  /** 用語集のテンプレート（見出しと見本の行）を保存し、そのまま用語集として使う */
+  async makeGlossaryTemplate() {
+    let p: string | null;
+    try {
+      p = await api.exportCsv('用語集.csv', glossaryTemplate(), '用語集のテンプレートを保存');
+    } catch (e) {
+      this.toast(String(e), 'error');
+      return;
+    }
+    if (!p) return;
+    this.settings.notation.glossaryPath = p;
+    this.saveSettingsSoon();
+    await this.loadGlossary(true);
+    this.toast(`用語集のテンプレートを作りました：${basename(p)}　Excel で開いて書き足し、［読み直し］`, 'success', 6000);
   }
 
   clearGlossary() {

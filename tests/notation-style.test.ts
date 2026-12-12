@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkNotation, DEFAULT_NOTATION, notationCommentBody, parseCsv, parseDictionary, parseGlossary, type NotationOptions } from '../src/lib/notation';
+import { checkNotation, DEFAULT_NOTATION, notationCommentBody, glossaryTemplate, parseCsv, parseDictionary, parseGlossary, type NotationOptions } from '../src/lib/notation';
 import { defaultSettings, mergeSettings } from '../src/lib/settings';
 
 const only = (o: Partial<NotationOptions>): NotationOptions => ({ ...DEFAULT_NOTATION, variants: false, fullwidthAlnum: false, halfwidthKana: false, punctuation: false, links: false, style: false, readability: false, ...o });
@@ -95,6 +95,20 @@ describe('用語集（CSV）', () => {
     expect(g.skipped).toBe(1);
     // 見出しが無ければ 1 列目が誤、2 列目が正
     expect(parseGlossary('レビュ\tレビュー').pairs).toEqual([{ from: 'レビュ', to: 'レビュー' }]);
+  });
+
+  it('テンプレートは Excel で開ける形で、そのまま読める（メモの行は読まない）', () => {
+    const t = glossaryTemplate();
+    expect(t.startsWith('\ufeff使わない書き方,正しい書き方,説明\r\n')).toBe(true);
+    expect(t.replace(/\r\n/g, '')).not.toContain('\n');
+    const g = parseGlossary(t);
+    expect(g.pairs).toEqual([
+      { from: 'ユーザ', to: 'ユーザー', note: '長音を付ける' },
+      { from: '問合せ', to: '問い合わせ', note: '送り仮名をそろえる' },
+      { from: '問い合せ', to: '問い合わせ', note: '送り仮名をそろえる' },
+      { from: '下さい', to: 'ください', note: '補助動詞はひらがな' },
+    ]);
+    expect(g.skipped).toBe(0);
   });
 
   it('辞書が先、用語集は残りの所に当て、説明をコメントに添える', () => {

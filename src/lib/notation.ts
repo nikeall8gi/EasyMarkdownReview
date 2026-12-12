@@ -344,6 +344,21 @@ export function parseCsv(src: string): string[][] {
   return rows;
 }
 
+/**
+ * 用語集のテンプレート（見出しと見本の行）。Excel でそのまま開けるよう BOM 付きの UTF-8・改行は CRLF。
+ * 使わない書き方は「、」で区切って何個でも書ける見本と、# で始まるメモの行を入れる
+ */
+export function glossaryTemplate(): string {
+  const rows = [
+    ['使わない書き方', '正しい書き方', '説明'],
+    ['# この行はメモ（# で始まる行は読まない）', '', ''],
+    ['ユーザ', 'ユーザー', '長音を付ける'],
+    ['問合せ、問い合せ', '問い合わせ', '送り仮名をそろえる'],
+    ['下さい', 'ください', '補助動詞はひらがな'],
+  ];
+  return '\ufeff' + rows.map((r) => r.join(',')).join('\r\n') + '\r\n';
+}
+
 /** 用語集に入れられる組の数（これより多い分は読まない） */
 export const GLOSSARY_MAX = 20000;
 

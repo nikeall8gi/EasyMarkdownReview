@@ -224,11 +224,11 @@ pub async fn export_markdown(app: AppHandle, default_name: String, content: Stri
 
 /// 一覧を CSV として保存（保存先は Rust 側のダイアログでユーザーが選ぶ。内容は画面側で作った BOM 付き UTF-8）
 #[tauri::command]
-pub async fn export_csv(app: AppHandle, default_name: String, content: String) -> Result<Option<String>, String> {
+pub async fn export_csv(app: AppHandle, default_name: String, content: String, title: Option<String>) -> Result<Option<String>, String> {
     let picked = app
         .dialog()
         .file()
-        .set_title("一覧を CSV で保存")
+        .set_title(title.as_deref().unwrap_or("一覧を CSV で保存"))
         .set_file_name(&default_name)
         .add_filter("CSV（カンマ区切り）", &["csv"])
         .blocking_save_file();

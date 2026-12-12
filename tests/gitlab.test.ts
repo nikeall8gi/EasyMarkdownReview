@@ -197,7 +197,7 @@ describe('マージリクエストの変更ファイル一覧（番号・CSV）'
     expect(view).toContain('<td class="num">{i + 1}</td>');
     expect(view).toContain('{mrCount}');
     expect(view).toContain('api.exportCsv(mrCsvFileName(tab.project, mr.mr.iid), mrChangesCsv(changes))');
-    expect(src('../src/lib/api.ts')).toContain("invoke<string | null>('export_csv', { defaultName, content })");
+    expect(src('../src/lib/api.ts')).toContain("invoke<string | null>('export_csv', { defaultName, content, title })");
   });
 });
 

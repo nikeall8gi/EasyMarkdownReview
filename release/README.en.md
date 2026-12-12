@@ -233,7 +233,7 @@ The app finds small, recurring issues such as inconsistent spellings, mixed writ
   - **Punctuation**: when 「、」 and 「，」, or 「。」 and 「．」 are mixed.
   - **Full-width letters and digits** and **half-width katakana**: 「ＡＢＣ１２３」 becomes half-width, 「ｶﾀｶﾅ」 becomes full-width.
   - **Dictionary**: add one "wrong → right" pair per line under ［表記チェック］ in the settings, and the app always reports them. Use it for your organization's preferred terms.
-  - **Glossary (CSV)**: choose your organization's glossary file under ［表記チェック］ → ［用語集（CSV）］ (Glossary) in the settings. Write one "form to avoid, correct form, note" per line. If the first line has headings such as 「誤」 (wrong), 「正」 (right) and 「説明」 (note), those columns are used. Separate several forms to avoid with 「、」. CSV files saved from Excel can be read, and thousands of entries do not slow the check down. The note is added to the comment.
+  - **Glossary (CSV)**: choose your organization's glossary file under ［表記チェック］ → ［用語集（CSV）］ (Glossary) in the settings. Write one "form to avoid, correct form, note" per line. If the first line has headings such as 「誤」 (wrong), 「正」 (right) and 「説明」 (note), those columns are used. Separate several forms to avoid with 「、」. CSV files saved from Excel can be read, and thousands of entries do not slow the check down. The note is added to the comment. To start a new one, click ［テンプレート作成…］ (Create template): a CSV with the headings and sample rows is saved and used as the glossary right away. Open it in Excel, add your terms and click ［読み直し］ (Reload).
   - **Mixed writing style**: when 「です・ます」 (polite) and 「だ・である」 (plain) endings are mixed, the endings of the less common style are shown. Body text and list items are counted separately.
   - **Hard-to-read sentences**: long sentences (by default, more than 100 characters), sentences with many commas (by default, 4 or more) and double negatives such as 「ないわけではない」. The limits can be changed in the settings. These become 「提案」 (suggestion) comments.
   - **Broken links**: when the file or image of a relative link, or the heading of a `#heading` link, does not exist. The app only checks whether the file is on your PC and never connects to URLs. For GitLab documents only headings in the same document are checked. Broken links become 「指摘」 (issue) comments.
@@ -312,7 +312,7 @@ Compare files on your in-house GitLab **without cloning** (only the files you ne
 
 **［更新］ (Refresh)** at the top fetches branches, folders, history and merge requests from GitLab again. Use it when new commits land on a branch. Nothing is refreshed automatically.
 
-If **Git** is installed on Windows, branches, folders, file contents and the branch graph are received with Git. It is faster than the API and lighter on the server. The API is used only for projects, file history, merge requests, and when Git is not available. To keep the load on the GitLab server low, at most 3 API requests are sent at once across the whole app (choose 1 to 3 with the slider in ［設定］ (Settings) → ［サーバーデータ］ (Server data)), and only the folders you open are read. When GitLab answers that it is busy (HTTP 429 or 503), the whole app stops sending for the number of seconds GitLab asks for, then continues. If GitLab asks for more than a minute, the app tells you instead of waiting. Lists of folders with the same contents are remembered and never fetched twice, even for another commit. Any long fetch can be stopped at once with ［中止］ (Cancel) at the bottom of the window.
+If **Git** is installed on Windows, branches, folders, file contents and the branch graph are received with Git. It is faster than the API and lighter on the server. The API is used only for projects, file history, merge requests, and when Git is not available. To keep the load on the GitLab server low, API requests are sent one at a time across the whole app (raise it to 3 with the slider in ［設定］ (Settings) → ［サーバーデータ］ (Server data)), and only the folders you open are read. When GitLab answers that it is busy (HTTP 429 or 503), the whole app stops sending for the number of seconds GitLab asks for, then continues. If GitLab asks for more than a minute, the app tells you instead of waiting. Lists of folders with the same contents are remembered and never fetched twice, even for another commit. Any long fetch can be stopped at once with ［中止］ (Cancel) at the bottom of the window.
 
 ### Comparing from a file's history
 
@@ -414,7 +414,7 @@ Open with ［ツール］ (Tools) → ［設定］ (Settings) or `Ctrl+,` and ch
 | Page | Main contents |
 | --- | --- |
 | 一般 (General) | User name (default comment author), edit mode, theme (default light; dark or follow Windows also available), memory (standard 8 GB / large 16 GB or more), GitLab cache (on/off, size, clear) |
-| サーバーデータ (Server data) | Receiving with Git (on/off, whether Git is installed), requests sent to GitLab at once (1 to 3 with a slider, default 3), GitLab cache (on/off), data kept on your PC and deleting it |
+| サーバーデータ (Server data) | Receiving with Git (on/off, whether Git is installed), requests sent to GitLab at once (1 to 3 with a slider, default 1), GitLab cache (on/off), data kept on your PC and deleting it |
 | コメント分類 (Comment categories) | Category names, colors and order |
 | 過去の指摘 (Earlier comments) | Whether to search for earlier review files on open, the folder to save to and search, which side to attach to in a comparison (old / new) |
 | 表示・フォント (Display and fonts) | Fonts and sizes for the UI, text and preview (default Meiryo UI 14 / Cascadia Mono 15 / メイリオ 15; each list previews its fonts, and fonts not on this PC cannot be chosen), wrapping, showing line numbers, whitespace and line breaks, and which bars are shown |
@@ -502,6 +502,11 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.14.4 (December 2026)
+
+- Added **Create template** for the glossary. ［テンプレート作成…］ (Create template) in ［設定］ (Settings) → ［表記チェック］ (Notation check), or ［ツール］ (Tools) → ［用語集のテンプレート作成…］ (Create glossary template), saves a CSV with the headings and sample rows and uses it as the glossary right away
+- Requests to GitLab are now sent one at a time by default instead of three. This is the lightest on the server. To make it faster, raise it to 3 with the slider in ［設定］ (Settings) → ［サーバーデータ］ (Server data)
 
 ### 1.14.3 (December 2026)
 

@@ -405,6 +405,8 @@ pub const CANCELLED: &str = "取得を中止しました";
 
 /// 同じ GitLab へ同時に送る API の要求の数の上限（サーバーに優しく、応答も待たせない）。設定で 1〜3 本から選ぶ
 pub const MAX_PARALLEL: u64 = 3;
+/// 同時に送る数の既定（いちばんサーバーに軽い 1 本ずつ）
+pub const DEFAULT_PARALLEL: u64 = 1;
 
 /// 順番待ち：同じ GitLab への API の要求は、アプリのどこから呼んでも同時に設定の本数まで、頼んだ順に送る。
 /// 長い取得の途中でも、次の要求の前に、ほかの画面の要求が割り込める
@@ -557,7 +559,7 @@ pub struct Client {
 
 impl Client {
     pub fn new(approved: Approved, auth: Auth) -> Self {
-        Self { approved, auth, progress: None, op: None, git: false, git_note: Default::default(), parallel: MAX_PARALLEL }
+        Self { approved, auth, progress: None, op: None, git: false, git_note: Default::default(), parallel: DEFAULT_PARALLEL }
     }
 
     /// API の要求を同時に送る数（1〜3）
@@ -1688,7 +1690,7 @@ mod tests {
         most.load(Ordering::SeqCst)
     }
 
-    /// 同じ GitLab への要求は同時に設定の本数まで（既定 3 本、1 本まで減らせる、3 本より増やせない）
+    /// 同じ GitLab への要求は同時に設定の本数まで（既定 1 本、3 本まで増やせる、3 本より増やせない）
     #[test]
     fn turns_follow_the_setting() {
         assert_eq!(most_at_once("https://turn-test3.example/", MAX_PARALLEL), 3);
