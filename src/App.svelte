@@ -14,6 +14,8 @@
   import TabBar from './components/TabBar.svelte';
   import StatusBar from './components/StatusBar.svelte';
   import FolderTree from './components/FolderTree.svelte';
+  import SearchPanel from './components/SearchPanel.svelte';
+  import Merge3View from './components/Merge3View.svelte';
   import CommentsPanel from './components/CommentsPanel.svelte';
   import CompareTabView from './components/CompareTabView.svelte';
   import PreviewTabView from './components/PreviewTabView.svelte';
@@ -230,6 +232,7 @@
       if (k === 'Tab') return (handled(), cycleTab(-1));
       if (lower === 'r') return (handled(), openFind(true));
       if (lower === 'g') return (handled(), app.openGitLab());
+      if (lower === 'f') return (handled(), app.openSearch());
       return;
     }
     if (isTextInput(e.target) && !['s', 'f', 'w', 'Tab'].includes(lower)) return;
@@ -432,7 +435,7 @@
               dragging = true;
               setHot(dropTargetAt(p.position.x, p.position.y));
             } else if (p.type === 'drop') {
-              const side = dropTargetAt(p.position.x, p.position.y)?.getAttribute('data-drop-side') as 'left' | 'right' | null;
+              const side = dropTargetAt(p.position.x, p.position.y)?.getAttribute('data-drop-side') as 'left' | 'right' | 'mine' | 'base' | 'theirs' | null;
               dragging = false;
               setHot(null);
               app.handleDrop(p.paths, side ?? null);
@@ -525,7 +528,11 @@
     {#if app.settings.showToolbar}<Toolbar bind:this={toolbar} onFind={openFind} onPopup={openPopup} onSettings={(sec) => app.openSettings(sec)} />{/if}
     <div class="main">
       {#if panes.left.on}
-        <div class="col left" class:over={!panes.left.dock} style="width:{app.settings.leftPanelWidth}px"><FolderTree /></div>
+        <div class="col left" class:over={!panes.left.dock} style="width:{app.settings.leftPanelWidth}px">
+          <!-- フォルダツリーは開いたフォルダを覚えておくため、検索の間も消さずに隠す -->
+          <div class="lv" hidden={app.leftView !== 'tree'}><FolderTree /></div>
+          {#if app.leftView === 'search'}<SearchPanel />{/if}
+        </div>
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         {#if panes.left.dock}<div class="splitter" title="ドラッグで幅を変更" onpointerdown={(e) => startResize(e, 'left')}></div>{/if}
       {/if}
@@ -548,6 +555,8 @@
                 <GitLabView tab={app.active} />
               {:else if app.active.kind === 'reviews'}
                 <ReviewTableView tab={app.active} />
+              {:else if app.active.kind === 'merge3'}
+                <Merge3View tab={app.active} />
               {:else}
                 <FolderCompareView tab={app.active} />
               {/if}
@@ -682,6 +691,12 @@
     flex: none;
     min-width: 0;
     height: 100%;
+  }
+  .lv {
+    height: 100%;
+  }
+  .lv[hidden] {
+    display: none;
   }
   /* 狭いウィンドウでは、開いたときだけ上に重ねる */
   .col.over {

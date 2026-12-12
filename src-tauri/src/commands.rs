@@ -105,6 +105,26 @@ pub async fn compare_folders(left: String, right: String, options: FolderCompare
     r?
 }
 
+/// フォルダの中を全文検索する（読むだけ。op で中止できる）
+#[tauri::command]
+pub async fn search_folder(root: String, options: crate::search::SearchOptions, op: u64, on_progress: tauri::ipc::Channel<crate::gitlab::api::Progress>) -> Result<crate::search::SearchResult, String> {
+    use crate::gitlab::api;
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        let mut last = std::time::Instant::now();
+        crate::search::search_folder(Path::new(&root), &options, &mut |stage, done, total| {
+            if last.elapsed().as_millis() >= 200 {
+                last = std::time::Instant::now();
+                let _ = on_progress.send(api::Progress { stage: stage.to_string(), done, total });
+            }
+            !api::is_cancelled(op)
+        })
+    })
+    .await
+    .map_err(|e| e.to_string());
+    api::finish_op(op);
+    r?
+}
+
 #[tauri::command]
 pub fn join_rel_path(root: String, rel: String) -> String {
     folder::join_rel(&root, &rel).to_string_lossy().to_string()
@@ -205,6 +225,24 @@ pub async fn export_csv(app: AppHandle, default_name: String, content: String) -
     let path = fp.into_path().map_err(|e| e.to_string())?;
     std::fs::write(&path, content.as_bytes()).map_err(|e| {
         crate::applog::error("CSV の保存", &format!("{} → {}", path.display(), e));
+        format!("保存に失敗しました: {}", e)
+    })?;
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+
+/// 文書を名前を付けて保存する（3 者比較のマージ結果など。保存先は Rust 側のダイアログでユーザーが選ぶ）。
+/// 文字コード・BOM・改行は元の文書に合わせる
+#[tauri::command]
+pub async fn save_text_as(app: AppHandle, default_name: String, text: String, encoding: String, bom: bool, eol: String, default_dir: Option<String>) -> Result<Option<String>, String> {
+    let bytes = docio::encode(&text, &encoding, bom, &eol)?;
+    let mut dlg = app.dialog().file().set_title("マージ結果を保存").set_file_name(&default_name).add_filter("Markdown", &["md"]).add_filter("すべてのファイル", &["*"]);
+    if let Some(dir) = default_dir.filter(|d| Path::new(d).is_dir()) {
+        dlg = dlg.set_directory(dir);
+    }
+    let Some(fp) = dlg.blocking_save_file() else { return Ok(None) };
+    let path = fp.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, bytes).map_err(|e| {
+        crate::applog::error("マージ結果の保存", &format!("{} → {}", path.display(), e));
         format!("保存に失敗しました: {}", e)
     })?;
     Ok(Some(path.to_string_lossy().to_string()))

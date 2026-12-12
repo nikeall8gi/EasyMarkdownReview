@@ -123,7 +123,7 @@ pub type Watch<'a> = &'a mut dyn FnMut(&str, u64, Option<u64>) -> bool;
 const LISTING: &str = "ファイルの一覧を取得中";
 
 /// 中止されたら false
-fn walk(root: &Path, rel: &Path, opts: &FolderCompareOptions, out: &mut BTreeMap<String, Item>, watch: Watch) -> bool {
+pub(crate) fn walk(root: &Path, rel: &Path, opts: &FolderCompareOptions, out: &mut BTreeMap<String, Item>, watch: Watch) -> bool {
     if !watch(LISTING, out.len() as u64, None) {
         return false;
     }

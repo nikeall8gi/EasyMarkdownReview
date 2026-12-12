@@ -7,7 +7,7 @@
   let { onFind, onPopup, onSettings }: { onFind: (replace: boolean) => void; onPopup: () => void; onSettings?: (section: string) => void } = $props();
 
   const t = $derived(app.active);
-  const canNav = $derived(!!t && (t.kind === 'folder' || (t.kind === 'compare' && !!t.left && !!t.right)));
+  const canNav = $derived(!!t && (t.kind === 'folder' || (t.kind === 'compare' && !!t.left && !!t.right) || (t.kind === 'merge3' && !!t.mine && !!t.base && !!t.theirs)));
   /** 差分が 1 つも無いときの表示。フォルダ比較で差異を隠しているだけのときは、無いように見せない */
   const none = $derived.by(() => {
     if (!t || !canNav) return '';
@@ -28,6 +28,7 @@
     drop(e, [
       { label: 'ファイルまたはフォルダを選んで比較…', icon: 'compare', shortcut: 'Ctrl+O', action: () => app.openSelect() },
       { label: 'プレビューで開く…', icon: 'book', action: openFiles },
+      { label: '3 者比較（元・自分・相手）…', icon: 'merge', action: () => app.openMerge3() },
       { separator: true },
       { label: 'フォルダをツリーに開く…', icon: 'folderOpen', action: openFolder },
       { label: 'GitLab から開く（コミットの比較・マージリクエスト）…', icon: 'branch', shortcut: 'Ctrl+Shift+G', action: () => app.openGitLab() },

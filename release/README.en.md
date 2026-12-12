@@ -151,6 +151,23 @@ Change these from the ［ツール］ (Tools) menu or ［設定］ (Settings) �
 - ［表示］ (View): show whitespace, line breaks, in-line differences and line numbers, and wrap long lines
 - Flashing of the changed spot (default: no flashing), and a color scheme that shows additions in green
 
+### Three-way comparison
+
+When two people edit the same document separately, show both edits next to the original and see who changed what.
+
+![Three-way comparison](images/merge3.svg)
+
+- Open it from **［ファイル］ (File) → ［3 者比較（元・自分・相手）］ (Three-way comparison)**, then pick or drop a file into each of the three slots. Dropping three files at once also opens it.
+- As in WinMerge, the order is **left = mine, middle = original, right = theirs**. Use ▾ in a heading to swap them.
+- Colors
+  - **Blue**: changed only by you
+  - **Green**: changed only by the other person
+  - **Purple**: changed the same way by both
+  - **Red**: changed differently by both (a conflict)
+- Changed characters inside a line are marked. Unchanged parts are folded, keeping 3 lines around each change. `Alt+↓` / `Alt+↑` move to the next or previous change.
+- For each conflict, choose **［自分］ (Mine), ［相手］ (Theirs), ［両方］ (Both) or ［元のまま］ (Original)**, then save or copy the result from **［マージ結果］ (Merge result)**. Conflicts you have not decided get the same `<<<<<<<` markers as Git.
+- **［2 つで比較］ (Compare two)** opens original and mine, original and theirs, or mine and theirs in the usual comparison.
+
 ## 6. Preview in a separate window
 
 Use ［ポップアップ］ (Pop-up) on the toolbar or `Ctrl+Shift+P` to show the preview in its own window. With two monitors you can compare on one and read the preview on the other.
@@ -214,6 +231,7 @@ The app finds small, recurring issues such as inconsistent spellings and full-wi
   - **Punctuation**: when 「、」 and 「，」, or 「。」 and 「．」 are mixed.
   - **Full-width letters and digits** and **half-width katakana**: 「ＡＢＣ１２３」 becomes half-width, 「ｶﾀｶﾅ」 becomes full-width.
   - **Dictionary**: add one "wrong → right" pair per line under ［表記チェック］ in the settings, and the app always reports them. Use it for your organization's preferred terms.
+  - **Broken links**: when the file or image of a relative link, or the heading of a `#heading` link, does not exist. The app only checks whether the file is on your PC and never connects to URLs. For GitLab documents only headings in the same document are checked. Broken links become 「指摘」 (issue) comments.
 - Code (\`…\` and code blocks), URLs, link targets and HTML comments are not checked.
 - Click an item to list where it occurs, then click a place to **select that text and jump to its line**. In the preview-only view it jumps to the paragraph.
 - The button at the right, or **［すべてコメントにする］ (Add all as comments)**, adds one 「誤字脱字」 (typo) comment per place. Places already commented get a ✓ and are never added twice.
@@ -229,6 +247,7 @@ The app finds small, recurring issues such as inconsistent spellings and full-wi
 | Bookmarks | `Ctrl+F2` / `F2` / `Shift+F2` | Toggle / next / previous (`Ctrl+Shift+F2` clears all) |
 | Select in-line difference | `F4` | Selects the changed characters in the current difference |
 | Go to line | `Ctrl+G` | Type a line number to jump to it |
+| Search in folder | `Ctrl+Shift+F` | Search the files in a folder from ［検索］ (Search) in the left pane |
 
 **Bookmarks** mark lines so you can come back to them later.
 
@@ -239,6 +258,18 @@ The app finds small, recurring issues such as inconsistent spellings and full-wi
 **Cursor line**: when you move the cursor on one side, the other side moves to the matching line. The two sides never highlight different lines.
 
 **Edit mode**: the default is read-only. Turn it on with the lock button on the toolbar, ［ツール］ (Tools) → ［編集モード］ (Edit mode) or ［設定］ (Settings) → ［一般］ (General) to edit text, copy differences (`Alt+→` / `Alt+←`), replace and save (`Ctrl+S`). Saving keeps the original encoding and line endings.
+
+### Search in folder
+
+Search the md files in the opened folder for text.
+
+![Search in folder](images/folder-search.svg)
+
+- Click **［検索］ (Search)** in the left pane, or press `Ctrl+Shift+F`. You can also right-click a folder in the folder tree and choose **［このフォルダの中を検索］ (Search in this folder)**.
+- Type the text and press `Enter`. You can turn on **Aa** (match case), **ab** (whole word) and **.\*** (regular expression).
+- Choose which files to search: Markdown only, all files, or the extensions you list. Subfolders can be included.
+- Results are listed by file. Click one to **open the document with that text selected**. Press `F3` to go to the next match.
+- The app only reads files on your PC and sends nothing. It stops at 5,000 matches.
 
 ## 9. Comparing folders
 
@@ -397,6 +428,7 @@ You can also change text size with `Ctrl` + mouse wheel, or `Ctrl+=` / `Ctrl+-` 
 | `Alt+F` / `E` / `V` / `T` / `H` | Menus (File / Edit / View / Tools / Help) |
 | `Ctrl+O` / `Ctrl+N` | Select files or folders |
 | `Ctrl+Shift+G` | Open from GitLab (compare commits, merge requests) |
+| `Ctrl+Shift+F` | Search in folder |
 | `Alt+↓` / `Alt+↑` | Next difference / previous difference |
 | `Alt+Home` / `Alt+End` | First difference / last difference |
 | `Alt+Enter` | Go to the current difference |
@@ -463,6 +495,12 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.13.0 (December 2026)
+
+- Added **search in folder**. ［検索］ (Search) in the left pane (`Ctrl+Shift+F`) finds text in the md files of a folder and opens the place you click
+- The notation check now also finds **broken links and images**, where the file or heading does not exist
+- Added the **three-way comparison**. It shows the original, mine and theirs side by side and colors who changed what. Choose a side for each conflict and save the merge result
 
 ### 1.12.0 (December 2026)
 

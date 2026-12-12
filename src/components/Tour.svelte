@@ -26,6 +26,7 @@
     { ch: '開く', sel: '[data-tour="open"]', title: 'ファイルを開く', text: '比較・プレビュー・フォルダ比較・GitLab はここから。ドラッグ＆ドロップでも開けます。' },
     { sel: '[data-tour="tree"]', pane: 'left', title: 'フォルダツリー', text: 'ダブルクリックでプレビュー。右クリックの「左側として選択」と「比較」で 2 つを比べます。' },
     { sel: '[data-tour="tree-filter"]', pane: 'left', title: 'ファイルの絞り込み', text: '拡張子や「仕様*.md」のような名前で絞り込めます。GitLab・フォルダ比較の一覧も同じです。' },
+    { sel: '[data-tour="search"]', pane: 'left', title: 'フォルダの中を検索', text: 'Ctrl+Shift+F でフォルダの md を文字で探します。押すとその場所が開きます。' },
     { ch: '比べる', sel: '[data-tour="tabs"]', title: 'タブ', text: 'ドラッグで並べ替えられます。右クリックで左右へ移動・閉じるもできます。', need: 'compare' },
     { sel: '[data-tour="bottompane"]', title: '下のプレビュー差分', text: '見た目のままの差分を下に表示します。Ctrl+J で開いたり閉じたりできます。', need: 'compare' },
     { sel: '[data-tour="diffpane"]', title: 'プレビュー差分', text: '並列と見え消しを切り替えます。左右の境目をドラッグすると幅が変わり、図は［拡大］で大きくなります。', need: 'compare' },
@@ -34,10 +35,11 @@
     { sel: '[data-tour="popup"]', title: 'ポップアップ', text: 'プレビュー差分を別ウィンドウに出します。閉じると下に戻ります。', need: 'compare' },
     { sel: '.cmdbar [data-tour="views"]', title: '表示の切り替え', text: 'プレビュー・ソース・分割を Ctrl+1/2/3 で切り替えます。分割ではスクロールが連動します。', need: 'preview' },
     { sel: '[data-tour="patch"]', title: '差分を patch で出力', text: '左から右への差分を git diff と同じ形で保存。▾ で β の機能を切り替えます。', need: 'compare' },
+    { sel: '[data-tour="merge3"]', title: '3 者比較', text: '元・自分・相手を並べ、誰が何を変えたかを色で示します。衝突は使う側を選んで保存。', need: 'merge3' },
     { ch: 'コメント', sel: '[data-tour="comment"]', title: 'コメントを追加', text: '本文を右クリック →「コメントを追加」でも書けます。', need: 'compare' },
     { sel: '[data-tour="comments"]', pane: 'right', title: 'コメント一覧', text: 'ダブルクリックで対応状況と対応内容を記入します。下のボタンで md に書き出せます。', need: 'compare' },
     { sel: '[data-tour="comment-import"]', pane: 'right', title: '過去の指摘を取り込む', text: '書き出した md を読み戻して、前回の指摘を旧か新に付けます。直っていたら対応済みにします。', need: 'compare' },
-    { sel: '[data-tour="notation"]', pane: 'right', title: '表記チェック', text: '表記ゆれ・全角英数字・半角カナを見つけます。押すとその文字へ、まとめてコメントにも。', need: 'compare' },
+    { sel: '[data-tour="notation"]', pane: 'right', title: '表記チェック', text: '表記ゆれ・全角英数字・リンク切れを見つけます。押すとその文字へ、まとめてコメントにも。', need: 'compare' },
     { sel: '[data-tour="review-table"]', title: 'レビュー結果の一覧表', text: 'すべての文書のコメントを 1 つの表に。絞り込んで CSV に出力、ダブルクリックで文書へ。', need: 'reviews' },
     { ch: 'GitLab', sel: '[data-tour="gitlab-projlist"]', title: 'GitLab：プロジェクトを選ぶ', text: '［一覧］を押すと、参加しているプロジェクトから選べます。', need: 'gitlab-file' },
     { sel: '[data-tour="gitlab-file-area"]', title: 'GitLab：ファイル比較', text: 'Ctrl+Shift+G で開き、ファイルとコミットを選んで［比較］。新しいコミットは［更新］で取得。', need: 'gitlab-file' },
@@ -81,6 +83,13 @@
     untrack(() => !pane && (app.peek = null));
     // 右の欄：表記チェックの手順だけ表記チェックを、ほかはコメント一覧を見せる
     if (pane === 'right') untrack(() => (app.rightView = steps[i].sel.includes('notation') ? 'notation' : 'comments'));
+    // 左の欄：検索の手順だけ検索を（結果が無ければサンプルの結果を）、ほかはフォルダツリーを見せる
+    if (pane === 'left')
+      untrack(() => {
+        const search = steps[i].sel.includes('search');
+        app.leftView = search ? 'search' : 'tree';
+        if (search && !app.search.result) app.showSearchDemo();
+      });
     const find = () => {
       if (my !== seq || app.tourStep !== i) return;
       if (pane) app.setPane(pane, true);

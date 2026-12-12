@@ -15,11 +15,13 @@ export interface NotationOptions {
   punctuation: boolean;
   /** 辞書：1 行に「誤 → 正」（→ の代わりに => や = も可。# で始まる行は説明） */
   dictionary: string;
+  /** リンクと画像の切れ（ファイル・見出しが見つからない） */
+  links: boolean;
 }
 
-export const DEFAULT_NOTATION: NotationOptions = { variants: true, fullwidthAlnum: true, halfwidthKana: true, punctuation: true, dictionary: '' };
+export const DEFAULT_NOTATION: NotationOptions = { variants: true, fullwidthAlnum: true, halfwidthKana: true, punctuation: true, dictionary: '', links: true };
 
-export type NotationKind = 'variant' | 'dictionary' | 'fullwidth' | 'halfkana' | 'punct';
+export type NotationKind = 'variant' | 'dictionary' | 'fullwidth' | 'halfkana' | 'punct' | 'link';
 
 /** 見つかった 1 か所 */
 export interface NotationHit {
@@ -40,6 +42,8 @@ export interface NotationIssue {
   suggestion: string;
   /** 表記ゆれのとき：推した書き方が文書の中で何か所あるか */
   majorityCount?: number;
+  /** リンク切れのとき：見つからないもの（直し方の代わりに出す） */
+  note?: string;
   hits: NotationHit[];
 }
 
@@ -105,8 +109,8 @@ export const VARIANT_GROUPS: string[][] = [
 const KATA = /[ァ-ヺー]/;
 const isKatakanaWord = (w: string) => /^[ァ-ヺー]+$/.test(w);
 
-/** 調べない部分を空白で塗った行（位置はそのまま） */
-export function maskMarkdown(text: string): string[] {
+/** front matter・コードブロック・HTML コメント・インラインコードを空白で塗った行（位置はそのまま） */
+export function maskCode(text: string): string[] {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
   let fence: string | null = null;
@@ -114,7 +118,7 @@ export function maskMarkdown(text: string): string[] {
   let front = lines[0] === '---';
   const blank = (s: string) => s.replace(/[^\s]/g, ' ');
   for (let i = 0; i < lines.length; i++) {
-    let s = lines[i];
+    const s = lines[i];
     if (front) {
       out.push(blank(s));
       if (i > 0 && (s === '---' || s === '...')) front = false;
@@ -152,18 +156,25 @@ export function maskMarkdown(text: string): string[] {
         comment = true;
       }
     }
-    s = r;
-    // インラインコード・URL・リンク先・画像の場所・HTML タグ
-    s = s
-      .replace(/(`+)[\s\S]*?\1/g, blank)
+    out.push(r.replace(/(`+)[\s\S]*?\1/g, blank));
+  }
+  return out;
+}
+
+/**
+ * 表記を調べない所を空白で伏せる（位置は変えない）。
+ * front matter・コードブロック・HTML コメント・インラインコード（maskCode）に加え、URL・リンク先・画像の場所・HTML タグ
+ */
+export function maskMarkdown(text: string): string[] {
+  const blank = (s: string) => s.replace(/[^\s]/g, ' ');
+  return maskCode(text).map((s) =>
+    s
       .replace(/\]\([^)]*\)/g, (m) => ']' + blank(m.slice(1)))
       .replace(/<https?:[^>]*>/g, blank)
       .replace(/https?:\/\/[^\s)>\]]+/g, blank)
       .replace(/<\/?[A-Za-z][^>]*>/g, blank)
-      .replace(/^\s{0,3}\[[^\]]+\]:\s*\S+.*$/, blank);
-    out.push(s);
-  }
-  return out;
+      .replace(/^\s{0,3}\[[^\]]+\]:\s*\S+.*$/, blank),
+  );
 }
 
 /** 辞書の行を読む（「誤 → 正」「誤 => 正」「誤 = 正」。# の行と空行は飛ばす） */
@@ -330,10 +341,12 @@ export const KIND_LABEL: Record<NotationKind, string> = {
   punct: '句読点',
   fullwidth: '全角英数字',
   halfkana: '半角カナ',
+  link: 'リンク切れ',
 };
 
 /** コメントの本文 */
-export function notationCommentBody(i: Pick<NotationIssue, 'kind' | 'text' | 'suggestion' | 'majorityCount'>): string {
+export function notationCommentBody(i: Pick<NotationIssue, 'kind' | 'text' | 'suggestion' | 'majorityCount' | 'note'>): string {
+  if (i.kind === 'link') return `リンク先「${i.text}」：${i.note ?? '見つかりません'}`;
   const base = `「${i.text}」→「${i.suggestion}」`;
   if (i.kind === 'variant' || i.kind === 'punct') return `${base}：表記を揃えてください（この文書では「${i.suggestion}」が ${i.majorityCount} か所）`;
   if (i.kind === 'dictionary') return `${base}：辞書の表記に揃えてください`;

@@ -250,3 +250,44 @@ export interface GitLabMrDetail {
   headSha: string;
   changes: GitLabMrChange[];
 }
+
+/** フォルダの中の全文検索の条件（Rust の search::SearchOptions） */
+export interface SearchOptions {
+  query: string;
+  caseSensitive: boolean;
+  wholeWord: boolean;
+  regexp: boolean;
+  markdownOnly: boolean;
+  /** 探すファイルの拡張子（空なら markdownOnly に従う） */
+  extensions: string[];
+  recursive: boolean;
+}
+
+/** 一致した 1 か所（col・len は行の中の位置。pre・post は前後を短く切った文） */
+export interface SearchHit {
+  line: number;
+  col: number;
+  len: number;
+  pre: string;
+  hit: string;
+  post: string;
+}
+
+export interface SearchFile {
+  relPath: string;
+  path: string;
+  /** このファイルで一致した数（hits に入れなかった分も数える） */
+  count: number;
+  hits: SearchHit[];
+}
+
+export interface SearchResult {
+  root: string;
+  files: SearchFile[];
+  scanned: number;
+  total: number;
+  /** 上限に達して、途中で探すのをやめた */
+  truncated: boolean;
+  /** 大きすぎる・バイナリ・読めないために飛ばしたファイルの数 */
+  skipped: number;
+}

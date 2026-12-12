@@ -151,7 +151,7 @@ describe('はじめてのツアーは必ず実際の部品で説明する', () =
   });
 
   it('GitLab の手順はサンプル画面（読み込めたときの見た目）を開き、通信しない', () => {
-    const prep = st.slice(st.indexOf('tourPrepare('), st.indexOf('private tourCompareTab'));
+    const prep = st.slice(st.indexOf('tourPrepare(need'), st.indexOf('private tourCompareTab'));
     expect(prep).toContain('sampleGitLabTab()');
     expect(prep).not.toMatch(/api\./);
     const gl = src('../src/components/GitLabView.svelte');

@@ -18,6 +18,7 @@
     { k: 'punctuation', label: '句読点のゆれ', sub: '「、」と「，」など、句読点の書き方が混ざっているとき' },
     { k: 'fullwidthAlnum', label: '全角英数字', sub: '「ＡＢＣ１２３」を半角に' },
     { k: 'halfwidthKana', label: '半角カナ', sub: '「ｶﾀｶﾅ」を全角に' },
+    { k: 'links', label: 'リンクと画像の切れ', sub: 'リンク先のファイル・画像・見出しが無いとき　PC の中を見るだけ' },
   ] as const;
 
   let { initialSection = 'general' }: { initialSection?: string } = $props();
