@@ -232,7 +232,7 @@ The app finds small, recurring issues such as inconsistent spellings, mixed writ
   - **Inconsistent spellings**: when a document mixes forms such as 「サーバ」 and 「サーバー」, or 「全て」 and 「すべて」, it suggests the more common one. Nothing is shown if only one form is used.
   - **Punctuation**: when 「、」 and 「，」, or 「。」 and 「．」 are mixed.
   - **Full-width letters and digits** and **half-width katakana**: 「ＡＢＣ１２３」 becomes half-width, 「ｶﾀｶﾅ」 becomes full-width.
-  - **Dictionary**: add one "wrong → right" pair per line under ［表記チェック］ in the settings, and the app always reports them. Use it for your organization's preferred terms.
+  - **Dictionary**: add one "wrong,right" pair per line under ［表記チェック］ in the settings, and the app always reports them. Use it for your organization's preferred terms. A note in the 3rd column is added to the comment. → and = are not separators, so they can be part of a term. Quote a term that contains a comma with "…"
   - **Glossary (CSV)**: choose your organization's glossary file under ［表記チェック］ → ［用語集（CSV）］ (Glossary) in the settings. Write one "form to avoid, correct form, note" per line. If the first line has headings such as 「誤」 (wrong), 「正」 (right) and 「説明」 (note), those columns are used. Separate several forms to avoid with 「、」. CSV files saved from Excel can be read, and thousands of entries do not slow the check down. The note is added to the comment. To start a new one, click ［テンプレート作成…］ (Create template): a CSV with the headings and sample rows is saved and used as the glossary right away. Open it in Excel, add your terms and click ［読み直し］ (Reload).
   - **Mixed writing style**: when 「です・ます」 (polite) and 「だ・である」 (plain) endings are mixed, the endings of the less common style are shown. Body text and list items are counted separately.
   - **Hard-to-read sentences**: long sentences (by default, more than 100 characters), sentences with many commas (by default, 4 or more) and double negatives such as 「ないわけではない」. The limits can be changed in the settings. These become 「提案」 (suggestion) comments.
@@ -517,6 +517,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 - Exported Markdown can be imported whichever language it was written in (Japanese or English)
 - Comment categories (Issue, Question…), GitLab change types and review list statuses no longer show in Japanese in English. Categories you have not renamed follow the language when you switch it
 - In English, a long file name in the compare header no longer pushes out the button, and labels in a narrow preview diff bar no longer wrap onto two lines
+- The notation check dictionary now separates terms with "," (or a tab) instead of "→", so → and = can be part of a term, and a 3rd column can hold a note. Existing "wrong → right" lines are converted to "wrong,right" at startup
 
 ### 1.15.2 (December 2026)
 

@@ -1,7 +1,7 @@
 /** 設定項目の定義と既定値 */
 import { defaultExtFilter, sanitizeExtFilter, type ExtFilter } from './fileFilter';
 import { sanitizeColWidths } from './colWidths';
-import { COMMA_LIMIT_RANGE, DEFAULT_NOTATION, SENTENCE_LENGTH_RANGE, type NotationOptions } from './notation';
+import { COMMA_LIMIT_RANGE, DEFAULT_NOTATION, migrateDictionary, SENTENCE_LENGTH_RANGE, type NotationOptions } from './notation';
 import { tk, tl } from './i18n.svelte';
 
 export interface Category {
@@ -373,7 +373,8 @@ function sanitizeNotation(v: unknown): NotationOptions {
     fullwidthAlnum: b('fullwidthAlnum'),
     halfwidthKana: b('halfwidthKana'),
     punctuation: b('punctuation'),
-    dictionary: typeof o.dictionary === 'string' ? o.dictionary.slice(0, 20000) : '',
+    // 1.15.2 までの「誤 → 正」は「誤,正」に直して読む
+    dictionary: typeof o.dictionary === 'string' ? migrateDictionary(o.dictionary.slice(0, 20000)) : '',
     links: b('links'),
     style: b('style'),
     readability: b('readability'),
