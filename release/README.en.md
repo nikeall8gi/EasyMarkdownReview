@@ -511,6 +511,12 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ## 18. Changelog
 
+### 1.15.2 (December 2026)
+
+- The whole app now uses Fluent 2 controls: check boxes, radio buttons, sliders and drop-downs no longer use the Windows default look, and read better in the dark theme
+- Menu bar items now match the right-click menu in size and shape, with icons for check marks and arrows
+- Text buttons get the Fluent 2 minimum width; dialog titles and backdrops are consistent
+
 ### 1.15.1 (December 2026)
 
 - In English, the screen tour and guide samples (documents, GitLab history, search results) are now in English too

@@ -387,7 +387,7 @@
     font-size: 11px;
     font-weight: 700;
     padding: 0 4px;
-    border-radius: 3px;
+    border-radius: var(--radius-m);
     background: var(--bg5);
     color: var(--fg3);
   }

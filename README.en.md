@@ -71,7 +71,7 @@ On first launch, ヘルプ (Help) → 画面ツアー (screen tour) walks you th
 - **Review comments** with categories, authors and status. Re-import an exported list to carry findings over to the next version
 - **GitLab** (self-managed 15.7 or later): file history, branch graph, merge requests, folder compare between commits, and comparing different branches and files on each side. Requests are sent one at a time, to keep the load on your server low
 - Character encodings are detected automatically (UTF-8, UTF-8 BOM, Shift_JIS, UTF-16) and kept when saving
-- Light and dark themes following Fluent 2
+- Fluent 2 design throughout (buttons, inputs, check boxes, radio buttons, sliders, drop-downs, menus, notifications and dialogs share one set of controls), in light and dark themes
 
 ## Privacy and security
 

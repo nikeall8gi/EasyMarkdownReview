@@ -31,6 +31,7 @@
   import { app, isDocTab, tabDirty } from '../lib/state/app.svelte';
   import { DEFAULT_FONTS } from '../lib/settings';
   import { i18n, tl } from '../lib/i18n.svelte';
+  import Icon from './Icon.svelte';
 
   let { actions }: { actions: MenuActions } = $props();
 
@@ -426,10 +427,10 @@
                     subOpen = it.children && !it.disabled ? j : -1;
                   }}
                 >
-                  <span class="ck">{it.checked ? '✓' : ''}</span>
+                  <span class="ck">{#if it.checked}<Icon name="check" size={16} />{/if}</span>
                   <span class="lbl">{it.label}</span>
                   <span class="sc">{it.shortcut ?? ''}</span>
-                  <span class="arrow">{it.children ? '▶' : ''}</span>
+                  <span class="arrow">{#if it.children}<Icon name="chevronRight" size={12} />{/if}</span>
                 </button>
                 {#if it.children && subOpen === j}
                   <div class="drop sub" role="menu">
@@ -438,7 +439,7 @@
                         <div class="sep"></div>
                       {:else}
                         <button class="item" class:focus={k === subFocus} role={ch.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={ch.checked} disabled={ch.disabled} onclick={() => run(ch)} onmousemove={() => (subFocus = k)}>
-                          <span class="ck">{ch.checked ? '✓' : ''}</span>
+                          <span class="ck">{#if ch.checked}<Icon name="check" size={16} />{/if}</span>
                           <span class="lbl">{ch.label}</span>
                           <span class="sc">{ch.shortcut ?? ''}</span>
                           <span class="arrow"></span>
@@ -498,7 +499,7 @@
     padding: 4px;
     background: var(--bg1);
     border: 1px solid var(--stroke2);
-    border-radius: var(--radius-m);
+    border-radius: var(--radius-l);
     box-shadow: var(--shadow16);
     z-index: 895;
   }
@@ -516,27 +517,26 @@
     align-items: center;
     gap: 6px;
     width: 100%;
-    min-height: 30px;
-    padding: 0 8px;
+    min-height: 32px;
+    padding: 0 10px 0 8px;
     border: 0;
-    border-radius: var(--radius-s);
+    border-radius: var(--radius-m);
     background: transparent;
     color: var(--fg1);
     text-align: left;
     white-space: nowrap;
-    font-size: 13px;
   }
   .item.focus:not(:disabled),
   .item:hover:not(:disabled) {
     background: var(--bg-hover);
   }
   .item:disabled {
-    color: var(--fg4);
+    color: var(--fg-disabled);
   }
   .ck {
-    text-align: center;
-    color: var(--brand);
-    font-weight: 700;
+    display: flex;
+    justify-content: center;
+    color: var(--fg2);
   }
   .sc {
     color: var(--fg3);
@@ -544,12 +544,12 @@
     padding-left: 24px;
   }
   .arrow {
-    font-size: 9px;
+    display: flex;
     color: var(--fg3);
   }
   .sep {
     height: 1px;
-    margin: 4px 6px;
-    background: var(--stroke3);
+    margin: 4px 0;
+    background: var(--stroke2);
   }
 </style>

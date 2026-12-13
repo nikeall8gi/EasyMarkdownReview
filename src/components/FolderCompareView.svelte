@@ -851,7 +851,7 @@
     margin-right: 6px;
     text-align: center;
     font-weight: 700;
-    border-radius: 3px;
+    border-radius: var(--radius-m);
     background: var(--bg5);
   }
   .n {

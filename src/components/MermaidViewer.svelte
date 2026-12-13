@@ -158,7 +158,7 @@
     border-radius: 8px;
     overflow: hidden;
     background: var(--bg1);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+    box-shadow: var(--shadow64);
   }
   .mv-bar {
     flex: none;
