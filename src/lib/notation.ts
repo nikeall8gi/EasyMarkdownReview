@@ -148,11 +148,35 @@ export const VARIANT_GROUPS: string[][] = [
 const KATA = /[ァ-ヺー]/;
 const isKatakanaWord = (w: string) => /^[ァ-ヺー]+$/.test(w);
 
-/** front matter・コードブロック・HTML コメント・インラインコードを空白で塗った行（位置はそのまま） */
-export function maskCode(text: string): string[] {
+/**
+ * Mermaid の図の 1 行から、図に文字として出る所（ノードの名前・矢印の文字・メッセージ・題名など）だけを残し、
+ * ほかの書き方（ノードの ID・矢印・キーワード）は空白にする（位置はそのまま）
+ */
+export function mermaidLabels(s: string): string {
+  if (/^\s*%%/.test(s)) return s.replace(/[^\s]/g, ' ');
+  const keep = new Uint8Array(s.length);
+  const mark = (a: number, b: number) => b > a && keep.fill(1, a, b);
+  // [名前]・(名前)・{名前}・|矢印の文字|・"文字"
+  for (const re of [/\[([^\]]*)\]/g, /\(([^()]*)\)/g, /\{([^{}]*)\}/g, /\|([^|]*)\|/g, /"([^"]*)"/g]) for (const m of s.matchAll(re)) mark(m.index + 1, m.index + m[0].length - 1);
+  // シーケンス図のメッセージとメモ（A->>B: 文字、Note right of A: 文字）
+  const msg = /^(\s*(?:note\b[^:]*|[^:]*(?:--?>>?|--?[x)]|-->?)[^:]*)):(.*)$/i.exec(s);
+  if (msg) mark(msg[1].length + 1, s.length);
+  // 日本語などの文字のまとまり（題名・セクション・タスク名・participant の別名など）
+  for (const m of s.matchAll(/[^\x00-\x7f]+(?:[ \t]+[^\x00-\x7f]+)*/g)) mark(m.index, m.index + m[0].length);
+  let out = '';
+  for (let i = 0; i < s.length; i++) out += keep[i] || /\s/.test(s[i]) ? s[i] : ' ';
+  return out;
+}
+
+/**
+ * front matter・コードブロック・HTML コメント・インラインコードを空白で塗った行（位置はそのまま）。
+ * diagrams のときは、Mermaid の図（```mermaid）の名前やメッセージだけは残す（辞書・用語集などの語のチェック用）
+ */
+export function maskCode(text: string, diagrams = false): string[] {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
   let fence: string | null = null;
+  let mermaid = false;
   let comment = false;
   let front = lines[0] === '---';
   const blank = (s: string) => s.replace(/[^\s]/g, ' ');
@@ -165,12 +189,14 @@ export function maskCode(text: string): string[] {
     }
     const f = /^\s{0,3}(`{3,}|~{3,})/.exec(s);
     if (fence) {
-      out.push(blank(s));
-      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !s.slice(f[0].length).trim()) fence = null;
+      const end = f && f[1][0] === fence[0] && f[1].length >= fence.length && !s.slice(f[0].length).trim();
+      out.push(mermaid && !end ? mermaidLabels(s) : blank(s));
+      if (end) fence = null;
       continue;
     }
     if (f) {
       fence = f[1];
+      mermaid = diagrams && /^mermaid\b/i.test(s.slice(f[0].length).trim());
       out.push(blank(s));
       continue;
     }
@@ -202,11 +228,12 @@ export function maskCode(text: string): string[] {
 
 /**
  * 表記を調べない所を空白で伏せる（位置は変えない）。
- * front matter・コードブロック・HTML コメント・インラインコード（maskCode）に加え、URL・リンク先・画像の場所・HTML タグ
+ * front matter・コードブロック・HTML コメント・インラインコード（maskCode）に加え、URL・リンク先・画像の場所・HTML タグ。
+ * diagrams のときは Mermaid の図の名前やメッセージを残す
  */
-export function maskMarkdown(text: string): string[] {
+export function maskMarkdown(text: string, diagrams = false): string[] {
   const blank = (s: string) => s.replace(/[^\s]/g, ' ');
-  return maskCode(text).map((s) =>
+  return maskCode(text, diagrams).map((s) =>
     s
       .replace(/\]\([^)]*\)/g, (m) => ']' + blank(m.slice(1)))
       .replace(/<https?:[^>]*>/g, blank)
@@ -221,17 +248,51 @@ export function maskMarkdown(text: string): string[] {
  * , を含む語は "…" でくくる。→ や = は区切りにしないので、語の一部として使える。# の行と空行は飛ばす
  */
 export function parseDictionary(src: string): TermPair[] {
-  const out: TermPair[] = [];
-  for (const raw of src.split(/\r?\n/)) {
+  return dictionaryEntries(src).map(({ from, to, note }) => (note ? { from, to, note } : { from, to }));
+}
+
+/** 辞書の 1 組と、辞書の文字列の中の行の番号（0 から） */
+export interface DictionaryEntry extends TermPair {
+  line: number;
+}
+
+/** 辞書の組を、書いてある行の番号と一緒に読む（一覧で直したり消したりするため） */
+export function dictionaryEntries(src: string): DictionaryEntry[] {
+  const out: DictionaryEntry[] = [];
+  src.split(/\r?\n/).forEach((raw, line) => {
     const s = raw.trim();
-    if (!s || s.startsWith('#')) continue;
+    if (!s || s.startsWith('#')) return;
     const [f, t, n] = parseCsv(s)[0] ?? [];
     const from = (f ?? '').trim();
     const to = (t ?? '').trim();
     const note = (n ?? '').trim();
-    if (from && to && from !== to) out.push(note ? { from, to, note } : { from, to });
-  }
+    if (from && to && from !== to) out.push(note ? { line, from, to, note } : { line, from, to });
+  });
   return out;
+}
+
+/** 辞書の 1 行を書く（, や " を含む語は "…" でくくる） */
+export function dictionaryLine(p: TermPair): string {
+  const q = (v: string) => (/[",\t]/.test(v) || v !== v.trim() ? `"${v.replace(/"/g, '""')}"` : v);
+  return [p.from, p.to, ...(p.note?.trim() ? [p.note.trim()] : [])].map(q).join(',');
+}
+
+/**
+ * 辞書の文字列に 1 組を入れる・直す・消す。line を渡せばその行を、無ければ同じ「誤」の行を直し、それも無ければ末尾に足す。
+ * p が null ならその行を消す。メモの行・空行・ほかの行はそのまま残す
+ */
+export function putDictionaryEntry(src: string, p: TermPair | null, line?: number): string {
+  const nl = src.includes('\r\n') ? '\r\n' : '\n';
+  const lines = src ? src.split(/\r?\n/) : [];
+  const at = line ?? (p ? dictionaryEntries(src).find((e) => e.from === p.from.trim())?.line : undefined);
+  if (at !== undefined && at >= 0 && at < lines.length) {
+    if (p) lines[at] = dictionaryLine(p);
+    else lines.splice(at, 1);
+  } else if (p) {
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    lines.push(dictionaryLine(p));
+  }
+  return lines.join(nl);
 }
 
 /**
@@ -605,7 +666,8 @@ function byPattern(doc: Doc, re: RegExp, fix: (s: string) => string, kind: Notat
  * （各まとまりの中は最初に出る行の順）。glossary は読み込んだ用語集（parseGlossary）
  */
 export function checkNotation(text: string, opt: NotationOptions, glossary: TermPair[] = []): NotationIssue[] {
-  const doc = new Doc(maskMarkdown(text));
+  // 語のチェックは Mermaid の図の名前も調べる。文のチェック（文体・読みにくい文）は図を除く
+  const doc = new Doc(maskMarkdown(text, true));
   const out: NotationIssue[] = [];
 
   // 辞書が先、用語集が後（同じ所を二度出さない）
@@ -655,9 +717,11 @@ export function checkNotation(text: string, opt: NotationOptions, glossary: Term
   if (opt.halfwidthKana) byPattern(doc, /[ｦ-ﾟ｡-･]+/g, toFullKana, 'halfkana', out);
 
   if (opt.style || opt.readability) {
-    const list = sentences(doc);
-    if (opt.style) checkStyle(doc, list, out);
-    if (opt.readability) checkReadability(doc, list, opt, out);
+    const sdoc = new Doc(maskMarkdown(text));
+    sdoc.covered.set(doc.covered);
+    const list = sentences(sdoc);
+    if (opt.style) checkStyle(sdoc, list, out);
+    if (opt.readability) checkReadability(sdoc, list, opt, out);
   }
 
   const order: NotationKind[] = ['dictionary', 'glossary', 'variant', 'punct', 'fullwidth', 'halfkana', 'style', 'negative', 'long', 'commas'];

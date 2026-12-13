@@ -36,7 +36,7 @@
     closeSearchPanel,
     searchPanelOpen,
   } from '@codemirror/search';
-  import { app, type CompareTab, type FindQuery, type ViewController } from '../lib/state/app.svelte';
+  import { app, dictItem, type CompareTab, type FindQuery, type ViewController } from '../lib/state/app.svelte';
   import { chooseDiffConfig } from '../lib/diff/lineDiff';
   import { mdLanguage, mdHighlight } from '../lib/editor/mdmode';
   import type { CommentAnchor, ReviewComment } from '../lib/types';
@@ -631,6 +631,7 @@
       { label: tl('左へコピー'), icon: 'copyLeft', shortcut: 'Alt+←', disabled: !edit, action: () => copyChunk(false, false) },
       { separator: true },
       { label: tl('コピー'), icon: 'copy', shortcut: 'Ctrl+C', disabled: s.empty, action: () => navigator.clipboard.writeText(view.state.sliceDoc(s.from, s.to)) },
+      dictItem(view.state.sliceDoc(s.from, s.to)),
       { label: tl('すべて選択'), shortcut: 'Ctrl+A', action: () => view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } }) },
       { separator: true },
       { label: tl('次の差分'), icon: 'down', shortcut: 'Alt+↓', action: next },
