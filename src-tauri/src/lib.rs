@@ -13,6 +13,7 @@ pub mod i18n;
 pub mod langpack;
 pub mod limits;
 pub mod netpolicy;
+pub mod par;
 pub mod paths;
 pub mod search;
 pub mod shell;

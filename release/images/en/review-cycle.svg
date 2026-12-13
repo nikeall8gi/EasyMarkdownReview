@@ -1,0 +1,73 @@
+<svg xml:lang="en" xmlns="http://www.w3.org/2000/svg" width="1000" height="330" viewBox="0 0 1000 330" role="img" aria-labelledby="t d">
+  <title id="t">Review cycle (comment → export → respond → import)</title>
+  <desc id="d">Compare, comment and export as Markdown. The author fixes the document and fills in the Response column. When comparing the next version, import the exported .md: comments attach to old or new, with status and response</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", sans-serif; fill: #242424; }
+      .h { font-size: 15px; font-weight: 700; }
+      .s { font-size: 13px; }
+      .xs { font-size: 12px; fill: #616161; }
+      .k { font-size: 12px; font-weight: 600; fill: #0f6cbd; }
+      .g { font-size: 12px; font-weight: 600; fill: #107c10; }
+      .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 11px; fill: #424242; }
+    </style>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0f6cbd"/></marker>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-opacity="0.14"/></filter>
+  </defs>
+  <rect width="1000" height="330" fill="#f5f5f5"/>
+
+  <!-- ① コメント -->
+  <g filter="url(#sh)"><rect x="24" y="30" width="215" height="190" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="40" y="58" class="h">① Compare and comment</text>
+  <rect x="40" y="74" width="84" height="22" rx="3" fill="#fafafa" stroke="#c7c7c7"/><text x="48" y="90" class="xs">Old v1</text>
+  <rect x="139" y="74" width="84" height="22" rx="3" fill="#fafafa" stroke="#c7c7c7"/><text x="147" y="90" class="xs">New v2</text>
+  <rect x="40" y="108" width="183" height="50" rx="4" fill="#fff" stroke="#e0e0e0"/>
+  <rect x="40" y="108" width="4" height="50" fill="#d13438"/>
+  <text x="52" y="126" class="xs"><tspan fill="#d13438" style="fill:#d13438" font-weight="700">Issue</tspan>  Right L5</text>
+  <text x="52" y="146" class="s">Please give the basis</text>
+  <text x="40" y="184" class="xs">Right-click → “Add comment”</text>
+  <text x="40" y="204" class="xs">(Ctrl+M)</text>
+
+  <path d="M245 125 H287" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+
+  <!-- ② 書き出し -->
+  <g filter="url(#sh)"><rect x="295" y="30" width="215" height="190" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="311" y="58" class="h">② Export to .md</text>
+  <rect x="311" y="74" width="183" height="24" rx="4" fill="#0f6cbd"/>
+  <text x="402" y="91" class="s" text-anchor="middle" style="fill:#fff">⤓ Export as Markdown</text>
+  <text x="311" y="124" class="mono">requirements_review_20261207.md</text>
+  <rect x="311" y="136" width="183" height="46" rx="3" fill="#fafafa" stroke="#c7c7c7"/>
+  <text x="317" y="153" class="mono">| No | Type | Status | Resp |</text>
+  <text x="317" y="172" class="mono">| 1  | Issue | Open |      |</text>
+  <text x="311" y="204" class="xs">Set the folder in Settings</text>
+
+  <path d="M516 125 H558" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+
+  <!-- ③ 対応 -->
+  <g filter="url(#sh)"><rect x="566" y="30" width="190" height="190" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="582" y="58" class="h">③ Author responds</text>
+  <text x="582" y="84" class="s">Fixes the document as v3</text>
+  <text x="582" y="112" class="xs">May edit Status and Response</text>
+  <text x="582" y="130" class="xs">in the .md table</text>
+  <rect x="582" y="142" width="158" height="28" rx="3" fill="#fafafa" stroke="#c7c7c7"/>
+  <text x="588" y="161" class="mono">| Done | Added estimate |</text>
+  <text x="582" y="204" class="xs">Or double-click in the app</text>
+
+  <path d="M762 125 H804" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+
+  <!-- ④ 取り込み -->
+  <g filter="url(#sh)"><rect x="812" y="30" width="164" height="190" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="828" y="58" class="h">④ Import next time</text>
+  <text x="828" y="84" class="s">Compare v2 ⇔ v3</text>
+  <rect x="828" y="96" width="30" height="26" rx="4" fill="#fff" stroke="#c7c7c7"/>
+  <text x="843" y="114" class="s" text-anchor="middle">⤒</text>
+  <text x="866" y="114" class="k">Import</text>
+  <text x="828" y="146" class="xs">Attach to old or new</text>
+  <text x="828" y="164" class="xs">(found by the quoted text)</text>
+  <text x="828" y="190" class="g">✓ Status and response kept</text>
+  <text x="828" y="208" class="xs">No duplicate comments</text>
+
+  <!-- 戻り矢印 -->
+  <path d="M894 226 V270 H131 V226" stroke="#0f6cbd" stroke-width="2" fill="none" stroke-dasharray="6 4" marker-end="url(#ar)"/>
+  <text x="500" y="292" class="xs" text-anchor="middle">Open comments carry over to the next review. All files stay on this PC (no network access)</text>
+</svg>

@@ -314,7 +314,7 @@
           <div class="lbl">
             <strong>{tl('メモリ')}</strong>
             <span>
-              {tl('大容量は、大きなファイルや GitLab の多くの件数を扱うとき用')}
+              {tl('大容量は、大きなファイルや件数の多い GitLab を扱うとき用')}
               {#if info}<span class="pcinfo">{tl('この PC：{p}・{p2}で動作中', { p: info.memoryGb ? `${info.memoryGb} GB` : tl('不明'), p2: info.largeMemory ? tl('大容量') : tl('標準') })}</span>{/if}
             </span>
           </div>

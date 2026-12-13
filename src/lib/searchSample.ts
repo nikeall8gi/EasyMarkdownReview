@@ -4,13 +4,14 @@
  */
 import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME } from './tourSample';
 import type { SearchFile, SearchHit, SearchOptions, SearchResult } from './types';
+import { i18n, tl } from './i18n.svelte';
 
 const PRE = 40;
 const POST = 120;
 
 /** 探す語から正規表現を作る（正しくなければ例外） */
 export function searchRegex(o: Pick<SearchOptions, 'query' | 'caseSensitive' | 'wholeWord' | 'regexp'>): RegExp {
-  if (!o.query) throw new Error('探す文字を入れてください');
+  if (!o.query) throw new Error(tl('探す文字を入れてください'));
   let body = o.regexp ? o.query : o.query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (o.wholeWord) body = `\\b(?:${body})\\b`;
   return new RegExp(body, o.caseSensitive ? 'gu' : 'giu');
@@ -58,13 +59,15 @@ export function searchFiles(root: string, files: { relPath: string; path: string
 }
 
 /** ツアーで見せる検索結果（サンプル資料の中を探したもの） */
-export const SEARCH_SAMPLE_ROOT = 'C:\\資料';
+export const searchSampleRoot = () => (i18n.lang === 'ja' ? 'C:\\資料' : 'C:\\Docs');
 export function searchSample(): SearchResult {
+  const root = searchSampleRoot();
+  const old = i18n.lang === 'ja' ? '旧版' : 'old';
   return searchFiles(
-    SEARCH_SAMPLE_ROOT,
+    root,
     [
-      { relPath: TOUR_RIGHT_NAME, path: `${SEARCH_SAMPLE_ROOT}\\${TOUR_RIGHT_NAME}`, text: TOUR_RIGHT },
-      { relPath: `旧版/${TOUR_LEFT_NAME}`, path: `${SEARCH_SAMPLE_ROOT}\\旧版\\${TOUR_LEFT_NAME}`, text: TOUR_LEFT },
+      { relPath: TOUR_RIGHT_NAME, path: `${root}\\${TOUR_RIGHT_NAME}`, text: TOUR_RIGHT },
+      { relPath: `${old}/${TOUR_LEFT_NAME}`, path: `${root}\\${old}\\${TOUR_LEFT_NAME}`, text: TOUR_LEFT },
     ],
     { query: 'Markdown', caseSensitive: false, wholeWord: false, regexp: false, markdownOnly: true, extensions: [], recursive: true },
   );
@@ -72,6 +75,6 @@ export function searchSample(): SearchResult {
 
 /** 結果の数の説明（「3 ファイル・5 か所」など） */
 export function searchSummary(r: SearchResult): string {
-  if (!r.files.length) return `見つかりません（${r.scanned} ファイルを検索）`;
-  return `${r.files.length} ファイル・${r.total} か所${r.truncated ? '（多いため途中まで）' : ''}`;
+  if (!r.files.length) return tl('見つかりません（{scanned} ファイルを検索）', { scanned: r.scanned });
+  return tl('{length} ファイル・{total} か所{p}', { length: r.files.length, total: r.total, p: r.truncated ? tl('（多いため途中まで）') : '' });
 }

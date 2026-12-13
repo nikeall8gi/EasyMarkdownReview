@@ -170,6 +170,17 @@
       ],
     },
   ]);
+  /** よくある質問を 3 列に分ける（順に、いちばん短い列へ）。質問を開いても、ほかの列の箱は動かない */
+  const faqCols = $derived.by(() => {
+    const cols: (typeof faq)[] = [[], [], []];
+    const h = [0, 0, 0];
+    for (const g of faq) {
+      const i = h.indexOf(Math.min(...h));
+      cols[i].push(g);
+      h[i] += g.items.length + 2;
+    }
+    return cols;
+  });
 
   function onKey(e: KeyboardEvent) {
     if (e.key === 'Escape') {
@@ -400,14 +411,14 @@
               <div class="tr"><span>{tl('指摘')}</span><span>{tl('推奨と必須…')}</span><span>{tl('追記済')}</span></div>
               <div class="tr"><span>{tl('質問')}</span><span>{tl('上限を上げ…')}</span><span></span></div>
             </div>
-            <p>{tl('表にして保存（')}<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>）</p>
+            <p>{tl('表にして保存（').slice(0, -1)}<span class="nw">{tl('表にして保存（').slice(-1)}<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>）</span></p>
           </div>
         </div>
         <div class="tips">
           <div class="tip card"><Icon name="save" size={20} /><div><span class="ttl">{tl('自動で保存')}</span><span>{tl('同じファイルを開くと復元（この PC の中だけ）')}</span></div></div>
           <div class="tip card"><Icon name="user" size={20} /><div><span class="ttl">{tl('記入者名')}</span><span>{tl('既定は Windows のログイン名')}</span></div></div>
-          <div class="tip card"><Icon name="import" size={20} /><div><span class="ttl">{tl('過去の指摘を取り込む')}</span><span>{tl('書き出した md を一覧の')} <Icon name="import" size={12} /> {tl('から読み戻す')}</span></div></div>
-          <div class="tip card"><Icon name="table" size={20} /><div><span class="ttl">{tl('一覧表にまとめる')}</span><span>{tl('全文書の指摘を一覧の')} <Icon name="table" size={12} /> {tl('から表にし CSV に出力')}</span></div></div>
+          <div class="tip card"><Icon name="import" size={20} /><div><span class="ttl">{tl('過去の指摘を取り込む')}</span><span>{tl('書き出した md を一覧の')} <span class="ii"><Icon name="import" size={12} /></span> {tl('から読み戻す')}</span></div></div>
+          <div class="tip card"><Icon name="table" size={20} /><div><span class="ttl">{tl('一覧表にまとめる')}</span><span>{tl('全文書の指摘を一覧の')} <span class="ii"><Icon name="table" size={12} /></span> {tl('から表にし CSV に出力')}</span></div></div>
           <div class="tip card"><Icon name="notation" size={20} /><div><span class="ttl">{tl('表記チェック')}</span><span>{tl('表記ゆれ・文体・長い文・リンク切れを見つけてコメントに')}</span></div></div>
           <div class="tip card"><Icon name="tag" size={20} /><div><span class="ttl">{tl('分類は自由に')}</span><span>{tl('名前と色は設定で変えられる')}</span></div></div>
         </div>
@@ -550,7 +561,9 @@
         </div>
       {:else}
         <div class="faqgrid">
-          {#each faq as g}
+          {#each faqCols as col}
+          <div class="fcol">
+          {#each col as g}
             <section class="fgroup card">
               <h3><Icon name={g.icon} size={20} />{g.title}</h3>
               {#each g.items as [q, a]}
@@ -560,6 +573,8 @@
                 </details>
               {/each}
             </section>
+          {/each}
+          </div>
           {/each}
         </div>
         <p class="muted small">{tl('質問をクリックで答えが開く')}</p>
@@ -824,15 +839,18 @@
     color: var(--del);
     text-decoration: line-through 2px;
   }
+  /* キーと説明を 2 列に流す。説明の幅を広く取り、細かく折り返さない */
   .keys {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr));
-    gap: 16px;
-    align-items: start;
+    columns: 2 420px;
+    column-gap: 28px;
   }
   .keys table {
     border-collapse: collapse;
     width: 100%;
+    margin-bottom: 12px;
+  }
+  .keys tr {
+    break-inside: avoid;
   }
   .keys th,
   .keys td {
@@ -844,6 +862,7 @@
     vertical-align: top;
   }
   .keys th {
+    width: 1%;
     white-space: nowrap;
   }
   .op {
@@ -1001,15 +1020,22 @@
     padding: 0;
     overflow: hidden;
   }
-  .mdtable .tr {
+  /* 列をそろえるため、表全体を 1 つの格子にする（行は display: contents） */
+  .mdtable {
     display: grid;
-    grid-template-columns: 3em 2em 1fr;
-    gap: 4px;
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
+  }
+  .mdtable .tr {
+    display: contents;
+  }
+  .mdtable .tr > span {
     padding: 2px 6px;
     border-bottom: 1px solid var(--stroke2);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .mdtable .th {
+  .mdtable .th > span {
     background: var(--bg5);
     font-weight: 700;
   }
@@ -1061,6 +1087,15 @@
   }
   .tip span {
     color: var(--fg2);
+  }
+  /* 文の中のアイコン（行を分けない） */
+  .ii {
+    display: inline-block;
+    vertical-align: -1px;
+    margin: 0 2px;
+  }
+  .nw {
+    white-space: nowrap;
   }
   /* ---- GitLab のサンプル画面 */
   .glshots {
@@ -1269,6 +1304,12 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px;
     align-items: start;
+  }
+  .fcol {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
   }
   .fgroup {
     padding: 14px 16px;

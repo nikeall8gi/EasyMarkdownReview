@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import en from '../src/locales/en.json';
+import * as gl from '../src/lib/gitlabSample';
+import * as tour from '../src/lib/tourSample';
+import { merge3, merge3Counts, splitLines } from '../src/lib/diff/merge3';
 import { fill, i18n, packTemplate, parsePack, resolveLang, setAddedPacks, setLang, tl, trMessage } from '../src/lib/i18n.svelte';
 
 const messages = en.messages as Record<string, string>;
@@ -88,5 +91,31 @@ describe('文言の切り替え', () => {
     const tpl = JSON.parse(packTemplate());
     expect(tpl.code).toBe('xx');
     expect(Object.keys(tpl.messages).length).toBe(Object.keys(messages).length);
+  });
+});
+
+describe('ツアー・使い方のサンプル（英語）', () => {
+  const JP = /[\u3040-\u30ff\u4e00-\u9fff]/;
+  it('英語の画面では、サンプル資料と GitLab のサンプルに日本語を出さない', () => {
+    tour.setTourSampleLang('en');
+    gl.setGitlabSampleLang('en');
+    try {
+      for (const s of [tour.TOUR_LEFT, tour.TOUR_RIGHT, tour.TOUR_THEIRS, tour.TOUR_LEFT_NAME, tour.TOUR_RIGHT_NAME, tour.TOUR_THEIRS_NAME]) expect(s).not.toMatch(JP);
+      const data = JSON.stringify([gl.SAMPLE_PROJECT, gl.SAMPLE_FILE, gl.SAMPLE_COMMITS, gl.SAMPLE_HEADS, gl.SAMPLE_TREE, gl.SAMPLE_MRS, gl.SAMPLE_MR_DETAIL, gl.sampleMrThreads(), gl.sampleFolderResult()]);
+      expect(data).not.toMatch(JP);
+      expect(gl.SAMPLE_TREE.docs.some((i) => i.path === gl.SAMPLE_FILE)).toBe(true);
+      // ツアーのコメントの引用（訳したもの）が、英語の資料の行にある
+      setLang('en');
+      for (const q of ['- メモリ 8GB 以上（推奨）', '- 1 ファイルの大きさは 50MB まで']) expect(tour.TOUR_RIGHT.split('\n')).toContain(tl(q));
+      // 3 者比較のサンプルは英語でも 4 種類の変更をすべて含む
+      const n = merge3Counts(merge3(splitLines(tour.TOUR_LEFT), splitLines(tour.TOUR_RIGHT), splitLines(tour.TOUR_THEIRS)));
+      expect(Math.min(n.mine, n.theirs, n.same, n.conflict)).toBeGreaterThan(0);
+    } finally {
+      setLang('ja');
+      tour.setTourSampleLang('ja');
+      gl.setGitlabSampleLang('ja');
+    }
+    expect(tour.TOUR_LEFT_NAME).toBe('製品仕様書_v1.md');
+    expect(gl.SAMPLE_FILE).toBe('docs/製品仕様書.md');
   });
 });

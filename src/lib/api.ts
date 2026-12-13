@@ -199,10 +199,10 @@ export function shortName(path: string): string {
 
 /** 表示用：「プロジェクト@短いハッシュ:パス」 */
 export function displayPath(path: string): string {
-  if (isTourPath(path)) return `ツアー用サンプル：${path.slice(TOUR_PREFIX.length)}`;
+  if (isTourPath(path)) return tl('ツアー用サンプル：{name}', { name: path.slice(TOUR_PREFIX.length) });
   const g = parseGitlabDocPath(path);
   if (!g) return path;
-  return g.sha === NULL_SHA ? `${g.project}:${g.filePath}（なし）` : `${g.project}@${g.sha.slice(0, 8)}:${g.filePath}`;
+  return g.sha === NULL_SHA ? tl('{project}:{filePath}（なし）', { project: g.project, filePath: g.filePath }) : `${g.project}@${g.sha.slice(0, 8)}:${g.filePath}`;
 }
 
 /** ローカル画像を WebView で表示するための URL（asset プロトコル。外部通信ではない） */

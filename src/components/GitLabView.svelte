@@ -32,10 +32,12 @@
   import type { LoadProgress as Progress } from '../lib/progress';
   import { countByFile, generalThreads, mrThreadRows, type MrThreadRow } from '../lib/mrComments';
   import MrCommentList from './MrCommentList.svelte';
-  import { tl } from '../lib/i18n.svelte';
+  import { i18n, tl } from '../lib/i18n.svelte';
 
   let { tab }: { tab: GitLabTab } = $props();
 
+  /** 履歴の［左］［右］の列の幅（英語などは文字が長い） */
+  const lrWidth = $derived(i18n.lang === 'ja' ? '32px' : '56px');
   let status = $state<GitLabStatus | null>(null);
   let showConn = $state(false);
   let authMode = $state<'token' | 'password'>('token');
@@ -1101,7 +1103,7 @@
           <div class="tablewrap">
             <table class="commits graphtbl fixed" style:width={tableW(graphCols)}>
               <colgroup>
-                <col style:width="32px" /><col style:width="32px" />
+                <col style:width={lrWidth} /><col style:width={lrWidth} />
                 {#each graphCols as w}<col style:width={w ? `${w}px` : null} />{/each}
               </colgroup>
               <thead>
@@ -1139,7 +1141,7 @@
         <div class="tablewrap">
           <table class="commits fixed" style:width={tableW(histCols)}>
             <colgroup>
-              <col style:width="32px" /><col style:width="32px" />
+              <col style:width={lrWidth} /><col style:width={lrWidth} />
               {#each histCols as w}<col style:width={w ? `${w}px` : null} />{/each}
             </colgroup>
             <thead>

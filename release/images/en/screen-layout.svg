@@ -1,0 +1,209 @@
+<svg xml:lang="en" xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" role="img" aria-labelledby="t d">
+  <title id="t">The EasyMarkdownReview window</title>
+  <desc id="d">Layout of the menu bar, toolbar, folder tree on the left, compare in the center (text compare above, preview diff below), comment list on the right and status bar at the bottom</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", sans-serif; fill: #242424; }
+      .s { font-size: 12px; }
+      .xs { font-size: 11px; fill: #616161; }
+      .b { font-weight: 600; }
+      .mono { font-family: "BIZ UDGothic", "Consolas", "Menlo", monospace; font-size: 11.5px; }
+      .num { font-size: 13px; font-weight: 700; fill: #fff; }
+      .lbl { font-size: 13px; font-weight: 600; fill: #0f6cbd; }
+    </style>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="115%"><feDropShadow dx="0" dy="4" stdDeviation="8" flood-opacity="0.16"/></filter>
+  </defs>
+
+  <rect width="1200" height="800" fill="#f5f5f5"/>
+
+  <!-- ウィンドウ -->
+  <g filter="url(#sh)">
+    <rect x="20" y="20" width="1160" height="760" rx="8" fill="#ffffff" stroke="#d1d1d1"/>
+  </g>
+  <!-- タイトルバー -->
+  <rect x="20" y="20" width="1160" height="30" rx="8" fill="#f0f0f0"/>
+  <rect x="20" y="40" width="1160" height="10" fill="#f0f0f0"/>
+  <rect x="32" y="28" width="14" height="14" rx="3" fill="#0f6cbd"/>
+  <text x="54" y="40" class="s">EasyMarkdownReview</text>
+  <text x="1110" y="40" class="s">—   ☐   ✕</text>
+
+  <!-- ① メニュー バー -->
+  <rect x="20" y="50" width="1160" height="26" fill="#fafafa" stroke="#e0e0e0"/>
+  <text x="34" y="68" class="s">File(F) · Edit(E) · View(V) · Tools(T) · Help(H)</text>
+
+  <!-- ② ツール バー -->
+  <rect x="20" y="76" width="1160" height="38" fill="#ffffff" stroke="#e0e0e0"/>
+  <text x="34" y="100" class="s">📂 Open ▾</text>
+  <text x="130" y="100" class="s">⤒  ↑  3 / 312  ↓  ⤓</text>
+  <text x="290" y="100" class="s">💬 Comment · 🔍 · ⟳ · ⇄ · ⧩ · ↗ Pop-out</text>
+  <text x="880" y="100" class="xs">🔒 Read-only</text>
+  <!-- ペインの表示切替：左＝フォルダツリー／下＝プレビュー差分／右＝コメント一覧 -->
+  <g fill="none" stroke="#424242" stroke-width="1.3">
+    <rect x="972" y="88" width="16" height="16" rx="2"/><line x1="978" y1="88" x2="978" y2="104"/>
+  </g>
+  <rect x="996" y="84" width="24" height="24" rx="4" fill="#e1ecf7" stroke="#0f6cbd"/>
+  <g fill="none" stroke="#0f6cbd" stroke-width="1.3">
+    <rect x="1000" y="88" width="16" height="16" rx="2"/><line x1="1000" y1="98" x2="1016" y2="98"/>
+  </g>
+  <g fill="none" stroke="#424242" stroke-width="1.3">
+    <rect x="1028" y="88" width="16" height="16" rx="2"/><line x1="1038" y1="88" x2="1038" y2="104"/>
+  </g>
+  <text x="1008" y="126" class="xs" text-anchor="middle" style="fill:#0f6cbd">Bottom Ctrl+J</text>
+  <text x="1090" y="100" class="s">? Help ⚙</text>
+
+  <!-- ③ フォルダツリー -->
+  <rect x="20" y="114" width="200" height="630" fill="#fafafa" stroke="#e0e0e0"/>
+  <text x="34" y="136" class="s b">📁 Folder</text>
+  <line x1="20" y1="146" x2="220" y2="146" stroke="#e0e0e0"/>
+  <text x="34" y="168" class="s">▾ specs</text>
+  <text x="52" y="190" class="s">▾ v1</text>
+  <text x="70" y="212" class="s" fill="#0f6cbd" style="fill:#0f6cbd">📄 requirements.md</text>
+  <text x="52" y="234" class="s">▾ v2</text>
+  <text x="70" y="256" class="s">📄 requirements.md</text>
+  <text x="70" y="278" class="s">📄 glossary.md</text>
+
+  <!-- 中央：タブ -->
+  <rect x="220" y="114" width="720" height="30" fill="#f5f5f5" stroke="#e0e0e0"/>
+  <rect x="226" y="118" width="190" height="26" rx="4" fill="#ffffff" stroke="#d1d1d1"/>
+  <text x="236" y="136" class="s">requirements.md (compare)  ✕</text>
+  <text x="430" y="136" class="xs">detailed_spec.md (compare)</text>
+
+  <!-- ④ テキスト比較（差分ビュー） -->
+  <rect x="220" y="144" width="720" height="26" fill="#f5f5f5" stroke="#e0e0e0"/>
+  <rect x="228" y="150" width="16" height="16" rx="3" fill="#8a8886"/><text x="232" y="162" class="xs" style="fill:#fff">L</text>
+  <text x="250" y="162" class="s">v1\requirements.md  UTF-8  LF</text>
+  <rect x="582" y="150" width="16" height="16" rx="3" fill="#0f6cbd"/><text x="586" y="162" class="xs" style="fill:#fff">R</text>
+  <text x="604" y="162" class="s">v2\requirements.md  UTF-8  LF</text>
+
+  <!-- ロケーションペイン -->
+  <rect x="220" y="170" width="18" height="250" fill="#f0f0f0" stroke="#e0e0e0"/>
+  <rect x="223" y="190" width="12" height="6" fill="#f2c811"/>
+  <rect x="223" y="230" width="12" height="10" fill="#d13438"/>
+  <rect x="223" y="300" width="12" height="5" fill="#f2c811"/>
+  <rect x="223" y="360" width="12" height="8" fill="#f2c811"/>
+
+  <!-- 左右エディター -->
+  <g class="mono">
+    <rect x="238" y="170" width="341" height="250" fill="#ffffff" stroke="#e0e0e0"/>
+    <rect x="579" y="170" width="361" height="250" fill="#ffffff" stroke="#e0e0e0"/>
+    <!-- 行 -->
+    <text x="246" y="190" class="mono xs">1</text><text x="270" y="190" class="mono"># Expense System Requirements</text>
+    <text x="587" y="190" class="mono xs">1</text><text x="611" y="190" class="mono"># Expense System Requirements</text>
+    <text x="246" y="210" class="mono xs">3</text><text x="270" y="210" class="mono">## 1. Purpose</text>
+    <text x="587" y="210" class="mono xs">3</text><text x="611" y="210" class="mono">## 1. Purpose</text>
+    <rect x="262" y="218" width="317" height="38" fill="#fde2e1"/>
+    <rect x="603" y="218" width="337" height="38" fill="#fde2e1"/>
+    <text x="246" y="232" class="mono xs">4</text><text x="270" y="232" class="mono">This defines the business requirements…</text>
+    <text x="587" y="232" class="mono xs">4</text><text x="611" y="232" class="mono">This defines the business<tspan fill="#d13438" font-weight="700"> and non-functional</tspan> requirements…</text>
+    <text x="246" y="250" class="mono xs">5</text><text x="270" y="250" class="mono">Within **<tspan fill="#d13438" font-weight="700">5</tspan> business days**…</text>
+    <text x="587" y="250" class="mono xs">5</text><text x="611" y="250" class="mono">Within **<tspan fill="#d13438" font-weight="700">3</tspan> business days**…</text>
+    <text x="246" y="276" class="mono xs">7</text><text x="270" y="276" class="mono">## 2. Scope</text>
+    <text x="587" y="276" class="mono xs">7</text><text x="611" y="276" class="mono">## 2. Scope</text>
+    <text x="246" y="296" class="mono xs">8</text><text x="270" y="296" class="mono">- Travel expenses</text>
+    <text x="587" y="296" class="mono xs">8</text><text x="611" y="296" class="mono">- Travel expenses</text>
+    <text x="246" y="316" class="mono xs">9</text><text x="270" y="316" class="mono">- Business trips</text>
+    <text x="587" y="316" class="mono xs">9</text><text x="611" y="316" class="mono">- Business trips</text>
+    <rect x="262" y="324" width="317" height="18" fill="#e6e6e6"/>
+    <rect x="603" y="324" width="337" height="18" fill="#fff4ce"/>
+    <text x="587" y="337" class="mono xs">10</text><text x="611" y="337" class="mono">- Reimbursements (new)</text>
+    <text x="246" y="360" class="mono xs">10</text><text x="270" y="360" class="mono">## 3. Approval flow</text>
+    <text x="587" y="360" class="mono xs">11</text><text x="611" y="360" class="mono">## 3. Approval flow</text>
+    <text x="246" y="380" class="mono xs">12</text><text x="270" y="380" class="mono">```mermaid</text>
+    <text x="587" y="380" class="mono xs">13</text><text x="611" y="380" class="mono">```mermaid</text>
+  </g>
+
+  <!-- 上下の境界 -->
+  <rect x="220" y="420" width="720" height="6" fill="#ebebeb" stroke="#d1d1d1"/>
+  <text x="560" y="425" class="xs">⇕</text>
+
+  <!-- ⑤ プレビュー差分ペイン -->
+  <rect x="220" y="426" width="720" height="30" fill="#f5f5f5" stroke="#e0e0e0"/>
+  <text x="232" y="446" class="s b">📖 Preview diff</text>
+  <rect x="350" y="432" width="150" height="20" rx="4" fill="#ffffff" stroke="#c7c7c7"/>
+  <rect x="351" y="433" width="74" height="18" rx="3" fill="#0f6cbd"/>
+  <text x="360" y="446" class="xs" style="fill:#fff">Side by side</text>
+  <text x="434" y="446" class="xs">Redline</text>
+  <text x="512" y="446" class="xs">☐ Changes only · ☑ Sync scrolling</text>
+  <text x="820" y="446" class="xs">↗ New window  ✕</text>
+
+  <rect x="220" y="456" width="360" height="288" fill="#ffffff" stroke="#e0e0e0"/>
+  <rect x="580" y="456" width="360" height="288" fill="#ffffff" stroke="#e0e0e0"/>
+  <text x="236" y="490" class="b" font-size="18">1. Purpose</text>
+  <text x="596" y="490" class="b" font-size="18">1. Purpose</text>
+  <rect x="226" y="504" width="3" height="46" fill="#d13438"/>
+  <rect x="586" y="504" width="3" height="46" fill="#d13438"/>
+  <text x="236" y="520" class="s">For the new expense system, this document</text>
+  <text x="236" y="540" class="s">defines business requirements. Within <tspan fill="#d13438" text-decoration="line-through">5</tspan> business days…</text>
+  <text x="596" y="520" class="s">For the new expense system, this defines business</text>
+  <text x="596" y="540" class="s"><tspan fill="#d13438" text-decoration="underline"> and non-functional</tspan> requirements. Within <tspan fill="#d13438" text-decoration="underline">3</tspan> business days…</text>
+  <text x="236" y="580" class="b" font-size="18">2. Scope</text>
+  <text x="596" y="580" class="b" font-size="18">2. Scope</text>
+  <text x="246" y="606" class="s">• Travel expenses</text><text x="606" y="606" class="s">• Travel expenses</text>
+  <text x="246" y="626" class="s">• Business trips</text><text x="606" y="626" class="s">• Business trips</text>
+  <rect x="586" y="634" width="3" height="20" fill="#d13438"/>
+  <text x="606" y="648" class="s" fill="#d13438" style="fill:#d13438" text-decoration="underline">• Reimbursements (new)</text>
+  <!-- 図 -->
+  <rect x="246" y="672" width="300" height="56" rx="4" fill="#fafafa" stroke="#e0e0e0"/>
+  <rect x="606" y="672" width="300" height="56" rx="4" fill="#fafafa" stroke="#e0e0e0"/>
+  <g font-size="11">
+    <rect x="258" y="688" width="54" height="24" rx="3" fill="#eef4fb" stroke="#0f6cbd"/><text x="264" y="704" class="xs">Applicant</text>
+    <path d="M312 700 h22" stroke="#616161"/>
+    <rect x="336" y="688" width="54" height="24" rx="3" fill="#eef4fb" stroke="#0f6cbd"/><text x="342" y="704" class="xs">Manager</text>
+    <path d="M390 700 h22" stroke="#616161"/>
+    <rect x="414" y="688" width="54" height="24" rx="3" fill="#eef4fb" stroke="#0f6cbd"/><text x="420" y="704" class="xs">Accounting</text>
+    <rect x="618" y="688" width="54" height="24" rx="3" fill="#eef4fb" stroke="#0f6cbd"/><text x="624" y="704" class="xs">Applicant</text>
+    <path d="M672 700 h22" stroke="#616161"/>
+    <rect x="696" y="688" width="54" height="24" rx="3" fill="#eef4fb" stroke="#0f6cbd"/><text x="702" y="704" class="xs">Manager</text>
+    <path d="M750 700 h22" stroke="#616161"/>
+    <rect x="774" y="688" width="66" height="24" rx="3" fill="#fde2e1" stroke="#d13438" stroke-width="2"/><text x="778" y="704" class="xs" style="fill:#d13438">Accounting 1</text>
+    <path d="M840 700 h22" stroke="#d13438"/>
+    <rect x="864" y="688" width="34" height="24" rx="3" fill="#fde2e1" stroke="#d13438" stroke-width="2"/><text x="868" y="704" class="xs" style="fill:#d13438">Head</text>
+  </g>
+
+  <!-- ⑥ コメント一覧 -->
+  <rect x="940" y="114" width="240" height="630" fill="#fafafa" stroke="#e0e0e0"/>
+  <text x="954" y="136" class="s b">💬 Comment  2</text>
+  <line x1="940" y1="146" x2="1180" y2="146" stroke="#e0e0e0"/>
+  <g class="xs">
+    <rect x="948" y="154" width="30" height="18" rx="9" fill="#ffffff" stroke="#c7c7c7"/><text x="954" y="167" class="xs">All</text>
+    <rect x="982" y="154" width="40" height="18" rx="9" fill="#ffffff" stroke="#d13438"/><text x="988" y="167" class="xs">Issue</text>
+    <rect x="1026" y="154" width="56" height="18" rx="9" fill="#ffffff" stroke="#0f6cbd"/><text x="1032" y="167" class="xs">Question</text>
+    <rect x="1086" y="154" width="72" height="18" rx="9" fill="#ffffff" stroke="#107c10"/><text x="1092" y="167" class="xs">Suggestion</text>
+  </g>
+  <rect x="952" y="184" width="216" height="104" rx="6" fill="#ffffff" stroke="#e0e0e0"/>
+  <rect x="952" y="184" width="4" height="104" fill="#d13438"/>
+  <text x="1150" y="202" class="xs" style="fill:#107c10" font-weight="700">✓</text>
+  <text x="964" y="202" class="xs"><tspan fill="#d13438" style="fill:#d13438" font-weight="700">Issue</tspan>  Right L5</text>
+  <text x="964" y="222" class="s">Please state the basis</text>
+  <text x="964" y="240" class="s">for 3 business days.</text>
+  <rect x="964" y="248" width="196" height="22" rx="3" fill="#dff6dd"/>
+  <text x="970" y="263" class="xs" style="fill:#107c10"><tspan font-weight="700">Response</tspan>  Added the estimate</text>
+  <text x="964" y="282" class="xs">Sato · 12/6 10:12 · Done</text>
+  <rect x="952" y="296" width="216" height="62" rx="6" fill="#ffffff" stroke="#e0e0e0"/>
+  <rect x="952" y="296" width="4" height="62" fill="#107c10"/>
+  <text x="964" y="314" class="xs"><tspan fill="#107c10" style="fill:#107c10" font-weight="700">Suggestion</tspan>  Right L10</text>
+  <text x="964" y="334" class="s">Also the reimbursement cap</text>
+  <text x="964" y="350" class="xs">Suzuki · 12/6 10:15</text>
+  <rect x="952" y="704" width="180" height="30" rx="4" fill="#0f6cbd"/>
+  <text x="972" y="724" class="s" style="fill:#fff">⤓ Export as Markdown</text>
+  <rect x="1138" y="704" width="30" height="30" rx="4" fill="#ffffff" stroke="#c7c7c7"/>
+  <text x="1153" y="724" class="s" text-anchor="middle">⤒</text>
+  <text x="1153" y="698" class="xs" text-anchor="middle" style="fill:#0f6cbd">Import</text>
+
+  <!-- ⑦ ステータス バー -->
+  <rect x="20" y="744" width="1160" height="36" fill="#f5f5f5" stroke="#e0e0e0"/>
+  <text x="34" y="766" class="xs">312 differences · 💬 1 / 2</text>
+  <text x="820" y="766" class="xs">UTF-8　LF　100%　</text>
+  <text x="1040" y="766" class="xs" style="fill:#107c10">🛡 Network: blocked</text>
+
+  <!-- 番号バッジ -->
+  <g>
+    <circle cx="434" cy="63" r="11" fill="#0f6cbd"/><text x="430" y="68" class="num">1</text>
+    <circle cx="980" cy="95" r="11" fill="#0f6cbd"/><text x="976" y="100" class="num">2</text>
+    <circle cx="200" cy="130" r="11" fill="#0f6cbd"/><text x="196" y="135" class="num">3</text>
+    <circle cx="920" cy="190" r="11" fill="#0f6cbd"/><text x="916" y="195" class="num">4</text>
+    <circle cx="920" cy="478" r="11" fill="#0f6cbd"/><text x="916" y="483" class="num">5</text>
+    <circle cx="1160" cy="130" r="11" fill="#0f6cbd"/><text x="1156" y="135" class="num">6</text>
+    <circle cx="700" cy="762" r="11" fill="#0f6cbd"/><text x="696" y="767" class="num">7</text>
+  </g>
+</svg>

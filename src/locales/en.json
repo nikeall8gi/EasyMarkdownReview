@@ -173,7 +173,7 @@
     "ダーク": "Dark",
     "Windows と同じ": "Same as Windows",
     "メモリ": "Memory",
-    "大容量は、大きなファイルや GitLab の多くの件数を扱うとき用": "Large is for big files or many GitLab items",
+    "大容量は、大きなファイルや件数の多い GitLab を扱うとき用": "Large is for big files or many GitLab items",
     "この PC：{p}・{p2}で動作中": "This PC: {p}, running in {p2} mode",
     "不明": "unknown",
     "大容量": "Large",
@@ -308,11 +308,11 @@
     "できないときは手順を表示します": "Shows the steps if it can't be done automatically",
     "開いた資料の内容は、外部へ送りません": "The documents you open are never sent outside",
     "この PC からインターネットへの通信は遮断し、承認した GitLab にだけ接続し、送るのはプロジェクト名・パスと認証情報だけ": "Internet access from this PC is blocked; it connects only to the GitLab you approve and sends only project names, paths and credentials",
-    "この PC（資料・コメント・設定）": "This PC (documents, comments, settings)",
+    "この PC（資料・コメント・設定）": "This PC (docs, comments, settings)",
     "インターネット": "Internet",
     "遮断": "Blocked",
-    "承認した 1 か所だけ": "Only the one you approve",
-    "パス名・認証だけ": "Paths and credentials only",
+    "承認した 1 か所だけ": "Approved one only",
+    "パス名・認証だけ": "Paths & login",
     "自動更新・利用統計・エラー送信はなし": "No auto-update, usage statistics or error reporting",
     "GitLab へ文書の内容やコメントは送りません（トークンは Windows の資格情報マネージャーに保存）": "Document contents and comments are not sent to GitLab (the token is kept in Windows Credential Manager)",
     "Markdown 内の外部画像・スクリプトは読み込みません": "External images and scripts in Markdown are not loaded",
@@ -1880,6 +1880,11 @@
     "画面を英語にしたい": "Switch the screen to English",
     "表示 →「言語（Language）」、設定の「一般」でも選べる": "View → “Language”, or Settings → “General”",
     "ほかの言語を足したい": "Add another language",
-    "設定 →「言語パック」の［ひな形作成…］を訳して［言語パックを追加…］": "Translate the file from Settings → “Language packs” → [Create template…], then [Add language pack…]"
+    "設定 →「言語パック」の［ひな形作成…］を訳して［言語パックを追加…］": "Translate the file from Settings → “Language packs” → [Create template…], then [Add language pack…]",
+    "見つかりません（{scanned} ファイルを検索）": "Not found ({scanned} files searched)",
+    "{length} ファイル・{total} か所{p}": "{length} files, {total} matches{p}",
+    "（多いため途中まで）": " (stopped early: too many)",
+    "ツアー用サンプル：{name}": "Tour sample: {name}",
+    "{project}:{filePath}（なし）": "{project}:{filePath} (none)"
   }
 }

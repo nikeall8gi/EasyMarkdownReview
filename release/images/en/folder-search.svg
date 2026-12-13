@@ -1,0 +1,49 @@
+<svg xml:lang="en" xmlns="http://www.w3.org/2000/svg" width="1000" height="300" viewBox="0 0 1000 300" role="img" aria-labelledby="t d">
+  <title id="t">Search in a folder</title>
+  <desc id="d">Switch the left panel to [Find], type text and press Enter. Matches in the folder's .md files are listed by file. Click one to open the document with that text selected</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", sans-serif; fill: #242424; }
+      .h { font-size: 15px; font-weight: 700; }
+      .s { font-size: 13px; }
+      .b { font-size: 13px; font-weight: 700; }
+      .n { font-size: 12px; fill: #8a8a8a; }
+      .xs { font-size: 12px; fill: #616161; }
+    </style>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0f6cbd"/></marker>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-opacity="0.14"/></filter>
+  </defs>
+  <rect width="1000" height="300" fill="#f5f5f5"/>
+
+  <!-- 左の欄 -->
+  <g filter="url(#sh)"><rect x="24" y="20" width="340" height="256" rx="8" fill="#ebebeb"/></g>
+  <text x="40" y="46" class="s" fill="#616161">Folder</text>
+  <text x="112" y="46" class="b">Find</text>
+  <rect x="108" y="52" width="40" height="2" fill="#0f6cbd"/>
+  <rect x="36" y="64" width="316" height="28" rx="4" fill="#fff" stroke="#d1d1d1"/>
+  <text x="46" y="83" class="s">server</text>
+  <text x="256" y="83" class="n">Aa  ab  .*</text>
+  <text x="40" y="114" class="xs">3 files, 5 matches</text>
+  <text x="40" y="140" class="b">operations.md</text><text x="138" y="140" class="n">ops</text>
+  <rect x="330" y="128" width="18" height="16" rx="8" fill="#fff"/><text x="339" y="140" class="n" text-anchor="middle">2</text>
+  <rect x="36" y="148" width="316" height="22" fill="#cfe4fa"/>
+  <rect x="36" y="148" width="3" height="22" fill="#0f6cbd"/>
+  <text x="56" y="164" class="n">5</text><rect x="74" y="151" width="44" height="17" fill="#f7c948" fill-opacity="0.6"/><text x="74" y="164" class="s">Server restarts every day</text>
+  <text x="56" y="190" class="n">12</text><rect x="74" y="177" width="44" height="17" fill="#f7c948" fill-opacity="0.6"/><text x="74" y="190" class="s">Server switchover to backup</text>
+  <text x="40" y="218" class="b">design.md</text><text x="110" y="218" class="n">design</text>
+  <text x="56" y="242" class="n">30</text><text x="74" y="242" class="s">Number of web servers</text>
+
+  <!-- 開いた文書 -->
+  <g filter="url(#sh)"><rect x="440" y="20" width="536" height="256" rx="8" fill="#fff"/></g>
+  <text x="458" y="48" class="h">operations.md</text>
+  <g class="s">
+    <text x="458" y="88" fill="#8a8a8a">4</text><text x="486" y="88">## Restart</text>
+    <rect x="452" y="100" width="512" height="26" fill="#fff4ce"/>
+    <text x="458" y="118" fill="#8a8a8a">5</text><rect x="485" y="103" width="46" height="20" fill="#b4d6fa"/><text x="486" y="118">Server restarts every day.</text>
+    <text x="458" y="152" fill="#8a8a8a">6</text><text x="486" y="152">It restarts at 3 a.m.</text>
+  </g>
+  <path d="M352 159 C 400 159, 410 113, 448 113" fill="none" stroke="#0f6cbd" stroke-width="2" marker-end="url(#ar)"/>
+  <text x="458" y="204" class="xs">Click to open with the text selected (F3 for the next match)</text>
+
+  <text x="24" y="292" class="xs">[Find] in the left panel (Ctrl+Shift+F) · Markdown only / all files · reads this PC only, sends nothing</text>
+</svg>
