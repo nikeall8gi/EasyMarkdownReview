@@ -8,7 +8,7 @@
   import { EditorState, Compartment } from '@codemirror/state';
   import { history, historyKeymap, defaultKeymap, undo, redo } from '@codemirror/commands';
   import { search, SearchQuery, setSearchQuery, findNext, findPrevious, replaceNext, replaceAll, openSearchPanel, closeSearchPanel, searchPanelOpen } from '@codemirror/search';
-  import { app, type PreviewTab, type FindQuery, type ViewController } from '../lib/state/app.svelte';
+  import { app, dictItem, type PreviewTab, type FindQuery, type ViewController } from '../lib/state/app.svelte';
   import { mdLanguage, mdHighlight } from '../lib/editor/mdmode';
   import type { CommentAnchor, ReviewComment } from '../lib/types';
   import { tl } from '../lib/i18n.svelte';
@@ -75,6 +75,7 @@
                 { label: tl('コメントを追加（L{lineStart}{p}）', { lineStart: a.lineStart, p: a.lineEnd !== a.lineStart ? `-${a.lineEnd}` : '' }), icon: 'commentAdd', shortcut: 'Ctrl+M', action: () => app.openCommentDialog(tab.id, a) },
                 { separator: true },
                 { label: tl('コピー'), icon: 'copy', shortcut: 'Ctrl+C', disabled: s.empty, action: () => navigator.clipboard.writeText(v.state.sliceDoc(s.from, s.to)) },
+                dictItem(v.state.sliceDoc(s.from, s.to)),
                 { label: tl('すべて選択'), shortcut: 'Ctrl+A', action: () => v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } }) },
               ]);
               return true;

@@ -38,7 +38,7 @@
   import { ICONS } from '../lib/icons';
   import { api, dirname, displayPath, gitlabDocPath, isTourPath, localFileUrl, parseGitlabDocPath, resolvePath } from '../lib/api';
   import type { CommentAnchor, ReviewComment, Side } from '../lib/types';
-  import type { FindQuery, MenuItem, ViewController } from '../lib/state/app.svelte';
+  import { dictItem, type FindQuery, type MenuItem, type ViewController } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
   import { dragSplitX } from '../lib/splitDrag';
   import { i18n, tl } from '../lib/i18n.svelte';
@@ -655,6 +655,7 @@
       items.push({ separator: true });
     }
     items.push({ label: tl('コピー'), icon: 'copy', shortcut: 'Ctrl+C', disabled: !sel, action: () => navigator.clipboard.writeText(sel) });
+    items.push(dictItem(sel));
     if (changeEls.length) {
       items.push({ separator: true });
       items.push({ label: tl('次の変更'), icon: 'down', shortcut: 'Alt+↓', action: () => show(cur + 1) });

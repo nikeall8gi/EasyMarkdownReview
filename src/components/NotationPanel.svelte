@@ -11,17 +11,20 @@
   import { checkNotation, isSentenceKind, KIND_LABEL, notationCommentBody, snippet, type NotationHit, type NotationIssue, type NotationOptions } from '../lib/notation';
   import type { ReviewComment, Side } from '../lib/types';
   import Icon from './Icon.svelte';
+  import NotationDictionary from './NotationDictionary.svelte';
   import { tl } from '../lib/i18n.svelte';
 
   /** リンク切れの短い言い方（一覧の幅に収める） */
   const SHORT_NOTE: Record<string, string> = $derived({ [LINK_NOTE.file]: tl('ファイルなし'), [LINK_NOTE.anchor]: tl('見出しなし'), [LINK_NOTE.image]: tl('画像なし') });
 
-  let { tab }: { tab: DocTab } = $props();
+  let { tab }: { tab: DocTab | null } = $props();
 
   let open = $state<Record<string, boolean>>({});
 
-  const docSide = $derived<Side>(tab.kind === 'preview' ? 'single' : app.notationSide);
-  const doc = $derived(tab.kind === 'preview' ? tab.doc : tab.kind === 'compare' ? tab[app.notationSide] : null);
+  const docSide = $derived<Side>(tab?.kind === 'preview' ? 'single' : app.notationSide);
+  const doc = $derived(tab?.kind === 'preview' ? tab.doc : tab?.kind === 'compare' ? tab[app.notationSide] : null);
+  /** ［調べ直す］で増やす（リンク先のファイルや用語集が変わったときに、もう一度調べる） */
+  let run = $state(0);
   const text = $derived(doc?.text ?? '');
   /** 結果：文書を直している間は少し待ってから調べ直す（大きな文書でも入力が重くならないように） */
   let notationIssues = $state.raw<NotationIssue[]>([]);
@@ -32,6 +35,7 @@
     void app.loadGlossary();
   });
   $effect(() => {
+    void run;
     const t = text;
     const o: NotationOptions = JSON.parse(JSON.stringify(app.settings.notation));
     const g = app.glossary.pairs;
@@ -46,6 +50,7 @@
   let linkIssues = $state.raw<NotationIssue[]>([]);
   let linkSeq = 0;
   $effect(() => {
+    void run;
     const t = text;
     const path = doc?.path ?? '';
     const on = app.settings.notation.links;
@@ -69,7 +74,7 @@
   const nothingOn = $derived(!opt.variants && !opt.fullwidthAlnum && !opt.halfwidthKana && !opt.punctuation && !opt.dictionary.trim() && !opt.links && !opt.style && !opt.readability && !opt.glossaryPath);
 
   /** 付けたコメントの印（同じ側・同じ行・同じ本文） */
-  const commented = $derived(new Set(tab.comments.map((c) => `${c.side}|${c.lineStart}|${c.body}`)));
+  const commented = $derived(new Set((tab?.comments ?? []).map((c) => `${c.side}|${c.lineStart}|${c.body}`)));
   const keyOf = (i: NotationIssue, h: NotationHit) => `${docSide}|${h.line}|${notationCommentBody(i, h)}`;
   const doneCount = (i: NotationIssue) => i.hits.filter((h) => commented.has(keyOf(i, h))).length;
   const left = $derived(issues.reduce((n, i) => n + i.hits.length - doneCount(i), 0));
@@ -86,7 +91,19 @@
     return app.settings.categories.find((c) => c.id === id || c.name === name)?.name ?? app.settings.categories[0]?.name ?? '';
   };
 
+  /** 辞書の「誤」ごとの、今の文書で当たった数（辞書の一覧に出す） */
+  const dictCounts = $derived(new Map(notationIssues.filter((i) => i.kind === 'dictionary').map((i) => [i.text, i.hits.length])));
+
+  /** もう一度調べる（用語集も読み直す） */
+  function rerun() {
+    app.notationDict = false;
+    run++;
+    if (opt.glossaryPath) void app.loadGlossary(true);
+    app.toast(tl('調べ直しました'), 'info', 1200);
+  }
+
   function addComments(list: { i: NotationIssue; h: NotationHit }[]): number {
+    if (!tab) return 0;
     let n = 0;
     for (const { i, h } of list) {
       if (commented.has(keyOf(i, h))) continue;
@@ -125,7 +142,12 @@
           ? h
             ? [{ label: tl('この行をコピー'), icon: 'copy' as const, action: () => navigator.clipboard.writeText(lines[h.line - 1] ?? '') }]
             : []
-          : [{ label: tl('「{text}」→「{suggestion}」をコピー', { text: i.text, suggestion: i.suggestion }), icon: 'copy' as const, action: () => navigator.clipboard.writeText(`${i.text}\t${i.suggestion}`) }]),
+          : [
+              { label: tl('「{text}」→「{suggestion}」をコピー', { text: i.text, suggestion: i.suggestion }), icon: 'copy' as const, action: () => navigator.clipboard.writeText(`${i.text}\t${i.suggestion}`) },
+              i.kind === 'dictionary'
+                ? { label: tl('辞書のこの組を直す…'), icon: 'book' as const, action: () => app.openDictionary(i.text, i.suggestion) }
+                : { label: tl('「{text}」→「{suggestion}」を辞書に登録…', { text: i.text, suggestion: i.suggestion }), icon: 'book' as const, action: () => app.openDictionary(i.text, i.suggestion) },
+            ]),
       { label: tl('表記チェックの設定…'), icon: 'settings', action: () => app.openSettings('notation') },
     ]);
   }
@@ -133,20 +155,29 @@
 
 <div class="np" data-tour="notation">
   <div class="bar">
-    {#if tab.kind === 'compare'}
-      <select class="select small" bind:value={app.notationSide} aria-label={tl('調べる側')}>
-        <option value="right">{tl('右（新）を調べる')}</option>
-        <option value="left">{tl('左（旧）を調べる')}</option>
+    {#if tab?.kind === 'compare' && !app.notationDict}
+      <select class="select small" bind:value={app.notationSide} aria-label={tl('調べる側')} title={tl('調べる側')}>
+        <option value="right">{tl('右（新）')}</option>
+        <option value="left">{tl('左（旧）')}</option>
       </select>
     {/if}
-    <span class="sum">{#if issues.length}<b>{total}</b> {tl('か所・{length} 種類', { length: issues.length })}{:else if text}{tl('問題なし')}{/if}</span>
+    {#if app.notationDict}<span class="sum"><b>{tl('表記の辞書')}</b></span>{:else}<span class="sum">{#if issues.length}<b>{total}</b> {tl('か所・{length} 種類', { length: issues.length })}{:else if text}{tl('問題なし')}{/if}</span>{/if}
     <span class="sp"></span>
+    {#if !app.notationDict}
+      <button class="btn subtle icon small" title={tl('調べ直す')} aria-label={tl('調べ直す')} disabled={!doc} onclick={rerun}><Icon name="refresh" size={14} /></button>
+    {/if}
+    <button class="btn subtle small dict-t" data-tour="notation-dict-btn" class:on={app.notationDict} aria-pressed={app.notationDict} title={app.notationDict ? tl('結果に戻る') : tl('辞書の一覧を見る・追加する')} onclick={() => (app.notationDict = !app.notationDict)}>
+      {#if app.notationDict}<Icon name="notation" size={14} /><span class="lbl">{tl('結果')}</span>{:else}<Icon name="book" size={14} /><span class="lbl">{tl('辞書')}</span>{/if}
+    </button>
     <button class="btn subtle icon small" title={tl('表記チェックの設定（辞書・用語集・調べる項目）')} aria-label={tl('表記チェックの設定')} onclick={() => app.openSettings('notation')}><Icon name="settings" size={14} /></button>
   </div>
   {#if app.glossary.error && opt.glossaryPath}
     <div class="gerr" role="alert"><Icon name="warning" size={14} /><span title={app.glossary.error}>{tl('用語集を読めません')}</span><button class="btn subtle small" onclick={() => app.loadGlossary(true)}>{tl('読み直す')}</button></div>
   {/if}
 
+  {#if app.notationDict}
+    <NotationDictionary counts={dictCounts} />
+  {:else}
   <div class="list">
     {#if !doc}
       <div class="empty muted">{tl('文書を開くと、表記ゆれを調べます')}</div>
@@ -156,7 +187,11 @@
       <div class="empty muted">
         <Icon name="check" size={28} />
         <p>{tl('表記・文・リンクの問題は見つかりませんでした')}</p>
-        <p class="xs">{tl('表記ゆれ・文体・読みにくい文・辞書・用語集・リンク切れなどを調べます。コードと URL は除きます')}</p>
+        <p class="xs">{tl('表記ゆれ・文体・読みにくい文・辞書・用語集・リンク切れなどを調べます。コードと URL は除き、Mermaid の図は文字だけ調べます')}</p>
+        <div class="again">
+          <button class="btn small" onclick={rerun}><Icon name="refresh" size={14} />{tl('調べ直す')}</button>
+          <button class="btn small" onclick={() => (app.notationDict = true)}><Icon name="book" size={14} />{tl('辞書を見る')}</button>
+        </div>
       </div>
     {:else}
       {#each issues as i (i.key)}
@@ -195,8 +230,9 @@
       {/each}
     {/if}
   </div>
+  {/if}
 
-  {#if issues.length}
+  {#if issues.length && !app.notationDict}
     <footer>
       <button class="btn primary" disabled={!left} onclick={commentAll}><Icon name="commentAdd" size={16} />{left ? (left === total ? tl('すべてコメントにする') : tl('残り {left} か所をコメントにする', { left })) : tl('すべてコメント済み')}</button>
     </footer>
@@ -209,29 +245,60 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
+    container-type: inline-size;
   }
   .bar {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     padding: 8px 10px;
     border-bottom: 1px solid var(--stroke2);
   }
   .select.small {
     min-height: 26px;
-    padding: 2px 6px;
+    /* 右端の山形と文字が重ならないよう、右だけ広く空ける */
+    padding: 2px 24px 2px 8px;
+    background-position: right 6px center;
     font-size: 12px;
   }
   .sum {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: 12px;
     color: var(--fg2);
     white-space: nowrap;
+  }
+  .bar > .btn,
+  .bar > .select {
+    flex: none;
+  }
+  /* 欄が狭いときは［辞書］［結果］の文字を省いてアイコンだけにする */
+  @container (max-width: 300px) {
+    .dict-t .lbl {
+      display: none;
+    }
+    .dict-t {
+      min-width: 0;
+    }
   }
   .sum b {
     color: var(--fg1);
   }
   .sp {
     flex: 1;
+  }
+  .dict-t {
+    flex: none;
+    gap: 4px;
+  }
+  .dict-t.on {
+    color: var(--brand-fg);
+  }
+  .again {
+    display: flex;
+    gap: 8px;
+    margin-top: 4px;
   }
   .list {
     flex: 1;

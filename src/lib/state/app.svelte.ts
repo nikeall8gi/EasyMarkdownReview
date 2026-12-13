@@ -12,7 +12,7 @@ import type { LoadProgress } from '../progress';
 import type { CommitFilter } from '../commitFilter';
 import { setTourSampleLang, TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME, TOUR_THEIRS, TOUR_THEIRS_NAME } from '../tourSample';
 import type { Merge3Pick } from '../diff/merge3';
-import { glossaryTemplate, parseGlossary, type TermPair } from '../notation';
+import { glossaryTemplate, parseGlossary, putDictionaryEntry, type TermPair } from '../notation';
 import { sampleMrThreads, setGitlabSampleLang, SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE, sampleFolderResult } from '../gitlabSample';
 import { defaultSettings, localizeCategories, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { fileAlts } from '../fileText';
@@ -419,6 +419,10 @@ class AppState {
   private searchJob = createGitLabJob();
   /** 表記チェック：比較のときに調べる側（既定は右＝新しい方） */
   notationSide = $state<'left' | 'right'>('right');
+  /** 表記チェックの欄で、結果の代わりに辞書の一覧を見せる */
+  notationDict = $state(false);
+  /** 辞書に入れかけの組（右クリックの［辞書に追加…］から。欄が受け取ったら空にする） */
+  dictDraft = $state<TermPair | null>(null);
   /** 表記チェックの用語集（設定の CSV を読んだもの。表記チェックを開いたときに読む） */
   glossary = $state.raw<{ path: string; pairs: TermPair[]; skipped: number; error: string; loading: boolean }>({ path: '', pairs: [], skipped: 0, error: '', loading: false });
   private glossarySeq = 0;
@@ -449,7 +453,8 @@ class AppState {
       left: { show: s.showLeftPanel, width: s.leftPanelWidth },
       right: { show: s.showRightPanel, width: s.rightPanelWidth },
       peek: this.peek,
-      doc: isDocTab(this.active),
+      // 文書が無いときも、表記の辞書を開いていれば右の欄を出す
+      doc: isDocTab(this.active) || (this.rightView === 'notation' && this.notationDict),
     });
   }
 
@@ -819,7 +824,22 @@ class AppState {
   /** 表記チェック：右の欄を表記チェックにして開く */
   openNotationCheck() {
     this.rightView = 'notation';
+    this.notationDict = false;
     this.setPane('right', true);
+  }
+
+  /** 表記チェックの辞書を右の欄に開く。from を渡せば「誤」に入れて「正」の入力を待つ */
+  openDictionary(from?: string, to = '') {
+    this.rightView = 'notation';
+    this.notationDict = true;
+    this.setPane('right', true);
+    if (from !== undefined) this.dictDraft = { from: from.replace(/\s+/g, ' ').trim().slice(0, 100), to };
+  }
+
+  /** 辞書に 1 組を入れる・直す（line の行、無ければ同じ「誤」の行）。p が null ならその行を消す。設定に保存する */
+  putDictionary(p: TermPair | null, line?: number) {
+    this.settings.notation.dictionary = putDictionaryEntry(this.settings.notation.dictionary, p, line);
+    this.saveSettingsSoon();
   }
 
   /** 左の欄を［検索］にして開く（folder を指定すれば、そのフォルダの中を探す） */
@@ -2117,3 +2137,18 @@ export function compareTitle(l: DocState | null, r: DocState | null): string {
 }
 
 export const app = new AppState();
+
+/**
+ * 右クリックメニューの［辞書に追加…］。選んだ文字を表記チェックの辞書の「誤」に入れて開く
+ * （選んでいないとき・長すぎるときは押せない）
+ */
+export function dictItem(sel: string): MenuItem {
+  const s = sel.replace(/\s+/g, ' ').trim();
+  const ok = !!s && s.length <= 100;
+  return {
+    label: ok && s.length <= 20 ? tl('「{text}」を辞書に追加…', { text: s }) : tl('選んだ文字を辞書に追加…'),
+    icon: 'book',
+    disabled: !ok,
+    action: () => app.openDictionary(s),
+  };
+}

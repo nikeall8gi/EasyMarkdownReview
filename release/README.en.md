@@ -232,12 +232,13 @@ The app finds small, recurring issues such as inconsistent spellings, mixed writ
   - **Inconsistent spellings**: when a document mixes forms such as 「サーバ」 and 「サーバー」, or 「全て」 and 「すべて」, it suggests the more common one. Nothing is shown if only one form is used.
   - **Punctuation**: when 「、」 and 「，」, or 「。」 and 「．」 are mixed.
   - **Full-width letters and digits** and **half-width katakana**: 「ＡＢＣ１２３」 becomes half-width, 「ｶﾀｶﾅ」 becomes full-width.
-  - **Dictionary**: add one "wrong,right" pair per line under ［表記チェック］ in the settings, and the app always reports them. Use it for your organization's preferred terms. A note in the 3rd column is added to the comment. → and = are not separators, so they can be part of a term. Quote a term that contains a comma with "…"
+  - **Dictionary**: open the list with **［辞書］ (Dictionary)** in the notation check pane, enter the wrong and right forms and a note, and click **［辞書に追加］ (Add)**. The app always reports them. You can also select text, right-click and choose ［辞書に追加…］ (Add to the dictionary), or use **［ツール］ (Tools) → ［表記の辞書］ (Notation dictionary)**. Click a row to edit it, × to remove it. Under ［表記チェック］ in the settings you can edit the whole dictionary as text, one "wrong,right" pair per line. Use it for your organization's preferred terms. A note in the 3rd column is added to the comment. → and = are not separators, so they can be part of a term. Quote a term that contains a comma with "…"
   - **Glossary (CSV)**: choose your organization's glossary file under ［表記チェック］ → ［用語集（CSV）］ (Glossary) in the settings. Write one "form to avoid,correct form,note" per line. If the first line has headings such as 「誤」 (wrong), 「正」 (right) and 「説明」 (note), those columns are used. As in the dictionary, only "," and tab separate columns, so 「、」, 「／」, → and similar can be part of a term. Write each form to avoid on its own line. CSV files saved from Excel can be read, and thousands of entries do not slow the check down. The note is added to the comment. To start a new one, click ［テンプレート作成…］ (Create template): a CSV with the headings and sample rows is saved and used as the glossary right away. Open it in Excel, add your terms and click ［読み直し］ (Reload).
   - **Mixed writing style**: when 「です・ます」 (polite) and 「だ・である」 (plain) endings are mixed, the endings of the less common style are shown. Body text and list items are counted separately.
   - **Hard-to-read sentences**: long sentences (by default, more than 100 characters), sentences with many commas (by default, 4 or more) and double negatives such as 「ないわけではない」. The limits can be changed in the settings. These become 「提案」 (suggestion) comments.
   - **Broken links**: when the file or image of a relative link, or the heading of a `#heading` link, does not exist. The app only checks whether the file is on your PC and never connects to URLs. For GitLab documents only headings in the same document are checked. Broken links become 「指摘」 (issue) comments.
-- Code (\`…\` and code blocks), URLs, link targets and HTML comments are not checked.
+- Code (\`…\` and code blocks), URLs, link targets and HTML comments are not checked. In Mermaid diagrams, only the node names and arrow labels are checked, by the word checks (dictionary, glossary, spelling variants and so on).
+- To check again after editing the document or the glossary, click **↻ (Check again)** at the top of the pane.
 - Click an item to list where it occurs, then click a place to **select that text and jump to its line**. In the preview-only view it jumps to the paragraph.
 - The button at the right, or **［すべてコメントにする］ (Add all as comments)**, adds one 「誤字脱字」 (typo) comment per place. Places already commented get a ✓ and are never added twice.
 - The results update as soon as you edit the document.
@@ -510,6 +511,13 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.15.5 (December 2026)
+
+- Added **［辞書］ (Dictionary)** to the notation check pane. You can see the dictionary any time and add, edit or remove pairs right there. You can also add from the right-click menu of selected text (［辞書に追加…］) or of a result (［辞書に登録…］)
+- Added **↻ (Check again)** to the notation check pane
+- Text in Mermaid diagrams (node names, arrow labels and so on) is now checked by the dictionary, glossary and spelling variants
+- Fixed the side selector in the notation check and the comment list, where the text overlapped the chevron at the right
 
 ### 1.15.4 (December 2026)
 

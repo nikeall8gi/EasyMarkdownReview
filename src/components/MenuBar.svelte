@@ -240,6 +240,7 @@
           { label: tl('レビュー結果の一覧表'), action: () => app.openReviewTable() },
           { label: tl('表記チェック'), disabled: !doc, action: () => app.openNotationCheck() },
           { label: tl('リンク切れの確認'), disabled: !doc, action: () => app.openNotationCheck() },
+          { label: tl('表記の辞書'), action: () => app.openDictionary() },
           { label: tl('用語集（CSV）を選択…'), action: () => app.pickGlossary() },
           { label: tl('用語集のテンプレート作成…'), action: () => app.makeGlossaryTemplate() },
           { separator: true },

@@ -118,13 +118,13 @@
       </button>
     </div>
     <span class="sp"></span>
-    <button class="btn subtle icon small" title={tl('閉じる (Ctrl+Shift+M)')} onclick={() => app.setPane('right', false)}><Icon name="close" size={16} /></button>
+    <button class="btn subtle icon small" title={tl('閉じる (Ctrl+Shift+M)')} onclick={() => (tab ? app.setPane('right', false) : (app.notationDict = false))}><Icon name="close" size={16} /></button>
   </header>
 
-  {#if !tab}
+  {#if app.rightView === 'notation'}
+    <NotationPanel tab={tab ?? null} />
+  {:else if !tab}
     <div class="empty muted">{tl('比較またはプレビューを開くと、ここにコメントが表示されます。')}</div>
-  {:else if app.rightView === 'notation'}
-    <NotationPanel {tab} />
   {:else}
     <div class="filters">
       <div class="chips">
@@ -324,7 +324,9 @@
   }
   .select.small {
     min-height: 26px;
-    padding: 2px 6px;
+    /* 右端の山形と文字が重ならないよう、右だけ広く空ける */
+    padding: 2px 24px 2px 8px;
+    background-position: right 6px center;
     font-size: 12px;
   }
   .list {
