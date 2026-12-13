@@ -31,6 +31,14 @@
   --stroke2: #e0e0e0;
   --stroke3: #f0f0f0;
   --stroke-accessible: #616161;
+  --stroke1-hover: #c7c7c7;
+  --stroke-accessible-hover: #575757;
+  --stroke-disabled: #e0e0e0;
+  /* チェックボックス・ラジオ・スライダーの「色付き」（Fluent 2 の compound brand） */
+  --compound-brand: #0f6cbd;
+  --compound-brand-hover: #115ea3;
+  --on-compound-brand: #ffffff;
+  --overlay: rgba(0, 0, 0, 0.4);
 
   /* Fluent 2 brand */
   --brand: #0f6cbd;
@@ -77,6 +85,8 @@
   --shadow64: 0 0 8px rgba(0, 0, 0, 0.12), 0 32px 64px rgba(0, 0, 0, 0.14);
   --ease: cubic-bezier(0.33, 0, 0.67, 1);
   --focus: 0 0 0 2px var(--bg1), 0 0 0 4px var(--fg1);
+  --checkmark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M9.76 3.2a.5.5 0 0 1 0 .7l-4.5 4.5a.5.5 0 0 1-.7 0l-2-2a.5.5 0 1 1 .7-.7l1.64 1.64L9.06 3.2a.5.5 0 0 1 .7 0Z'/%3E%3C/svg%3E");
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.22 4.47a.75.75 0 0 1 1.06 0L6 7.19l2.72-2.72a.75.75 0 1 1 1.06 1.06L6.53 8.78a.75.75 0 0 1-1.06 0L2.22 5.53a.75.75 0 0 1 0-1.06Z' fill='%23616161'/%3E%3C/svg%3E");
 
   color-scheme: light;
 }
@@ -102,10 +112,17 @@
   --fg3: #adadad;
   --fg4: #999999;
   --fg-disabled: #5c5c5c;
-  --stroke1: #525252;
-  --stroke2: #3d3d3d;
-  --stroke3: #333333;
+  --stroke1: #666666;
+  --stroke2: #525252;
+  --stroke3: #3d3d3d;
   --stroke-accessible: #adadad;
+  --stroke1-hover: #757575;
+  --stroke-accessible-hover: #bdbdbd;
+  --stroke-disabled: #424242;
+  --compound-brand: #479ef5;
+  --compound-brand-hover: #62abf5;
+  --on-compound-brand: #242424;
+  --overlay: rgba(0, 0, 0, 0.5);
   --brand: #115ea3;
   --brand-hover: #0f6cbd;
   --brand-pressed: #0c3b5e;
@@ -133,6 +150,7 @@
   --ins-bg: rgba(255, 107, 112, 0.12);
   --del-bg: rgba(255, 107, 112, 0.08);
   --focus: 0 0 0 2px var(--bg1), 0 0 0 4px var(--fg1);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.22 4.47a.75.75 0 0 1 1.06 0L6 7.19l2.72-2.72a.75.75 0 1 1 1.06 1.06L6.53 8.78a.75.75 0 0 1-1.06 0L2.22 5.53a.75.75 0 0 1 0-1.06Z' fill='%23adadad'/%3E%3C/svg%3E");
   color-scheme: dark;
 }
 
@@ -274,6 +292,13 @@ button {
   border-color: transparent;
   background: transparent;
 }
+/* Fluent 2 の Button：文字のボタンは最小幅 96px（小は 64px）。アイコンだけ・目立たないボタンは除く */
+.btn:not(.icon):not(.subtle):not(.small) {
+  min-width: 96px;
+}
+.btn.small:not(.icon):not(.subtle) {
+  min-width: 64px;
+}
 .btn.small {
   min-height: 24px;
   padding: 2px 8px;
@@ -302,6 +327,12 @@ button {
   outline: none;
   user-select: text;
 }
+.input:hover,
+.select:hover,
+.textarea:hover {
+  border-color: var(--stroke1-hover);
+  border-bottom-color: var(--stroke-accessible-hover);
+}
 .input:focus,
 .select:focus,
 .textarea:focus {
@@ -311,6 +342,103 @@ button {
 .textarea {
   resize: vertical;
   line-height: 1.5;
+}
+
+/* 選択欄：Fluent 2 の Select と同じく、右端に下向きの山形 */
+select.input,
+select.select {
+  appearance: none;
+  padding-right: 28px;
+  background-image: var(--chevron);
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 12px 12px;
+}
+select.input:focus,
+select.select:focus {
+  padding-right: 28px;
+}
+
+/* チェックボックス（Fluent 2：16px・角丸 2px・オンは色付きに白い印） */
+input[type='checkbox']:not(.switch > input),
+input[type='radio'] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid var(--stroke-accessible);
+  border-radius: var(--radius-s);
+  background: var(--bg1);
+  vertical-align: -3px;
+}
+input[type='radio'] {
+  border-radius: 50%;
+}
+input[type='checkbox']:not(.switch > input):hover,
+input[type='radio']:hover {
+  border-color: var(--stroke-accessible-hover);
+}
+input[type='checkbox']:not(.switch > input):checked {
+  border-color: var(--compound-brand);
+  background: var(--compound-brand);
+}
+input[type='checkbox']:not(.switch > input):checked:hover {
+  border-color: var(--compound-brand-hover);
+  background: var(--compound-brand-hover);
+}
+input[type='checkbox']:not(.switch > input):checked::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  background: var(--on-compound-brand);
+  -webkit-mask: var(--checkmark) center / 12px 12px no-repeat;
+  mask: var(--checkmark) center / 12px 12px no-repeat;
+}
+input[type='radio']:checked {
+  border-color: var(--compound-brand);
+}
+input[type='radio']:checked::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: var(--compound-brand);
+}
+input[type='checkbox']:not(.switch > input):disabled,
+input[type='radio']:disabled {
+  border-color: var(--stroke-disabled);
+  background: var(--bg1);
+}
+input[type='checkbox']:not(.switch > input):disabled::after,
+input[type='radio']:disabled::after {
+  background: var(--fg-disabled);
+}
+
+/* スライダー（Fluent 2：太さ 4px の線と、白い縁の付いた 20px のつまみ） */
+input[type='range'] {
+  appearance: none;
+  height: 20px;
+  background: transparent;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--compound-brand) var(--fill, 0%), var(--stroke-accessible) var(--fill, 0%));
+}
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border: 1px solid var(--stroke1);
+  border-radius: 50%;
+  background: var(--compound-brand);
+  box-shadow: inset 0 0 0 4px var(--bg1);
+}
+input[type='range']:hover::-webkit-slider-thumb {
+  background: var(--compound-brand-hover);
 }
 
 .switch {
@@ -342,12 +470,18 @@ button {
   background: var(--fg2);
   transition: transform 0.15s var(--ease);
 }
+.switch input:hover {
+  border-color: var(--stroke-accessible-hover);
+}
 .switch input:checked {
-  background: var(--brand);
+  background: var(--compound-brand);
   border-color: transparent;
 }
+.switch input:checked:hover {
+  background: var(--compound-brand-hover);
+}
 .switch input:checked::after {
-  background: #fff;
+  background: var(--on-compound-brand);
   transform: translateX(20px);
 }
 

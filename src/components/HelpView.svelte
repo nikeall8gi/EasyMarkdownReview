@@ -590,7 +590,7 @@
     z-index: 700;
     display: grid;
     place-items: center;
-    background: rgba(0, 0, 0, 0.3);
+    background: var(--overlay);
   }
   .panel {
     width: min(1100px, calc(100vw - 48px));
@@ -777,7 +777,7 @@
     display: inline-block;
     margin-right: 2px;
     padding: 0 4px;
-    border-radius: 3px;
+    border-radius: var(--radius-m);
     background: color-mix(in srgb, var(--c) 16%, transparent);
     color: var(--c);
     font-weight: 600;
@@ -980,7 +980,7 @@
   }
   .ln {
     padding: 0 4px;
-    border-radius: 3px;
+    border-radius: var(--radius-m);
     background: var(--bg1);
   }
   .ln.del {

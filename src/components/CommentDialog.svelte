@@ -151,7 +151,7 @@
     z-index: 800;
     display: grid;
     place-items: center;
-    background: rgba(0, 0, 0, 0.32);
+    background: var(--overlay);
   }
   .dlg {
     width: min(620px, calc(100vw - 40px));

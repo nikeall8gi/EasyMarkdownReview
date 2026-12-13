@@ -39,12 +39,12 @@
     box-shadow: var(--shadow64);
   }
   .ask::backdrop {
-    background: rgba(0, 0, 0, 0.4);
+    background: var(--overlay);
   }
   h2 {
     margin: 0 0 8px;
-    font-size: 18px;
-    line-height: 26px;
+    font-size: 20px;
+    line-height: 28px;
     font-weight: 600;
   }
   p {
@@ -60,8 +60,5 @@
     justify-content: flex-end;
     gap: 8px;
     margin-top: 20px;
-  }
-  .acts .btn {
-    min-width: 96px;
   }
 </style>

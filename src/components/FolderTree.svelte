@@ -382,7 +382,7 @@
     font-size: 10px;
     font-weight: 700;
     padding: 0 5px;
-    border-radius: 3px;
+    border-radius: var(--radius-m);
     color: #fff;
     background: var(--brand);
   }

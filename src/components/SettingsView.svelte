@@ -719,7 +719,7 @@
           <div class="ctl steps">
             <span class="end">{tl('軽い')}</span>
             <div class="bar">
-              <input type="range" min="1" max="3" step="1" bind:value={s.gitlabParallel} onchange={saveNow} aria-label={tl('GitLab へ同時に送る要求の数')} aria-valuetext={tl('{gitlabParallel} 本', { gitlabParallel: s.gitlabParallel })} />
+              <input type="range" min="1" max="3" step="1" style="--fill: {(s.gitlabParallel - 1) * 50}%" bind:value={s.gitlabParallel} onchange={saveNow} aria-label={tl('GitLab へ同時に送る要求の数')} aria-valuetext={tl('{gitlabParallel} 本', { gitlabParallel: s.gitlabParallel })} />
               <div class="ticks" aria-hidden="true">{#each [1, 2, 3] as n (n)}<span class:on={s.gitlabParallel === n}>{tl('{n} 本', { n })}</span>{/each}</div>
             </div>
             <span class="end">{tl('速い')}</span>
@@ -814,7 +814,7 @@
     z-index: 700;
     display: grid;
     place-items: center;
-    background: rgba(0, 0, 0, 0.3);
+    background: var(--overlay);
   }
   .panel {
     position: relative;
@@ -997,7 +997,6 @@
   .steps input[type='range'] {
     width: 100%;
     margin: 0;
-    accent-color: var(--brand);
     cursor: pointer;
   }
   .steps .ticks {
