@@ -411,8 +411,8 @@
           </div>
         {/if}
         <div class="row stack">
-          <div class="lbl"><strong>{tl('辞書')}</strong><span>{tl('1 行に「誤 → 正」 文書に出れば必ず知らせます # で始まる行はメモ')}</span></div>
-          <textarea class="input dict" rows="7" spellcheck="false" placeholder={tl('例）\nレビュ → レビュー\n下記 → 以下\nログイン → サインイン')} bind:value={s.notation.dictionary} onchange={save} aria-label={tl('表記の辞書')}></textarea>
+          <div class="lbl"><strong>{tl('辞書')}</strong><span>{tl('1 行に「誤,正」（3 列目は説明） 文書に出れば必ず知らせます # で始まる行はメモ')}</span></div>
+          <textarea class="input dict" rows="7" spellcheck="false" placeholder={tl('例）\nレビュ,レビュー\n下記,以下\nログイン,サインイン')} bind:value={s.notation.dictionary} onchange={save} aria-label={tl('表記の辞書')}></textarea>
           <span class="muted small">{tl('登録 {length} 件 表から「誤［Tab］正」で貼り付けても読める', { length: parseDictionary(s.notation.dictionary).length })}</span>
         </div>
         <div class="row">

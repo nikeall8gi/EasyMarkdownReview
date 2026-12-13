@@ -14,7 +14,8 @@ import { setTourSampleLang, TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NA
 import type { Merge3Pick } from '../diff/merge3';
 import { glossaryTemplate, parseGlossary, type TermPair } from '../notation';
 import { sampleMrThreads, setGitlabSampleLang, SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE, sampleFolderResult } from '../gitlabSample';
-import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
+import { defaultSettings, localizeCategories, mergeSettings, resolveCategory, type Settings } from '../settings';
+import { fileAlts } from '../fileText';
 import { i18n, packTemplate, parsePack, resolveLang, setAddedPacks, setLang, tk, tl } from '../i18n.svelte';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
 import { buildPatch, patchFileCount, patchFileName, type PatchFile, type PatchSide } from '../patch';
@@ -517,7 +518,7 @@ class AppState {
   async makeGlossaryTemplate() {
     let p: string | null;
     try {
-      p = await api.exportCsv('用語集.csv', glossaryTemplate(), tl('用語集のテンプレートを保存'));
+      p = await api.exportCsv(tl('用語集.csv'), glossaryTemplate(), tl('用語集のテンプレートを保存'));
     } catch (e) {
       this.toast(String(e), 'error');
       return;
@@ -556,6 +557,9 @@ class AppState {
   /** 設定の言語を画面に当てる（空なら Windows の言語に合わせる） */
   applyLanguage() {
     setLang(resolveLang(this.settings.language));
+    // 名前を変えていない既定の分類（指摘・質問…）も今の言語の名前にする
+    const cats = localizeCategories(this.settings.categories, fileAlts);
+    if (cats) this.update('categories', cats);
     // ツアー・使い方のサンプル資料も同じ言語にする（次に開いたときから）
     setTourSampleLang(i18n.lang);
     setGitlabSampleLang(i18n.lang);
@@ -1706,7 +1710,7 @@ class AppState {
     const t = this.tabs.find((x) => x.id === tabId);
     if (!isDocTab(t)) return;
     const body = input.body;
-    const cat = resolveCategory(this.settings.categories, input.category);
+    const cat = resolveCategory(this.settings.categories, input.category, fileAlts);
     const author = input.author?.trim() || this.settings.userName;
     this.lastAuthor = author;
     if (author !== this.settings.userName && !this.settings.recentAuthors.includes(author)) {
@@ -1977,7 +1981,7 @@ class AppState {
     const r = mergeImported(live.comments, parsed, target, {
       sourceName: basename(path),
       newId: () => newId('c'),
-      categoryIdOf: (name) => resolveCategory(this.settings.categories, name).id,
+      categoryIdOf: (name) => resolveCategory(this.settings.categories, name, fileAlts).id,
     });
     this.dismissReviewOffer(t.id);
     this.saveReviewSoon(live);
@@ -2008,7 +2012,7 @@ class AppState {
         const m = mergeImported(t.comments, parsed, { side, path: d.path, fileName: d.name, text: d.text }, {
           sourceName: mrSourceName(src.iid),
           newId: () => newId('c'),
-          categoryIdOf: (name) => resolveCategory(this.settings.categories, name).id,
+          categoryIdOf: (name) => resolveCategory(this.settings.categories, name, fileAlts).id,
         });
         r.added += m.added;
         r.updated += m.updated;

@@ -19,7 +19,7 @@
   import { branchCommits, dateOrder, graphColor, labelColor, layoutGraph, simplifyGraph } from '../lib/gitGraph';
   import { emptyCommitFilter, fmtCommitDate, isFiltering, matchCommit, type CommitFilter } from '../lib/commitFilter';
   import { dragColumn } from '../lib/colWidths';
-  import { changeKind, changeLabel, mrChangesCsv, mrCsvFileName } from '../lib/gitlabCsv';
+  import { changeKind, changeKindLabel, changeLabel, mrChangesCsv, mrCsvFileName } from '../lib/gitlabCsv';
   import { mrCompareFolder, parentFolder } from '../lib/gitlabFolder';
   import { baseFor, defaultSides, forgetHistory, historyBase, noOwnCommits, pathMissing, pruneBases, recallHistory, rememberHistory, saveBase } from '../lib/gitlabHistory';
   import { GITLAB_SPLIT_DEFAULT } from '../lib/settings';
@@ -1256,7 +1256,7 @@
                   {@const i = mrFrom + k}
                   <tr class="file" class:sel={selectedChange === i} onclick={() => (selectedChange = i)} ondblclick={() => openChange(c)}>
                     <td class="num">{i + 1}</td>
-                    <td class="cut"><span class="kind k-{changeKind(c)}">{changeKind(c)}</span></td>
+                    <td class="cut"><span class="kind k-{changeKind(c)}">{changeKindLabel(changeKind(c))}</span></td>
                     <td class="title" title={changeLabel(c)}>
                       <span class="fname">
                         <Icon name={isMd(c.newPath) || isMd(c.oldPath) ? 'fileMd' : 'file'} size={16} />

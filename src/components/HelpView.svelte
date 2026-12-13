@@ -9,7 +9,7 @@
   import SettingsArt from './SettingsArt.svelte';
   import type { IconName } from '../lib/icons';
   import { graphColor, labelColor, layoutGraph } from '../lib/gitGraph';
-  import { changeKind, changeLabel } from '../lib/gitlabCsv';
+  import { changeKind, changeKindLabel, changeLabel } from '../lib/gitlabCsv';
   import { SAMPLE_COMMITS, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS } from '../lib/gitlabSample';
   import { tl } from '../lib/i18n.svelte';
 
@@ -110,7 +110,7 @@
         [tl('全文書の指摘を 1 つの表にまとめたい'), tl('ツールの［レビュー結果の一覧表］で集めて、CSV に出力')],
         [tl('表記ゆれを見つけたい'), tl('コメント一覧の［表記チェック］、押すとその文字へ移動')],
         [tl('リンクや画像の切れを見つけたい'), tl('［表記チェック］にリンク切れも出る、ファイルと見出しを確かめる')],
-        [tl('社内の言い換えを登録したい'), tl('設定の［表記チェック］の辞書に「誤 → 正」を 1 行ずつ')],
+        [tl('社内の言い換えを登録したい'), tl('設定の［表記チェック］の辞書に「誤,正」を 1 行ずつ')],
         [tl('社内の用語集で確かめたい'), tl('設定の［表記チェック］→［用語集（CSV）］でファイルを選ぶ')],
         [tl('用語集の書き方が分からない'), tl('［テンプレート作成…］で見本入りの CSV を作り、Excel で書き足す')],
         [tl('文体や長い文を見直したい'), tl('［表記チェック］に文体の混在・長い文・二重否定も出る')],
@@ -483,7 +483,7 @@
                 <div class="slink">!{SAMPLE_MR_DETAIL.mr.iid} {SAMPLE_MR_DETAIL.mr.title}<Icon name="external" size={12} /></div>
                 <div class="scount muted">{tl('全 {length} 件', { length: SAMPLE_MR_DETAIL.changes.length })}</div>
                 {#each SAMPLE_MR_DETAIL.changes as ch, i}
-                  <div class="mrow"><span class="sno">{i + 1}</span><span class="skind s-{changeKind(ch)}">{changeKind(ch)}</span><Icon name={ch.newPath.endsWith('.md') ? 'fileMd' : 'file'} size={14} />{changeLabel(ch)}</div>
+                  <div class="mrow"><span class="sno">{i + 1}</span><span class="skind s-{changeKind(ch)}">{changeKindLabel(changeKind(ch))}</span><Icon name={ch.newPath.endsWith('.md') ? 'fileMd' : 'file'} size={14} />{changeLabel(ch)}</div>
                 {/each}
               </div>
             </div>

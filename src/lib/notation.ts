@@ -1,4 +1,5 @@
 import { tk, tl } from './i18n.svelte';
+import { ft } from './fileText';
 /**
  * 表記チェック：文書の中の表記ゆれ・全角英数字・半角カナ・句読点のゆれ・辞書と用語集の言い換え・
  * 文体（です・ます／だ・である）の混在・読みにくい文（長い文・読点の多い文・二重否定）を見つける。
@@ -15,7 +16,7 @@ export interface NotationOptions {
   halfwidthKana: boolean;
   /** 句読点のゆれ（、と，／。と．が混ざっているとき） */
   punctuation: boolean;
-  /** 辞書：1 行に「誤 → 正」（→ の代わりに => や = も可。# で始まる行は説明） */
+  /** 辞書：1 行に「誤,正」（タブ区切りも可。3 列目は説明。# で始まる行はメモ。→ や = は語の一部として使える） */
   dictionary: string;
   /** リンクと画像の切れ（ファイル・見出しが見つからない） */
   links: boolean;
@@ -215,19 +216,39 @@ export function maskMarkdown(text: string): string[] {
   );
 }
 
-/** 辞書の行を読む（「誤 → 正」「誤 => 正」「誤 = 正」、表から貼った「誤<タブ>正」。# の行と空行は飛ばす） */
+/**
+ * 辞書の行を読む。1 行に「誤,正」か、表から貼った「誤<タブ>正」。3 列目があれば説明。
+ * , を含む語は "…" でくくる。→ や = は区切りにしないので、語の一部として使える。# の行と空行は飛ばす
+ */
 export function parseDictionary(src: string): TermPair[] {
   const out: TermPair[] = [];
   for (const raw of src.split(/\r?\n/)) {
     const s = raw.trim();
     if (!s || s.startsWith('#')) continue;
-    const m = /^(.+?)\s*(?:→|=>|->|＝|=)\s*(.+)$/.exec(s) ?? /^([^\t]+)\t+([^\t]+)/.exec(s);
-    if (!m) continue;
-    const from = m[1].trim();
-    const to = m[2].trim();
-    if (from && from !== to) out.push({ from, to });
+    const [f, t, n] = parseCsv(s)[0] ?? [];
+    const from = (f ?? '').trim();
+    const to = (t ?? '').trim();
+    const note = (n ?? '').trim();
+    if (from && to && from !== to) out.push(note ? { from, to, note } : { from, to });
   }
   return out;
+}
+
+/**
+ * 1.15.2 までの辞書の書き方（「誤 → 正」「誤 => 正」「誤 -> 正」「誤 = 正」）を「誤,正」に直す。
+ * , もタブも無い行だけを直す（今の書き方の行はそのまま）。直す所が無ければ同じ文字列を返す
+ */
+export function migrateDictionary(src: string): string {
+  const q = (v: string) => (/[",]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  return src
+    .split(/(\r?\n)/)
+    .map((line) => {
+      const s = line.trim();
+      if (!s || s.startsWith('#') || /[,\t]/.test(s)) return line;
+      const m = /^(.+?)\s*(?:→|=>|->|＝|=)\s*(.+)$/.exec(s);
+      return m ? `${q(m[1].trim())},${q(m[2].trim())}` : line;
+    })
+    .join('');
 }
 
 /** 調べる文（塗った行をつないだもの）と、行の先頭の位置。位置から行を二分探索で求める */
@@ -350,9 +371,10 @@ export function parseCsv(src: string): string[][] {
  * 使わない書き方は「、」で区切って何個でも書ける見本と、# で始まるメモの行を入れる
  */
 export function glossaryTemplate(): string {
+  // 見出しとメモは今の言語。見本の語は日本語の文書の表記チェック用なので日本語のまま
   const rows = [
-    ['使わない書き方', '正しい書き方', '説明'],
-    ['# この行はメモ（# で始まる行は読まない）', '', ''],
+    [ft('表の見出し：使わない書き方'), ft('表の見出し：正しい書き方'), ft('表の見出し：説明')],
+    [ft('# この行はメモ（# で始まる行は読まない）'), '', ''],
     ['ユーザ', 'ユーザー', '長音を付ける'],
     ['問合せ、問い合せ', '問い合わせ', '送り仮名をそろえる'],
     ['下さい', 'ください', '補助動詞はひらがな'],
@@ -372,11 +394,11 @@ export function parseGlossary(src: string): { pairs: TermPair[]; skipped: number
   let [fi, ti, ni] = [0, 1, 2];
   if (rows.length) {
     const head = rows[0].map((c) => c.trim());
-    const f = head.findIndex((c) => /誤|NG|使わない|禁止|非推奨|正しくない|ゆれ|揺れ|置換前|変更前|旧/i.test(c));
-    const t = head.findIndex((c, k) => k !== f && /^(正|OK|推奨|統一|使う|置換後|変更後|標準|新)/i.test(c));
+    const f = head.findIndex((c) => /誤|NG|使わない|禁止|非推奨|正しくない|ゆれ|揺れ|置換前|変更前|旧|^(avoid|wrong|incorrect|don'?t use|from|before|old)\b/i.test(c));
+    const t = head.findIndex((c, k) => k !== f && /^(正|OK|推奨|統一|使う|置換後|変更後|標準|新|use\b|correct|preferred|to\b|after|new)/i.test(c));
     if (f >= 0 && t >= 0) {
       [fi, ti] = [f, t];
-      const n = head.findIndex((c, k) => k !== f && k !== t && /説明|備考|メモ|理由|注/.test(c));
+      const n = head.findIndex((c, k) => k !== f && k !== t && /説明|備考|メモ|理由|注|^(note|notes|description|reason|comment)\b/i.test(c));
       ni = n;
       rows.shift();
     }
@@ -665,7 +687,7 @@ export function notationCommentBody(i: Pick<NotationIssue, 'kind' | 'text' | 'su
   if (i.kind === 'style') return tl('文体を「{suggestion}」に揃えてください（この文書の{p}は「{suggestion}」が {majorityCount} 文）', { suggestion: i.suggestion, p: i.note ?? tl('本文'), majorityCount: i.majorityCount });
   const base = `「${i.text}」→「${i.suggestion}」`;
   if (i.kind === 'variant' || i.kind === 'punct') return tl('{base}：表記を揃えてください（この文書では「{suggestion}」が {majorityCount} か所）', { base, suggestion: i.suggestion, majorityCount: i.majorityCount });
-  if (i.kind === 'dictionary') return tl('{base}：辞書の表記に揃えてください', { base });
+  if (i.kind === 'dictionary') return tl('{base}：辞書の表記に揃えてください{p}', { base, p: i.note ? `（${i.note}）` : '' });
   if (i.kind === 'glossary') return tl('{base}：用語集の表記に揃えてください{p}', { base, p: i.note ? `（${i.note}）` : '' });
   if (i.kind === 'fullwidth') return tl('{base}：英数字は半角にしてください', { base });
   return tl('{base}：カタカナは全角にしてください', { base });

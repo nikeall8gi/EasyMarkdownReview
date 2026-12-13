@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkNotation, DEFAULT_NOTATION, notationCommentBody, glossaryTemplate, parseCsv, parseDictionary, parseGlossary, type NotationOptions } from '../src/lib/notation';
+import { checkNotation, DEFAULT_NOTATION, notationCommentBody, glossaryTemplate, migrateDictionary, parseCsv, parseDictionary, parseGlossary, type NotationOptions } from '../src/lib/notation';
 import { defaultSettings, mergeSettings } from '../src/lib/settings';
 
 const only = (o: Partial<NotationOptions>): NotationOptions => ({ ...DEFAULT_NOTATION, variants: false, fullwidthAlnum: false, halfwidthKana: false, punctuation: false, links: false, style: false, readability: false, ...o });
@@ -113,7 +113,7 @@ describe('用語集（CSV）', () => {
 
   it('辞書が先、用語集は残りの所に当て、説明をコメントに添える', () => {
     const g = parseGlossary('誤,正,説明\nログイン,サインイン,画面に合わせる\nダイアログ,画面,\n').pairs;
-    const r = checkNotation('ログインしてダイアログを開く。ログイン画面。', only({ dictionary: 'ダイアログ → 小画面' }), g);
+    const r = checkNotation('ログインしてダイアログを開く。ログイン画面。', only({ dictionary: 'ダイアログ,小画面' }), g);
     expect(r.map((i) => [i.kind, i.text, i.suggestion, i.hits.length])).toEqual([
       ['dictionary', 'ダイアログ', '小画面', 1],
       ['glossary', 'ログイン', 'サインイン', 2],
@@ -132,10 +132,33 @@ describe('用語集（CSV）', () => {
   });
 
   it('辞書は表から貼った「誤<タブ>正」も読む', () => {
-    expect(parseDictionary('レビュ\tレビュー\n下記 → 以下')).toEqual([
+    expect(parseDictionary('レビュ\tレビュー\n下記,以下')).toEqual([
       { from: 'レビュ', to: 'レビュー' },
       { from: '下記', to: '以下' },
     ]);
+  });
+
+  it('辞書の → や = は区切りにせず、語の一部として当てる。, を含む語は "…" でくくる', () => {
+    expect(parseDictionary('A→B,A⇒B\nx = y,x＝y\n"1,000円",1000円\nだめ → 行')).toEqual([
+      { from: 'A→B', to: 'A⇒B' },
+      { from: 'x = y', to: 'x＝y' },
+      { from: '1,000円', to: '1000円' },
+    ]);
+    const r = checkNotation('手順は A→B の順。', only({ dictionary: 'A→B,A⇒B' }));
+    expect(r.map((i) => [i.kind, i.text, i.suggestion])).toEqual([['dictionary', 'A→B', 'A⇒B']]);
+  });
+
+  it('辞書の説明（3 列目）をコメントに添える', () => {
+    const [i] = checkNotation('下記の通り。', only({ dictionary: '下記,以下,社内の決まり' }));
+    expect(notationCommentBody(i)).toBe('「下記」→「以下」：辞書の表記に揃えてください（社内の決まり）');
+  });
+
+  it('前の書き方（誤 → 正 など）は「誤,正」に直す。今の書き方の行とメモはそのまま', () => {
+    const old = '# メモ → そのまま\r\nレビュ → レビュー\r\n下記=以下\r\n見積 -> 見積もり\r\n単価 => "円"\r\nA→B,A⇒B\r\n説明だけの行';
+    expect(migrateDictionary(old)).toBe('# メモ → そのまま\r\nレビュ,レビュー\r\n下記,以下\r\n見積,見積もり\r\n単価,"""円"""\r\nA→B,A⇒B\r\n説明だけの行');
+    expect(migrateDictionary(migrateDictionary(old))).toBe(migrateDictionary(old));
+    expect(parseDictionary(migrateDictionary(old))).toContainEqual({ from: '単価', to: '"円"' });
+    expect(mergeSettings({ notation: { dictionary: 'レビュ → レビュー' } }, 'u').notation.dictionary).toBe('レビュ,レビュー');
   });
 });
 

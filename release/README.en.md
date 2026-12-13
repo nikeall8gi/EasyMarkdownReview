@@ -197,13 +197,13 @@ Comments are saved automatically and come back when you open the same file (or t
 
 ### Importing earlier review comments
 
-Read an exported file (`名前_レビュー_日付.md`, i.e. name_review_date.md) back in to check whether the earlier comments were addressed.
+Read an exported file (`name_review_date.md`; `名前_レビュー_日付.md` when exported in Japanese) back in to check whether the earlier comments were addressed.
 
 ![Review cycle](images/en/review-cycle.svg)
 
 - Use the **import button** (↑ icon) below the comment list: pick one of the files found, or **［ファイルを選んで取り込む…］ (Choose a file…)** / **［フォルダを選んで探す…］ (Search a folder…)**.
 - In a comparison, the same menu lets you choose whether the comments go on the **left (old) or right (new)**. Each quoted passage is searched for again in the new document; if it is not found, the comment goes on its original line number.
-- The same comment is never imported twice. Importing again updates **only the status and the response** from the file, so if someone edits the 状態 (Status) and 対応 (Response) columns of the table directly, those changes are picked up.
+- The same comment is never imported twice. Importing again updates **only the status and the response** from the file, so if someone edits the Status and Response columns of the table directly (状態 / 対応 in files exported in Japanese), those changes are picked up.
 - In Settings → ［過去の指摘］ (Earlier comments) you can choose to **search automatically when a file is opened**, the **folder to save to and search** (also where exports are saved), and **which side to attach to in a comparison**.
 
 ### Review results table
@@ -214,7 +214,7 @@ Collect the comments from many documents into one table, for wrapping up a revie
 
 - Open it from **［ツール］ (Tools) → ［レビュー結果の一覧表］ (Review results table)**, from the ▾ of ［開く］ (Open) on the toolbar, or with the table button below the comment list.
 - **［この PC のコメント］ (Comments on this PC)**: collects the comments written on this PC, from every document.
-- **［フォルダのレビュー md］ (Review files in a folder)**: collects the exported `名前_レビュー_日付.md` files from the folder you choose. When the same document was exported several times, the newest file is used.
+- **［フォルダのレビュー md］ (Review files in a folder)**: collects the exported `name_review_date.md` (or Japanese `名前_レビュー_日付.md`) files from the folder you choose. When the same document was exported several times, the newest file is used.
 - Filter by status, category, author or text, and click a column heading to sort.
 - **［CSV 出力…］ (Export CSV)** saves the rows shown as a CSV file that Excel can open.
 - Double-click a row to open the document and select that comment. Files opened from GitLab cannot be reopened.
@@ -232,7 +232,7 @@ The app finds small, recurring issues such as inconsistent spellings, mixed writ
   - **Inconsistent spellings**: when a document mixes forms such as 「サーバ」 and 「サーバー」, or 「全て」 and 「すべて」, it suggests the more common one. Nothing is shown if only one form is used.
   - **Punctuation**: when 「、」 and 「，」, or 「。」 and 「．」 are mixed.
   - **Full-width letters and digits** and **half-width katakana**: 「ＡＢＣ１２３」 becomes half-width, 「ｶﾀｶﾅ」 becomes full-width.
-  - **Dictionary**: add one "wrong → right" pair per line under ［表記チェック］ in the settings, and the app always reports them. Use it for your organization's preferred terms.
+  - **Dictionary**: add one "wrong,right" pair per line under ［表記チェック］ in the settings, and the app always reports them. Use it for your organization's preferred terms. A note in the 3rd column is added to the comment. → and = are not separators, so they can be part of a term. Quote a term that contains a comma with "…"
   - **Glossary (CSV)**: choose your organization's glossary file under ［表記チェック］ → ［用語集（CSV）］ (Glossary) in the settings. Write one "form to avoid, correct form, note" per line. If the first line has headings such as 「誤」 (wrong), 「正」 (right) and 「説明」 (note), those columns are used. Separate several forms to avoid with 「、」. CSV files saved from Excel can be read, and thousands of entries do not slow the check down. The note is added to the comment. To start a new one, click ［テンプレート作成…］ (Create template): a CSV with the headings and sample rows is saved and used as the glossary right away. Open it in Excel, add your terms and click ［読み直し］ (Reload).
   - **Mixed writing style**: when 「です・ます」 (polite) and 「だ・である」 (plain) endings are mixed, the endings of the less common style are shown. Body text and list items are counted separately.
   - **Hard-to-read sentences**: long sentences (by default, more than 100 characters), sentences with many commas (by default, 4 or more) and double negatives such as 「ないわけではない」. The limits can be changed in the settings. These become 「提案」 (suggestion) comments.
@@ -431,7 +431,7 @@ You can also change text size with `Ctrl` + mouse wheel, or `Ctrl+=` / `Ctrl+-` 
 
 - Japanese and English are built in. Choose one in View → Language or Settings → General and the screen switches at once. The default is "Same as Windows"
 - Add other languages with a **language pack** (a JSON file). In Settings → General, [Create template…] saves a sample with the English translations. Change `code` (e.g. `fr`), `name` (e.g. `Français`) and the translations, then load it with [Add language pack…]
-- Text without a translation is shown in English. Document contents and the format of exported .md and CSV files stay the same in every language
+- Text without a translation is shown in English. Exported .md and CSV files use the display language for headings and file names. Imports read files written in either Japanese or English
 
 ## 14. Keyboard shortcuts
 
@@ -510,6 +510,14 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.15.3 (December 2026)
+
+- In English, exported files are now in English too: headings and file names of the review comment Markdown, the review list CSV, the GitLab changed files CSV and the glossary template follow the display language
+- Exported Markdown can be imported whichever language it was written in (Japanese or English)
+- Comment categories (Issue, Question…), GitLab change types and review list statuses no longer show in Japanese in English. Categories you have not renamed follow the language when you switch it
+- In English, a long file name in the compare header no longer pushes out the button, and labels in a narrow preview diff bar no longer wrap onto two lines
+- The notation check dictionary now separates terms with "," (or a tab) instead of "→", so → and = can be part of a term, and a 3rd column can hold a note. Existing "wrong → right" lines are converted to "wrong,right" at startup
 
 ### 1.15.2 (December 2026)
 

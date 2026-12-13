@@ -4,14 +4,22 @@
  * - このアプリの書き出しには、コメントごとに全項目を HTML コメントで埋め込んである（画面には出ない）。
  * - 人が md を直接直したとき（表の「状態」「対応」列）は、その内容を優先する。
  * - 埋め込みのない古い書き出しも、表と「詳細」の見出しから読める範囲で読む。
+ * - 見出しはどの言語で書き出したものでも読む（日本語・英語・追加した言語パック）。
  */
 import type { ReviewComment, Side } from './types';
-import { parseDataComment, RESPONSE_HEAD, REVIEW_MARK, SIDE_LABEL } from './exportMd';
+import { parseDataComment, REVIEW_MARK, SIDE_LABEL } from './exportMd';
+import { fileAlts, pickByLabel, reEscape } from './fileText';
 
 /** md から読んだ 1 件（取り込み先が決まる前） */
 export type ParsedComment = Omit<ReviewComment, 'path'> & { path?: string };
 
-const SIDE_OF: Record<string, Side> = Object.fromEntries(Object.entries(SIDE_LABEL).map(([k, v]) => [v, k as Side]));
+/** 左右の名前（どの言語でも）→ 左右 */
+export function sideOf(label: string | undefined): Side | undefined {
+  const t = label?.trim();
+  if (!t) return undefined;
+  for (const [side, key] of Object.entries(SIDE_LABEL)) if (fileAlts(key).includes(t)) return side as Side;
+  return undefined;
+}
 
 /** 表の 1 行をセルに分ける（\| と \\ のエスケープ、<br> の改行を戻す） */
 export function splitRow(line: string): string[] {
@@ -46,7 +54,12 @@ function parseLines(s: string): { lineStart: number; lineEnd: number } {
   return { lineStart: a, lineEnd: m?.[2] ? Number(m[2]) : a };
 }
 
-const isDone = (s: string | undefined) => !!s && /対応済|済み|完了|done/i.test(s) && !/未対応/.test(s);
+function isDone(s: string | undefined): boolean {
+  const t = s?.trim();
+  if (!t) return false;
+  if (fileAlts('未対応').includes(t)) return false;
+  return fileAlts('対応済み').includes(t) || (/対応済|済み|完了|done|resolved|closed/i.test(t) && !/未対応/.test(t));
+}
 
 interface TableRow {
   no: number;
@@ -68,11 +81,11 @@ function readTable(lines: string[]): { rows: Map<number, TableRow>; hasResponse:
     const no = Number(rec['No']);
     if (Number.isFinite(no) && no > 0) rows.set(no, { no, cells: rec });
   }
-  return { rows, hasResponse: head.includes('対応') };
+  return { rows, hasResponse: fileAlts('表の見出し：対応').some((a) => head.includes(a)) };
 }
 
-/** 「### 1. [指摘] 要件定義書.md L4-9（右（新））」の形 */
-const HEAD_RE = /^###\s+(\d+)\.\s+\[(.*?)\]\s+(.*?)\s+(L\d+(?:-\d+)?)（(.+)）\s*$/;
+/** 「### 1. [指摘] 要件定義書.md L4-9（右（新））」「### 1. [Issue] spec.md L4-9 (Right (new))」の形 */
+const HEAD_RE = /^###\s+(\d+)\.\s+\[(.*?)\]\s+(.*?)\s+(L\d+(?:-\d+)?)(?:（(.+)）| \((.+)\))\s*$/;
 
 interface Section {
   no: number;
@@ -89,6 +102,8 @@ interface Section {
 
 function readSections(lines: string[]): Section[] {
   const out: Section[] = [];
+  const metaHeads = fileAlts('表の見出し：記入者').map((a) => `- ${a}:`);
+  const respHeads = fileAlts('表の見出し：対応').map((a) => `**${a}**`);
   let cur: Section | null = null;
   let part: 'pre' | 'quote' | 'body' | 'resp' = 'pre';
   const bodyLines: string[] = [];
@@ -106,7 +121,7 @@ function readSections(lines: string[]): Section[] {
     const m = HEAD_RE.exec(line);
     if (m) {
       flush();
-      cur = { no: Number(m[1]), category: m[2], fileName: m[3], lineLabel: m[4], sideLabel: m[5], data: null, meta: {}, quote: '', body: '', response: '' };
+      cur = { no: Number(m[1]), category: m[2], fileName: m[3], lineLabel: m[4], sideLabel: m[5] ?? m[6], data: null, meta: {}, quote: '', body: '', response: '' };
       part = 'pre';
       continue;
     }
@@ -122,8 +137,8 @@ function readSections(lines: string[]): Section[] {
       cur.data = data;
       continue;
     }
-    if (part === 'pre' && line.startsWith('- 記入者:')) {
-      for (const kv of line.slice(2).split(/[　\t]+/)) {
+    if (part === 'pre' && metaHeads.some((h) => line.startsWith(h))) {
+      for (const kv of line.slice(2).split(/[　\t]+| +\| +/)) {
         const i = kv.indexOf(':');
         if (i > 0) cur.meta[kv.slice(0, i).trim()] = kv.slice(i + 1).trim();
       }
@@ -134,7 +149,7 @@ function readSections(lines: string[]): Section[] {
       quoteLines.push(line.replace(/^>\s?/, ''));
       continue;
     }
-    if (line.startsWith(RESPONSE_HEAD)) {
+    if (respHeads.some((h) => line.startsWith(h))) {
       part = 'resp';
       continue;
     }
@@ -148,7 +163,7 @@ function readSections(lines: string[]): Section[] {
 
 /** このアプリの書き出し（レビュー md）らしいか */
 export function looksLikeReviewMarkdown(md: string): boolean {
-  return md.includes(REVIEW_MARK) || /^# レビューコメント一覧/m.test(md);
+  return md.includes(REVIEW_MARK) || new RegExp(`^# (?:${fileAlts('レビューコメント一覧').map(reEscape).join('|')})`, 'm').test(md);
 }
 
 /** 書き出した md からコメントを読む */
@@ -164,16 +179,16 @@ export function parseReviewMarkdown(md: string): ParsedComment[] {
     const d = s.data ?? {};
     const row = rows.get(s.no)?.cells;
     const { lineStart, lineEnd } = parseLines(s.lineLabel);
-    const createdAt = d.createdAt ?? parseDate(s.meta['日時'] ?? row?.['日時'] ?? '');
-    const author = d.author ?? s.meta['記入者'] ?? row?.['記入者'] ?? '';
-    const body = d.body ?? (s.body !== '（本文なし）' ? s.body : '');
+    const createdAt = d.createdAt ?? parseDate(pickByLabel(s.meta, '表の見出し：日時') ?? pickByLabel(row, '表の見出し：日時') ?? '');
+    const author = d.author ?? pickByLabel(s.meta, '表の見出し：記入者') ?? pickByLabel(row, '表の見出し：記入者') ?? '';
+    const body = d.body ?? (fileAlts('（本文なし）').includes(s.body) ? '' : s.body);
     // 人が直した値を優先：表の状態 → 詳細の状態 → 埋め込み
-    const statusText = row?.['状態'] ?? s.meta['状態'];
+    const statusText = pickByLabel(row, '表の見出し：状態') ?? pickByLabel(s.meta, '表の見出し：状態');
     const status = statusText !== undefined ? (isDone(statusText) ? 'done' : 'open') : d.status === 'done' ? 'done' : 'open';
-    const response = hasResponse && row ? row['対応'] ?? '' : s.response || d.response || '';
+    const response = hasResponse && row ? pickByLabel(row, '表の見出し：対応') ?? '' : s.response || d.response || '';
     out.push({
       id: d.id ?? legacyId(createdAt, author, body),
-      side: d.side ?? SIDE_OF[s.sideLabel] ?? 'single',
+      side: d.side ?? sideOf(s.sideLabel) ?? 'single',
       fileName: d.fileName ?? s.fileName,
       lineStart: d.lineStart ?? lineStart,
       lineEnd: d.lineEnd ?? lineEnd,
@@ -195,24 +210,25 @@ export function parseReviewMarkdown(md: string): ParsedComment[] {
   // 詳細がない行（表だけ残した md など）
   for (const [no, { cells }] of rows) {
     if (used.has(no)) continue;
-    const { lineStart, lineEnd } = parseLines(cells['行'] ?? '');
-    const createdAt = parseDate(cells['日時'] ?? '');
-    const body = cells['コメント'] ?? '';
+    const { lineStart, lineEnd } = parseLines(pickByLabel(cells, '表の見出し：行') ?? '');
+    const createdAt = parseDate(pickByLabel(cells, '表の見出し：日時') ?? '');
+    const body = pickByLabel(cells, '表の見出し：コメント') ?? '';
+    const author = pickByLabel(cells, '表の見出し：記入者') ?? '';
     out.push({
-      id: legacyId(createdAt, cells['記入者'] ?? '', body),
-      side: SIDE_OF[cells['対象'] ?? ''] ?? 'single',
+      id: legacyId(createdAt, author, body),
+      side: sideOf(pickByLabel(cells, '表の見出し：対象')) ?? 'single',
       fileName: '',
       lineStart,
       lineEnd,
-      quote: (cells['該当箇所'] ?? '').replace(/…$/, ''),
+      quote: (pickByLabel(cells, '表の見出し：該当箇所') ?? '').replace(/…$/, ''),
       categoryId: '',
-      categoryName: cells['分類'] ?? '',
-      author: cells['記入者'] ?? '',
+      categoryName: pickByLabel(cells, '表の見出し：分類') ?? '',
+      author,
       body,
       createdAt: createdAt || new Date(0).toISOString(),
-      status: isDone(cells['状態']) ? 'done' : 'open',
+      status: isDone(pickByLabel(cells, '表の見出し：状態')) ? 'done' : 'open',
       origin: 'text',
-      response: (cells['対応'] ?? '').trim() || undefined,
+      response: (pickByLabel(cells, '表の見出し：対応') ?? '').trim() || undefined,
     });
   }
   return out.filter((c) => c.body || c.quote);
@@ -311,8 +327,9 @@ export function mergeImported(
   return r;
 }
 
-/** 文書名に対応するレビュー md の名前か（exportFileName の形：「名前_レビュー_YYYYMMDD.md」。「 (2)」などの付いたものも可） */
+/** 文書名に対応するレビュー md の名前か（exportFileName の形：「名前_レビュー_YYYYMMDD.md」、英語は「名前_review_YYYYMMDD.md」。「 (2)」などの付いたものも可） */
 export function isReviewFileFor(docName: string, fileName: string): boolean {
   const base = docName.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '_');
-  return fileName.startsWith(`${base}_レビュー_`) && /\.md$/i.test(fileName);
+  if (!/\.md$/i.test(fileName)) return false;
+  return fileAlts('{base}_レビュー_{date}.md').some((pat) => fileName.startsWith(pat.slice(0, pat.indexOf('{date}')).replace('{base}', base)));
 }

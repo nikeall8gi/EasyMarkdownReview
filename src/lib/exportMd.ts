@@ -1,6 +1,8 @@
-/** コメント一覧を Markdown 文書として書き出す */
+/** コメント一覧を Markdown 文書として書き出す（見出しは今の画面の言語。読み戻しはどの言語でもできる） */
 import type { ReviewComment } from './types';
 import type { Category } from './settings';
+import { ft } from './fileText';
+import { i18n, tk } from './i18n.svelte';
 
 export interface ExportContext {
   title: string;
@@ -13,12 +15,16 @@ export interface ExportContext {
   includeDone?: boolean;
 }
 
-export const SIDE_LABEL: Record<string, string> = { left: '左（旧）', right: '右（新）', single: '本文' };
+/** 左右の名前のキー（日本語の原文。書くときは sideLabel で今の言語にする） */
+export const SIDE_LABEL: Record<string, string> = { left: tk('左（旧）'), right: tk('右（新）'), single: tk('本文') };
+export const sideLabel = (side: string) => (SIDE_LABEL[side] ? ft(SIDE_LABEL[side]) : side);
+/** 状態（対応済み・未対応） */
+export const statusLabel = (c: Pick<ReviewComment, 'status'>) => (c.status === 'done' ? ft('対応済み') : ft('未対応'));
 
 /** 取り込み時に「このアプリの書き出し」と分かる印（画面には表示されない） */
 export const REVIEW_MARK = '<!-- emr:review v1 -->';
-/** 詳細の中で、対応内容の始まりを表す行 */
-export const RESPONSE_HEAD = '**対応**';
+/** 詳細の中で、対応内容の始まりを表す行（**対応**。見出しの語は今の言語） */
+export const responseHead = () => `**${ft('表の見出し：対応')}**`;
 const DATA_PREFIX = '<!-- emr:comment ';
 
 /** 取り込み用に、コメントの全項目を HTML コメント（表示されない）に入れる。`-->` が中に出ないよう < > はエスケープ */
@@ -73,42 +79,53 @@ export function buildCommentsMarkdown(comments: ReviewComment[], ctx: ExportCont
   const list = sortComments(comments.filter((c) => ctx.includeDone !== false || c.status !== 'done'));
   const now = ctx.now ?? new Date();
   const out: string[] = [];
-  out.push(`# レビューコメント一覧: ${ctx.title}`, '', REVIEW_MARK, '');
-  if (ctx.singlePath) out.push(`- 対象: \`${ctx.singlePath}\``);
-  if (ctx.leftPath) out.push(`- 左（旧）: \`${ctx.leftPath}\``);
-  if (ctx.rightPath) out.push(`- 右（新）: \`${ctx.rightPath}\``);
-  out.push(`- 出力者: ${ctx.reviewer}`);
-  out.push(`- 出力日時: ${fmtDate(now)}`);
+  const ja = i18n.lang === 'ja';
+  // 日本語は全角の区切り・かっこ、ほかの言語は半角
+  const sep = ja ? '　' : ' | ';
+  const paren = (s: string) => (ja ? `（${s}）` : ` (${s})`);
+  out.push(`# ${ft('レビューコメント一覧')}: ${ctx.title}`, '', REVIEW_MARK, '');
+  if (ctx.singlePath) out.push(`- ${ft('表の見出し：対象')}: \`${ctx.singlePath}\``);
+  if (ctx.leftPath) out.push(`- ${ft('左（旧）')}: \`${ctx.leftPath}\``);
+  if (ctx.rightPath) out.push(`- ${ft('右（新）')}: \`${ctx.rightPath}\``);
+  out.push(`- ${ft('出力者')}: ${ctx.reviewer}`);
+  out.push(`- ${ft('出力日時')}: ${fmtDate(now)}`);
 
   const counts = new Map<string, number>();
   for (const c of list) counts.set(c.categoryName, (counts.get(c.categoryName) ?? 0) + 1);
   const summary = [...counts.entries()].map(([k, v]) => `${k} ${v}`).join(' / ');
   const open = list.filter((c) => c.status !== 'done').length;
-  out.push(`- 件数: ${list.length} 件（未対応 ${open} 件）${summary ? `　内訳: ${summary}` : ''}`, '');
+  out.push(`- ${ft('件数')}: ${ft('{n} 件（未対応 {open} 件）', { n: list.length, open })}${summary ? `${sep}${ft('内訳')}: ${summary}` : ''}`, '');
 
   if (list.length === 0) {
-    out.push('コメントはありません。', '');
+    out.push(ft('コメントはありません。'), '');
     return out.join('\n');
   }
 
-  out.push('## 一覧', '');
-  out.push('| No | 分類 | 対象 | 行 | 該当箇所 | コメント | 記入者 | 日時 | 状態 | 対応 |');
+  out.push(`## ${ft('表の見出し：一覧')}`, '');
+  const head = [tk('表の見出し：分類'), tk('表の見出し：対象'), tk('表の見出し：行'), tk('表の見出し：該当箇所'), tk('表の見出し：コメント'), tk('表の見出し：記入者'), tk('表の見出し：日時'), tk('表の見出し：状態'), tk('表の見出し：対応')];
+  out.push(`| No | ${head.map((k) => ft(k)).join(' | ')} |`);
   out.push('|---:|---|---|---|---|---|---|---|---|---|');
   list.forEach((c, i) => {
     const quote = c.quote.length > 60 ? `${c.quote.slice(0, 60)}…` : c.quote;
     out.push(
-      `| ${i + 1} | ${escapeCell(c.categoryName)} | ${SIDE_LABEL[c.side] ?? c.side} | ${lineLabel(c)} | ${escapeCell(quote)} | ${escapeCell(c.body)} | ${escapeCell(c.author)} | ${fmtDate(c.createdAt)} | ${c.status === 'done' ? '対応済み' : '未対応'} | ${escapeCell(c.response ?? '')} |`,
+      `| ${i + 1} | ${escapeCell(c.categoryName)} | ${sideLabel(c.side)} | ${lineLabel(c)} | ${escapeCell(quote)} | ${escapeCell(c.body)} | ${escapeCell(c.author)} | ${fmtDate(c.createdAt)} | ${statusLabel(c)} | ${escapeCell(c.response ?? '')} |`,
     );
   });
-  out.push('', '## 詳細', '');
+  out.push('', `## ${ft('詳細')}`, '');
   list.forEach((c, i) => {
-    out.push(`### ${i + 1}. [${c.categoryName}] ${c.fileName} ${lineLabel(c)}（${SIDE_LABEL[c.side] ?? c.side}）`, '', dataComment(c), '');
-    out.push(`- 記入者: ${c.author}　日時: ${fmtDate(c.createdAt)}　状態: ${c.status === 'done' ? '対応済み' : '未対応'}　指摘元: ${c.origin === 'preview' ? 'プレビュー' : 'テキスト'}`, '');
+    out.push(`### ${i + 1}. [${c.categoryName}] ${c.fileName} ${lineLabel(c)}${paren(sideLabel(c.side))}`, '', dataComment(c), '');
+    const meta = [
+      `${ft('表の見出し：記入者')}: ${c.author}`,
+      `${ft('表の見出し：日時')}: ${fmtDate(c.createdAt)}`,
+      `${ft('表の見出し：状態')}: ${statusLabel(c)}`,
+      `${ft('指摘元')}: ${c.origin === 'preview' ? ft('表の見出し：プレビュー') : ft('表の見出し：テキスト')}`,
+    ];
+    out.push(`- ${meta.join(sep)}`, '');
     if (c.quote.trim()) out.push(quoteBlock(c.quote), '');
-    out.push(c.body.trim() || '（本文なし）', '');
+    out.push(c.body.trim() || ft('（本文なし）'), '');
     if (c.response?.trim()) {
-      const who = [c.respondedBy, c.respondedAt ? fmtDate(c.respondedAt) : ''].filter(Boolean).join('　');
-      out.push(`${RESPONSE_HEAD}${who ? `（${who}）` : ''}`, '', c.response.trim(), '');
+      const who = [c.respondedBy, c.respondedAt ? fmtDate(c.respondedAt) : ''].filter(Boolean).join(ja ? '　' : ', ');
+      out.push(`${responseHead()}${who ? paren(who) : ''}`, '', c.response.trim(), '');
     }
   });
   return out.join('\n');
@@ -117,5 +134,5 @@ export function buildCommentsMarkdown(comments: ReviewComment[], ctx: ExportCont
 export function exportFileName(title: string, now = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
   const base = title.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '_');
-  return `${base}_レビュー_${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}.md`;
+  return ft('{base}_レビュー_{date}.md', { base, date: `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}` });
 }

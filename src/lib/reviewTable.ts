@@ -6,9 +6,11 @@
  */
 import type { ReviewComment, ReviewData } from './types';
 import { basename, isTourPath, parseGitlabDocPath, shortName } from './api';
-import { fmtDate, lineLabel, SIDE_LABEL } from './exportMd';
+import { fmtDate, lineLabel, sideLabel, statusLabel } from './exportMd';
 import { looksLikeReviewMarkdown, parseReviewMarkdown, type ParsedComment } from './importMd';
 import { csvCell } from './gitlabCsv';
+import { fileAlts, ft, reEscape } from './fileText';
+import { tl } from './i18n.svelte';
 
 /** 行から開く文書 */
 export type ReviewOpen = { kind: 'compare'; left: string; right: string } | { kind: 'preview'; path: string };
@@ -43,7 +45,7 @@ const isLocal = (p: string) => /^([A-Za-z]:[\\/]|\\\\)/.test(p);
 
 function docName(paths: string[]): string {
   const names = paths.filter(Boolean).map((p) => (parseGitlabDocPath(p) ? shortName(p) : basename(p)));
-  return [...new Set(names)].join(' ⇔ ') || '（名前なし）';
+  return [...new Set(names)].join(' ⇔ ') || tl('（名前なし）');
 }
 
 /** この PC に保存したコメント（キーは「cmp:旧|新」か「doc:場所」） */
@@ -71,8 +73,10 @@ export function rowsFromStored(list: Partial<ReviewData>[]): ReviewRow[] {
 
 /** レビュー md の見出しに書いた対象（書き出しの「- 対象:」「- 左（旧）:」「- 右（新）:」） */
 export function readReviewTargets(md: string): { title: string; single: string; left: string; right: string } {
-  const get = (label: string) => new RegExp(`^- ${label}: \`(.+)\`\\s*$`, 'm').exec(md)?.[1] ?? '';
-  return { title: /^# レビューコメント一覧: (.+)$/m.exec(md)?.[1]?.trim() ?? '', single: get('対象'), left: get('左（旧）'), right: get('右（新）') };
+  const any = (key: string) => `(?:${fileAlts(key).map(reEscape).join('|')})`;
+  const get = (key: string) => new RegExp(`^- ${any(key)}: \`(.+)\`\\s*$`, 'm').exec(md)?.[1] ?? '';
+  const title = new RegExp(`^# ${any('レビューコメント一覧')}: (.+)$`, 'm').exec(md)?.[1]?.trim() ?? '';
+  return { title, single: get('表の見出し：対象'), left: get('左（旧）'), right: get('右（新）') };
 }
 
 /**
@@ -141,17 +145,17 @@ export function reviewChoices(rows: ReviewRow[], pick: (c: ParsedComment) => str
   return [...m].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value, 'ja'));
 }
 
-export const statusText = (c: Pick<ReviewComment, 'status'>) => (c.status === 'done' ? '対応済み' : '未対応');
-export const sideText = (c: Pick<ReviewComment, 'side'>) => SIDE_LABEL[c.side] ?? c.side;
+export const statusText = (c: Pick<ReviewComment, 'status'>) => statusLabel(c);
+export const sideText = (c: Pick<ReviewComment, 'side'>) => sideLabel(c.side);
 
 /** 表示中の行を CSV にする（Excel でそのまま開けるよう BOM 付きの UTF-8・改行は CRLF） */
 export function reviewTableCsv(rows: ReviewRow[]): string {
-  const head = ['No', '文書', '対象', '行', '分類', '該当箇所', 'コメント', '記入者', '日時', '状態', '対応', '文書の場所', '読み込み元'];
-  const body = rows.map((r, i) => [i + 1, r.doc, sideText(r.c), lineLabel(r.c), r.c.categoryName, r.c.quote, r.c.body, r.c.author, r.c.createdAt ? fmtDate(r.c.createdAt) : '', statusText(r.c), r.c.response ?? '', r.where, r.from || 'この PC']);
+  const head = ['No', ft('表の見出し：文書'), ft('表の見出し：対象'), ft('表の見出し：行'), ft('表の見出し：分類'), ft('表の見出し：該当箇所'), ft('表の見出し：コメント'), ft('表の見出し：記入者'), ft('表の見出し：日時'), ft('表の見出し：状態'), ft('表の見出し：対応'), ft('表の見出し：文書の場所'), ft('表の見出し：読み込み元')];
+  const body = rows.map((r, i) => [i + 1, r.doc, sideText(r.c), lineLabel(r.c), r.c.categoryName, r.c.quote, r.c.body, r.c.author, r.c.createdAt ? fmtDate(r.c.createdAt) : '', statusText(r.c), r.c.response ?? '', r.where, r.from || ft('この PC')]);
   return '\uFEFF' + [head, ...body].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
 
 export function reviewCsvFileName(now = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
-  return `レビュー一覧_${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}.csv`;
+  return ft('レビュー一覧_{date}.csv', { date: `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}` });
 }
