@@ -6,6 +6,7 @@
   import type { FontChoice } from '../lib/settings';
   import { fontAvailable } from '../lib/fonts';
   import Icon from './Icon.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let { value = $bindable(), choices, onchange, label }: { value: string; choices: FontChoice[]; onchange?: () => void; label: string } = $props();
 
@@ -17,7 +18,7 @@
 
   const items = $derived.by(() => {
     const list = choices.map((c) => ({ ...c, ok: fontAvailable(c.value) }));
-    if (!choices.some((c) => c.value === value)) list.unshift({ label: 'カスタム', value, ok: true });
+    if (!choices.some((c) => c.value === value)) list.unshift({ label: tl('カスタム'), value, ok: true });
     return list;
   });
   const cur = $derived(items.find((c) => c.value === value) ?? items[0]);
@@ -101,14 +102,14 @@
   bind:this={btn}
   aria-haspopup="listbox"
   aria-expanded={open}
-  aria-label="{label}のフォント：{cur?.label}"
+  aria-label={tl('{label}のフォント：{label2}', { label, label2: cur?.label })}
   onclick={() => (open ? hide() : show())}
   onkeydown={onKey}
 >
-  <span class="cur" style="font-family:{value}">{cur?.label}</span>
+  <span class="cur" style="font-family:{value}">{tl(cur?.label ?? '')}</span>
   <Icon name="chevronDown" size={14} />
 </button>
-<div class="fp-pop" popover="manual" role="listbox" tabindex="-1" aria-label="{label}のフォント" bind:this={pop} style="top:{pos.top}px;left:{pos.left}px;width:{pos.width}px;max-height:{pos.maxHeight}px">
+<div class="fp-pop" popover="manual" role="listbox" tabindex="-1" aria-label={tl('{label}のフォント', { label })} bind:this={pop} style="top:{pos.top}px;left:{pos.left}px;width:{pos.width}px;max-height:{pos.maxHeight}px">
   {#each items as c, i (c.value + i)}
     <div
       class="it"
@@ -125,8 +126,8 @@
     >
       <span class="ck">{#if c.value === value}<Icon name="check" size={14} />{/if}</span>
       <span class="txt">
-        <span class="nm" style="font-family:{c.ok ? c.value : 'inherit'}">{c.label}</span>
-        {#if c.ok}<span class="smp" style="font-family:{c.value}">あア亜 Aa 0123 -&gt; =&gt;</span>{:else}<span class="smp">この PC にありません</span>{/if}
+        <span class="nm" style="font-family:{c.ok ? c.value : 'inherit'}">{tl(c.label)}</span>
+        {#if c.ok}<span class="smp" style="font-family:{c.value}">{tl('あア亜 Aa 0123 -> =>')}</span>{:else}<span class="smp">{tl('この PC にありません')}</span>{/if}
       </span>
     </div>
   {/each}

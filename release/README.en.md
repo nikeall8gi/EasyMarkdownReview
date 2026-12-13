@@ -5,7 +5,7 @@
 A lightweight Windows app that **compares Markdown documents like WinMerge**, shows the differences **in the rendered preview as well**, and lets you **add review comments and export them as Markdown**.
 The contents of the documents you open are **never sent outside the app**. The only network access is to **the in-house GitLab server you approved** for the GitLab integration.
 
-> **Note:** The app's screens are in Japanese only. In this guide, on-screen labels are shown in Japanese with an English translation, like ［比較］ (Compare).
+> **Note:** The app's screens can be shown in English: choose 表示 (View) → Language → English, or Settings → General (it follows Windows by default). This guide shows on-screen labels in Japanese with the English translation, like ［比較］ (Compare); in English mode the screen shows the English one.
 
 ---
 
@@ -413,7 +413,7 @@ Open with ［ツール］ (Tools) → ［設定］ (Settings) or `Ctrl+,` and ch
 
 | Page | Main contents |
 | --- | --- |
-| 一般 (General) | User name (default comment author), edit mode, theme (default light; dark or follow Windows also available), memory (standard 8 GB / large 16 GB or more), GitLab cache (on/off, size, clear) |
+| 一般 (General) | User name (default comment author), language and language packs, edit mode, theme (default light; dark or follow Windows also available), memory (standard 8 GB / large 16 GB or more), GitLab cache (on/off, size, clear) |
 | サーバーデータ (Server data) | Receiving with Git (on/off, whether Git is installed), requests sent to GitLab at once (1 to 3 with a slider, default 1), GitLab cache (on/off), data kept on your PC and deleting it |
 | コメント分類 (Comment categories) | Category names, colors and order |
 | 過去の指摘 (Earlier comments) | Whether to search for earlier review files on open, the folder to save to and search, which side to attach to in a comparison (old / new) |
@@ -426,6 +426,12 @@ Open with ［ツール］ (Tools) → ［設定］ (Settings) or `Ctrl+,` and ch
 | バージョン情報 (About) | Versions of the app, the bundled Mermaid and WebView2, and where data is stored (［フォルダを開く］ (Open folder) shows it in File Explorer) |
 
 You can also change text size with `Ctrl` + mouse wheel, or `Ctrl+=` / `Ctrl+-` / `Ctrl+0`.
+
+### Switching and adding languages
+
+- Japanese and English are built in. Choose one in View → Language or Settings → General and the screen switches at once. The default is "Same as Windows"
+- Add other languages with a **language pack** (a JSON file). In Settings → General, [Create template…] saves a sample with the English translations. Change `code` (e.g. `fr`), `name` (e.g. `Français`) and the translations, then load it with [Add language pack…]
+- Text without a translation is shown in English. Document contents and the format of exported .md and CSV files stay the same in every language
 
 ## 14. Keyboard shortcuts
 
@@ -464,6 +470,7 @@ You can also change text size with `Ctrl` + mouse wheel, or `Ctrl+=` / `Ctrl+-` 
 | Settings | `%LOCALAPPDATA%\EasyMarkdownReview\settings.json` |
 | Comments | `%LOCALAPPDATA%\EasyMarkdownReview\reviews\` (one per file or pair of files) |
 | Remembered "Select as left" | `%LOCALAPPDATA%\EasyMarkdownReview\select_left.txt` |
+| Added language packs | `%LOCALAPPDATA%\EasyMarkdownReview\languages\`. Open it with the folder button in Settings → General |
 | Error log | `%LOCALAPPDATA%\EasyMarkdownReview\logs\error.log`. Written only when an error occurs, and moved to `error.old.log` when it exceeds 1 MB. Open it from ［設定］ (Settings) → ［バージョン情報］ (About) |
 | GitLab access token | Windows Credential Manager ("EasyMarkdownReview:gitlab:…") |
 | Proxy that reached GitLab | `%LOCALAPPDATA%\EasyMarkdownReview\gitlab-route.json`. Only the proxy address, no credentials. Delete it to search again on the next request |
@@ -484,6 +491,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | Problem | What to do |
 | --- | --- |
 | Not in the right-click menu | Add it in ［設定］ (Settings) → ［Windows 連携］ (Windows integration). On Windows 11 it is under "Show more options" |
+| I want the screen in English | Choose English in 表示 (View) → Language. To change the right-click menu text too, add it again in Settings → Windows integration |
 | Cannot edit, replace or save | The default is read-only. Use the lock button on the toolbar or ［ツール］ (Tools) → ［編集モード］ (Edit mode) |
 | A diagram is not shown | The error and the original text are shown above the diagram. Check that automatic fixes are on in ［設定］ (Settings) → ［Mermaid 図］ (Mermaid diagrams) |
 | Cannot connect to GitLab | Check the URL in ［接続設定］ (Connection settings), the address you open in a browser. For "証明書を確認できません" (Cannot verify the certificate), check with your IT department that the in-house certificate is registered in Windows; for "サーバーに接続できません" (Cannot connect to the server), check the proxy settings |
@@ -502,6 +510,11 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.15.0 (December 2026)
+
+- The screen can now be shown in **English**. Choose it in View → Language or Settings → General and menus, buttons, messages, the guide and the screen tour switch at once. By default the app follows the Windows language
+- Added **language packs** for more languages. [Create template…] saves a sample JSON; translate it and load it with [Add language pack…]. Text without a translation is shown in English
 
 ### 1.14.4 (December 2026)
 

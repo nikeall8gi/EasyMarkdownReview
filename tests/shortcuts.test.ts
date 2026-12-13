@@ -16,9 +16,9 @@ const norm = (s: string) => s.replace(/\s+/g, '').replace(/＋/g, '+').toLowerCa
 /** 使い方のショートカット表（"Ctrl + 1 / 2 / 3" は Ctrl+1・Ctrl+2・Ctrl+3 に展開） */
 function helpKeys(): Set<string> {
   const help = src('components/HelpView.svelte');
-  const block = help.slice(help.indexOf('const keys'), help.indexOf('];', help.indexOf('const keys')));
+  const block = help.slice(help.indexOf('const keys'), help.indexOf(']);', help.indexOf('const keys')));
   const out = new Set<string>();
-  for (const m of block.matchAll(/\['([^']+)',\s*'[^']*'\]/g)) {
+  for (const m of block.matchAll(/\['([^']+)',\s*(?:tl\()?'[^']*'\)?\]/g)) {
     let mods = '';
     for (const alt of m[1].split(' / ')) {
       const k = norm(alt);
@@ -36,8 +36,8 @@ function shownKeys(): { where: string; key: string }[] {
   const out: { where: string; key: string }[] = [];
   for (const [path, s] of Object.entries(SRC)) {
     for (const m of s.matchAll(/shortcut:\s*'([^']+)'/g)) out.push({ where: path, key: m[1] });
-    for (const m of s.matchAll(/title="[^"]*\((Ctrl|Alt|Shift|F\d)[^)]*\)"/g)) {
-      const k = /\(((?:Ctrl|Alt|Shift|F\d)[^)]*)\)"$/.exec(m[0])?.[1];
+    for (const m of s.matchAll(/title=(?:"|\{tl\(')[^"']*\((Ctrl|Alt|Shift|F\d)[^)]*\)["']/g)) {
+      const k = /\(((?:Ctrl|Alt|Shift|F\d)[^)]*)\)["']$/.exec(m[0])?.[1];
       if (k) for (const part of k.split(/\s*\/\s*/)) out.push({ where: path, key: part });
     }
   }
@@ -87,7 +87,7 @@ describe('ショートカットの表示', () => {
     const app = src('App.svelte');
     expect(app).toMatch(/openHelp:\s*\(tab = 'start'\)\s*=>\s*\{\s*helpTab = tab;/);
     expect(app).toContain('initialTab={helpTab}');
-    expect(src('components/HelpView.svelte')).toContain("{ id: 'keys', label: 'ショートカット' }");
+    expect(src('components/HelpView.svelte')).toContain("{ id: 'keys', label: tl('ショートカット') }");
   });
 
   it('編集メニューのブックマーク・行内差異は、下にプレビュー差分を開いていても使える', () => {

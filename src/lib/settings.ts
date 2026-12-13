@@ -2,6 +2,7 @@
 import { defaultExtFilter, sanitizeExtFilter, type ExtFilter } from './fileFilter';
 import { sanitizeColWidths } from './colWidths';
 import { COMMA_LIMIT_RANGE, DEFAULT_NOTATION, SENTENCE_LENGTH_RANGE, type NotationOptions } from './notation';
+import { tk, tl } from './i18n.svelte';
 
 export interface Category {
   id: string;
@@ -124,6 +125,8 @@ export interface Settings {
   reviewFolder: string;
   /** 比較のとき、過去の指摘を付ける側（left＝旧、right＝新） */
   reviewImportSide: 'left' | 'right';
+  /** 画面の言語（ja・en・追加した言語パックの記号。空なら Windows の言語に合わせる） */
+  language: string;
   // ---- 表記チェック
   notation: NotationOptions;
 }
@@ -151,57 +154,60 @@ const ui = (fam: string) => `${fam}, "Segoe UI", sans-serif`;
 const mono = (fam: string) => `${fam}, "BIZ UDGothic", monospace`;
 export const FONT_CHOICES: Record<'ui' | 'code' | 'preview', FontChoice[]> = {
   ui: [
-    { label: 'Meiryo UI（標準）', value: DEFAULT_FONTS.ui },
-    { label: 'メイリオ', value: ui('Meiryo') },
+    { label: tk('Meiryo UI（標準）'), value: DEFAULT_FONTS.ui },
+    { label: tk('メイリオ'), value: ui('Meiryo') },
     { label: 'Yu Gothic UI', value: ui('"Yu Gothic UI"') },
-    { label: '游ゴシック', value: ui('"Yu Gothic Medium", "Yu Gothic"') },
+    { label: tk('游ゴシック'), value: ui('"Yu Gothic Medium", "Yu Gothic"') },
     { label: 'Segoe UI Variable', value: '"Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", sans-serif' },
-    { label: 'BIZ UDPゴシック', value: ui('"BIZ UDPGothic"') },
+    { label: tk('BIZ UDPゴシック'), value: ui('"BIZ UDPGothic"') },
     { label: 'MS UI Gothic', value: ui('"MS UI Gothic"') },
-    { label: 'MS Pゴシック', value: ui('"MS PGothic"') },
-    { label: 'UD デジタル 教科書体 NP', value: ui('"UD Digi Kyokasho NP-R"') },
+    { label: tk('MS Pゴシック'), value: ui('"MS PGothic"') },
+    { label: tk('UD デジタル 教科書体 NP'), value: ui('"UD Digi Kyokasho NP-R"') },
   ],
   code: [
-    { label: 'Cascadia Mono（標準）', value: DEFAULT_FONTS.code },
-    { label: 'Cascadia Code（合字あり）', value: mono('"Cascadia Code"') },
-    { label: 'BIZ UDゴシック', value: '"BIZ UDGothic", "Cascadia Mono", monospace' },
+    { label: tk('Cascadia Mono（標準）'), value: DEFAULT_FONTS.code },
+    { label: tk('Cascadia Code（合字あり）'), value: mono('"Cascadia Code"') },
+    { label: tk('BIZ UDゴシック'), value: '"BIZ UDGothic", "Cascadia Mono", monospace' },
     { label: 'Consolas', value: mono('Consolas') },
-    { label: 'MS ゴシック', value: '"MS Gothic", monospace' },
+    { label: tk('MS ゴシック'), value: '"MS Gothic", monospace' },
     { label: 'Courier New', value: mono('"Courier New"') },
     { label: 'Lucida Console', value: mono('"Lucida Console"') },
-    { label: 'UD デジタル 教科書体 N', value: '"UD Digi Kyokasho N-R", "BIZ UDGothic", monospace' },
+    { label: tk('UD デジタル 教科書体 N'), value: '"UD Digi Kyokasho N-R", "BIZ UDGothic", monospace' },
   ],
   preview: [
-    { label: 'メイリオ（標準）', value: DEFAULT_FONTS.preview },
+    { label: tk('メイリオ（標準）'), value: DEFAULT_FONTS.preview },
     { label: 'Meiryo UI', value: ui('"Meiryo UI"') },
-    { label: 'BIZ UDPゴシック', value: '"BIZ UDPGothic", "Yu Gothic UI", "Segoe UI", sans-serif' },
+    { label: tk('BIZ UDPゴシック'), value: '"BIZ UDPGothic", "Yu Gothic UI", "Segoe UI", sans-serif' },
     { label: 'Yu Gothic UI', value: ui('"Yu Gothic UI"') },
-    { label: '游ゴシック', value: ui('"Yu Gothic Medium", "Yu Gothic"') },
+    { label: tk('游ゴシック'), value: ui('"Yu Gothic Medium", "Yu Gothic"') },
     { label: 'Segoe UI Variable', value: '"Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", sans-serif' },
-    { label: 'MS Pゴシック', value: ui('"MS PGothic"') },
-    { label: 'BIZ UDP明朝', value: '"BIZ UDPMincho", "Yu Mincho", serif' },
-    { label: '游明朝', value: '"Yu Mincho", "BIZ UDPMincho", serif' },
-    { label: 'MS P明朝', value: '"MS PMincho", serif' },
-    { label: 'UD デジタル 教科書体 NP', value: '"UD Digi Kyokasho NP-R", "BIZ UDPGothic", sans-serif' },
+    { label: tk('MS Pゴシック'), value: ui('"MS PGothic"') },
+    { label: tk('BIZ UDP明朝'), value: '"BIZ UDPMincho", "Yu Mincho", serif' },
+    { label: tk('游明朝'), value: '"Yu Mincho", "BIZ UDPMincho", serif' },
+    { label: tk('MS P明朝'), value: '"MS PMincho", serif' },
+    { label: tk('UD デジタル 教科書体 NP'), value: '"UD Digi Kyokasho NP-R", "BIZ UDPGothic", sans-serif' },
   ],
 };
 
 
 export const DEFAULT_CATEGORIES: Category[] = [
-  { id: 'issue', name: '指摘', color: '#D13438' },
-  { id: 'question', name: '質問', color: '#0F6CBD' },
-  { id: 'suggest', name: '提案', color: '#107C10' },
-  { id: 'typo', name: '誤字脱字', color: '#CA5010' },
-  { id: 'check', name: '要確認', color: '#8764B8' },
+  { id: 'issue', name: tk('指摘'), color: '#D13438' },
+  { id: 'question', name: tk('質問'), color: '#0F6CBD' },
+  { id: 'suggest', name: tk('提案'), color: '#107C10' },
+  { id: 'typo', name: tk('誤字脱字'), color: '#CA5010' },
+  { id: 'check', name: tk('要確認'), color: '#8764B8' },
 ];
 
 /** GitLab 画面の左の欄の既定の幅（割合。ダブルクリックでここに戻す） */
+/** 既定の分類（名前は今の言語で） */
+export const defaultCategories = (): Category[] => DEFAULT_CATEGORIES.map((c) => ({ ...c, name: tl(c.name) }));
+
 export const GITLAB_SPLIT_DEFAULT = 0.32;
 
 export function defaultSettings(userName = ''): Settings {
   return {
     userName,
-    categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+    categories: defaultCategories(),
     editMode: false,
     theme: 'light',
     themeChosen: false,
@@ -272,6 +278,7 @@ export function defaultSettings(userName = ''): Settings {
     reviewImportAuto: false,
     reviewFolder: '',
     reviewImportSide: 'left',
+    language: '',
     notation: { ...DEFAULT_NOTATION },
   };
 }
@@ -288,7 +295,7 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   const s = out as unknown as Settings;
   if (!s.userName?.trim()) s.userName = fallbackUser;
   s.categories = (s.categories ?? []).filter((c) => c && typeof c.name === 'string' && c.name.trim() && typeof c.id === 'string');
-  if (s.categories.length === 0) s.categories = DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+  if (s.categories.length === 0) s.categories = defaultCategories();
   // 既定のフォントを変えた。以前の既定のままの人は新しい既定にする（自分で選んだフォントはそのまま）
   if (typeof saved?.fontDefaultsVer !== 'number' || saved.fontDefaultsVer < 2) {
     if (s.uiFontFamily === OLD_DEFAULT_FONTS.ui) s.uiFontFamily = DEFAULT_FONTS.ui;
@@ -333,6 +340,7 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.treeFilter = 'treeFilter' in (saved ?? {}) ? sanitizeExtFilter(s.treeFilter) : { mode: saved?.treeShowAll === true ? 'all' : 'md', exts: '' };
   s.gitlabFilter = sanitizeExtFilter(s.gitlabFilter);
   if (s.reviewImportSide !== 'left' && s.reviewImportSide !== 'right') s.reviewImportSide = 'left';
+  s.language = typeof s.language === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(s.language) ? s.language : '';
   s.notation = sanitizeNotation(s.notation);
   s.diffContext = Math.min(20, Math.max(0, Math.round(Number.isFinite(s.diffContext) ? s.diffContext : 3)));
   return s;

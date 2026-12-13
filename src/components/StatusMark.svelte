@@ -1,6 +1,7 @@
 <script lang="ts">
   /** フォルダ・ファイルのアイコン。左下に比較結果の印を重ねる：同一＝緑の丸にチェック、差異＝赤の丸にビックリマーク、片側のみ＝その側への矢印 */
   import { STATUS_LABEL } from '../lib/folderCsv';
+  import { tl } from '../lib/i18n.svelte';
   import type { EntryStatus } from '../lib/types';
   import Icon from './Icon.svelte';
   let { status, dir = false, size = 20 }: { status: EntryStatus; dir?: boolean; size?: number } = $props();
@@ -15,7 +16,7 @@
 
 <span class="fi">
   <Icon name={dir ? 'folder' : 'fileMd'} {size} class={dir ? 'ic-folder' : ''} />
-  <svg class="mk mk-{status}" width="15" height="15" viewBox="-1.5 -1.5 19 19" role="img" aria-label={STATUS_LABEL[status]}><circle cx="8" cy="8" r="8" /><path d={MARK[status]} /></svg>
+  <svg class="mk mk-{status}" width="15" height="15" viewBox="-1.5 -1.5 19 19" role="img" aria-label={tl(STATUS_LABEL[status])}><circle cx="8" cy="8" r="8" /><path d={MARK[status]} /></svg>
 </span>
 
 <style>

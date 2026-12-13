@@ -144,11 +144,13 @@ pub async fn pick_paths(app: AppHandle, folder: bool, multiple: bool, title: Opt
     }
     if !folder {
         d = if kind.as_deref() == Some("csv") {
-            d.add_filter("CSV・タブ区切り", &["csv", "tsv", "txt"])
+            d.add_filter(crate::i18n::t("CSV・タブ区切り"), &["csv", "tsv", "txt"])
+        } else if kind.as_deref() == Some("json") {
+            d.add_filter("JSON", &["json"])
         } else {
             d.add_filter("Markdown", docio::MARKDOWN_EXTS)
         }
-        .add_filter("すべてのファイル", &["*"]);
+        .add_filter(crate::i18n::t("すべてのファイル"), &["*"]);
     }
     let picked = match (folder, multiple) {
         (true, true) => d.blocking_pick_folders().unwrap_or_default(),
@@ -208,7 +210,7 @@ pub async fn export_markdown(app: AppHandle, default_name: String, content: Stri
     let mut dlg = app
         .dialog()
         .file()
-        .set_title("コメント一覧を Markdown で保存")
+        .set_title(crate::i18n::t("コメント一覧を Markdown で保存"))
         .set_file_name(&default_name)
         .add_filter("Markdown", &["md"]);
     // 保存先フォルダ（設定、または文書と同じフォルダ）があれば、そこを最初に開く
@@ -228,9 +230,9 @@ pub async fn export_csv(app: AppHandle, default_name: String, content: String, t
     let picked = app
         .dialog()
         .file()
-        .set_title(title.as_deref().unwrap_or("一覧を CSV で保存"))
+        .set_title(title.unwrap_or_else(|| crate::i18n::t("一覧を CSV で保存")))
         .set_file_name(&default_name)
-        .add_filter("CSV（カンマ区切り）", &["csv"])
+        .add_filter(crate::i18n::t("CSV（カンマ区切り）"), &["csv"])
         .blocking_save_file();
     let Some(fp) = picked else { return Ok(None) };
     let path = fp.into_path().map_err(|e| e.to_string())?;
@@ -246,7 +248,7 @@ pub async fn export_csv(app: AppHandle, default_name: String, content: String, t
 #[tauri::command]
 pub async fn save_text_as(app: AppHandle, default_name: String, text: String, encoding: String, bom: bool, eol: String, default_dir: Option<String>) -> Result<Option<String>, String> {
     let bytes = docio::encode(&text, &encoding, bom, &eol)?;
-    let mut dlg = app.dialog().file().set_title("マージ結果を保存").set_file_name(&default_name).add_filter("Markdown", &["md"]).add_filter("すべてのファイル", &["*"]);
+    let mut dlg = app.dialog().file().set_title(crate::i18n::t("マージ結果を保存")).set_file_name(&default_name).add_filter("Markdown", &["md"]).add_filter(crate::i18n::t("すべてのファイル"), &["*"]);
     if let Some(dir) = default_dir.filter(|d| Path::new(d).is_dir()) {
         dlg = dlg.set_directory(dir);
     }
@@ -276,9 +278,9 @@ pub async fn export_patch(app: AppHandle, default_name: String, parts: Vec<Patch
     let picked = app
         .dialog()
         .file()
-        .set_title("差分を patch で保存")
+        .set_title(crate::i18n::t("差分を patch で保存"))
         .set_file_name(&default_name)
-        .add_filter("patch（差分）", &["patch", "diff"])
+        .add_filter(crate::i18n::t("patch（差分）"), &["patch", "diff"])
         .blocking_save_file();
     let Some(fp) = picked else { return Ok(None) };
     let path = fp.into_path().map_err(|e| e.to_string())?;
@@ -325,10 +327,10 @@ pub async fn open_external(app: AppHandle, url: String) -> Result<bool, String> 
         &url,
         |u| {
             app.dialog()
-                .message(netpolicy::approval_message(u, "次のページを既定のブラウザーで開こうとしています。"))
-                .title("外部アクセスの承認")
+                .message(netpolicy::approval_message(u, &crate::i18n::t("次のページを既定のブラウザーで開こうとしています。")))
+                .title(crate::i18n::t("外部アクセスの承認"))
                 .kind(MessageDialogKind::Warning)
-                .buttons(MessageDialogButtons::OkCancelCustom("許可して開く".into(), "キャンセル".into()))
+                .buttons(MessageDialogButtons::OkCancelCustom(crate::i18n::t("許可して開く"), crate::i18n::t("キャンセル")))
                 .blocking_show()
         },
         shell::shell_open,
@@ -461,7 +463,7 @@ pub async fn open_popup_preview(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
     let w = WebviewWindowBuilder::new(&app, "popup", WebviewUrl::App("index.html?view=popup".into()))
-        .title("プレビュー - EasyMarkdownReview")
+        .title(crate::i18n::t("プレビュー - EasyMarkdownReview"))
         .inner_size(960.0, 1000.0)
         .min_inner_size(420.0, 320.0)
         .additional_browser_args(BROWSER_ARGS)

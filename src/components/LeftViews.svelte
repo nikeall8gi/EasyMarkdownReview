@@ -2,14 +2,15 @@
   /** 左の欄の見出し：［フォルダ］［検索］の切り替え（フォルダツリーと検索で共通） */
   import { app } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
+  import { tl } from '../lib/i18n.svelte';
 </script>
 
-<div class="views" role="tablist" aria-label="左の欄の表示">
+<div class="views" role="tablist" aria-label={tl('左の欄の表示')}>
   <button class="vt" class:on={app.leftView === 'tree'} role="tab" aria-selected={app.leftView === 'tree'} onclick={() => (app.leftView = 'tree')}>
-    <Icon name="folder" size={16} />フォルダ
+    <Icon name="folder" size={16} />{tl('フォルダ')}
   </button>
-  <button class="vt" class:on={app.leftView === 'search'} role="tab" aria-selected={app.leftView === 'search'} title="フォルダの中のファイルを文字で探す (Ctrl+Shift+F)" data-tour="search-tab" onclick={() => app.openSearch()}>
-    <Icon name="search" size={16} />検索
+  <button class="vt" class:on={app.leftView === 'search'} role="tab" aria-selected={app.leftView === 'search'} title={tl('フォルダの中のファイルを文字で探す (Ctrl+Shift+F)')} data-tour="search-tab" onclick={() => app.openSearch()}>
+    <Icon name="search" size={16} />{tl('検索')}
   </button>
 </div>
 

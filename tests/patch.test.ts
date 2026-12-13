@@ -141,7 +141,7 @@ describe('フォルダの patch・画面', () => {
   });
   it('比較のツール バー・ファイル メニュー・フォルダ比較（手元のみ）から書き出す', () => {
     expect(src('components/Toolbar.svelte')).toContain("if (t?.kind === 'compare') app.exportPatch(t);");
-    expect(src('components/MenuBar.svelte')).toContain("label: '差分を patch で出力…'");
+    expect(src('components/MenuBar.svelte')).toContain("label: tl('差分を patch で出力…')");
     // ツール バーの［patch］：比較（左右あり）と手元のフォルダ比較。▾ で β の機能・設定
     const tb = src('components/Toolbar.svelte');
     expect(tb).toContain("(t?.kind === 'folder' && !!t.result && !t.gitlab)");
@@ -166,7 +166,7 @@ describe('ブランチの流れ：選択中のブランチのみ', () => {
   it('既定は切、設定に保存する', () => {
     expect(defaultSettings().gitlabGraphOnly).toBe(false);
     expect(mergeSettings({ gitlabGraphOnly: true }, '').gitlabGraphOnly).toBe(true);
-    expect(src('components/GitLabView.svelte')).toContain('選択中のブランチのみ</label>');
+    expect(src('components/GitLabView.svelte')).toContain("選択中のブランチのみ')}</label>");
   });
 });
 

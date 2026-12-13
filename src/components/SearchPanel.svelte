@@ -12,6 +12,7 @@
   import Icon from './Icon.svelte';
   import LeftViews from './LeftViews.svelte';
   import LoadProgress from './LoadProgress.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   const s = app.search;
   let input = $state<HTMLInputElement>(null!);
@@ -53,7 +54,7 @@
     void app.openSearchHit(row.f, row.h);
   }
   async function pickFolder() {
-    const [dir] = await api.pickPaths(true, false, '探すフォルダを選択');
+    const [dir] = await api.pickPaths(true, false, tl('探すフォルダを選択'));
     if (!dir) return;
     if (s.demo) app.endSearchDemo();
     s.root = dir;
@@ -105,24 +106,24 @@
     s.sel = { path: row.f.path, i: row.i };
     const line = row.h ? `${row.h.pre}${row.h.hit}${row.h.post}` : '';
     app.openMenu(e.clientX, e.clientY, [
-      { label: row.h ? 'この場所を開く' : 'プレビューで開く', icon: 'book', shortcut: 'Enter', action: () => open(row) },
+      { label: row.h ? tl('この場所を開く') : tl('プレビューで開く'), icon: 'book', shortcut: 'Enter', action: () => open(row) },
       { separator: true },
-      ...(row.h ? [{ label: 'この行をコピー', icon: 'copy' as const, action: () => navigator.clipboard.writeText(line) }] : []),
-      { label: 'パスをコピー', icon: 'copy', action: () => navigator.clipboard.writeText(row.f.path) },
-      { label: 'エクスプローラーで表示', icon: 'external', disabled: !!s.demo, action: () => api.revealInExplorer(row.f.path) },
+      ...(row.h ? [{ label: tl('この行をコピー'), icon: 'copy' as const, action: () => navigator.clipboard.writeText(line) }] : []),
+      { label: tl('パスをコピー'), icon: 'copy', action: () => navigator.clipboard.writeText(row.f.path) },
+      { label: tl('エクスプローラーで表示'), icon: 'external', disabled: !!s.demo, action: () => api.revealInExplorer(row.f.path) },
       { separator: true },
-      { label: 'すべて開く', action: () => foldAll(true) },
-      { label: 'すべて閉じる', action: () => foldAll(false) },
+      { label: tl('すべて開く'), action: () => foldAll(true) },
+      { label: tl('すべて閉じる'), action: () => foldAll(false) },
     ]);
   }
   const setMode = (mode: ExtMode) => (s.ext = { ...s.ext, mode });
 </script>
 
-<nav class="sp" data-tour="search" aria-label="フォルダの中の検索">
+<nav class="sp" data-tour="search" aria-label={tl('フォルダの中の検索')}>
   <header>
     <LeftViews />
     <span class="grow"></span>
-    <button class="btn subtle icon small" title="閉じる (Ctrl+B)" onclick={() => app.setPane('left', false)}><Icon name="close" size={16} /></button>
+    <button class="btn subtle icon small" title={tl('閉じる (Ctrl+B)')} onclick={() => app.setPane('left', false)}><Icon name="close" size={16} /></button>
   </header>
 
   <div class="form">
@@ -133,55 +134,55 @@
         class="input"
         type="search"
         spellcheck="false"
-        placeholder="フォルダの中を検索"
-        aria-label="探す文字"
-        title="Enter で検索します"
+        placeholder={tl('フォルダの中を検索')}
+        aria-label={tl('探す文字')}
+        title={tl('Enter で検索します')}
         bind:value={s.query}
         onkeydown={onQueryKey}
       />
-      <button class="tg" class:on={s.caseSensitive} aria-pressed={s.caseSensitive} title="大文字と小文字を区別" onclick={() => (s.caseSensitive = !s.caseSensitive)}>Aa</button>
-      <button class="tg word" class:on={s.wholeWord} aria-pressed={s.wholeWord} title="単語単位で探す" onclick={() => (s.wholeWord = !s.wholeWord)}>ab</button>
-      <button class="tg" class:on={s.regexp} aria-pressed={s.regexp} title="正規表現で探す" onclick={() => (s.regexp = !s.regexp)}>.*</button>
+      <button class="tg" class:on={s.caseSensitive} aria-pressed={s.caseSensitive} title={tl('大文字と小文字を区別')} onclick={() => (s.caseSensitive = !s.caseSensitive)}>Aa</button>
+      <button class="tg word" class:on={s.wholeWord} aria-pressed={s.wholeWord} title={tl('単語単位で探す')} onclick={() => (s.wholeWord = !s.wholeWord)}>ab</button>
+      <button class="tg" class:on={s.regexp} aria-pressed={s.regexp} title={tl('正規表現で探す')} onclick={() => (s.regexp = !s.regexp)}>.*</button>
     </div>
     <div class="line">
-      <select class="input sel" aria-label="探すファイル" value={s.ext.mode} onchange={(e) => setMode((e.currentTarget as HTMLSelectElement).value as ExtMode)}>
-        <option value="md">Markdown のみ</option>
-        <option value="all">すべてのファイル</option>
-        <option value="custom">拡張子を指定…</option>
+      <select class="input sel" aria-label={tl('探すファイル')} value={s.ext.mode} onchange={(e) => setMode((e.currentTarget as HTMLSelectElement).value as ExtMode)}>
+        <option value="md">{tl('Markdown のみ')}</option>
+        <option value="all">{tl('すべてのファイル')}</option>
+        <option value="custom">{tl('拡張子を指定…')}</option>
       </select>
       {#if s.ext.mode === 'custom'}
-        <input class="input grow" class:bad={invalidExt} spellcheck="false" placeholder="例: md, txt" aria-label="探す拡張子" bind:value={s.ext.exts} />
+        <input class="input grow" class:bad={invalidExt} spellcheck="false" placeholder={tl('例: md, txt')} aria-label={tl('探す拡張子')} bind:value={s.ext.exts} />
       {/if}
-      <label class="chk" title="サブフォルダの中も探す"><input type="checkbox" bind:checked={s.recursive} />サブフォルダ</label>
+      <label class="chk" title={tl('サブフォルダの中も探す')}><input type="checkbox" bind:checked={s.recursive} />{tl('サブフォルダ')}</label>
     </div>
     <div class="line">
-      <button class="btn subtle small folder" title={root ? `探すフォルダ：${root}\n押すと別のフォルダを選べます` : 'フォルダを選択'} onclick={pickFolder}>
-        <Icon name="folderOpen" size={14} /><span class="path">{root ? basename(root) || root : 'フォルダを選択…'}</span>
+      <button class="btn subtle small folder" title={root ? tl('探すフォルダ：{root}\n押すと別のフォルダを選べます', { root }) : tl('フォルダを選択')} onclick={pickFolder}>
+        <Icon name="folderOpen" size={14} /><span class="path">{root ? basename(root) || root : tl('フォルダを選択…')}</span>
       </button>
       {#if s.root && app.settings.treeRoot && s.root !== app.settings.treeRoot}
-        <button class="btn subtle small" title="フォルダツリーのフォルダ（{app.settings.treeRoot}）を探す" onclick={useTreeRoot}>ツリーのフォルダ</button>
+        <button class="btn subtle small" title={tl('フォルダツリーのフォルダ（{treeRoot}）を探す', { treeRoot: app.settings.treeRoot })} onclick={useTreeRoot}>{tl('ツリーのフォルダ')}</button>
       {/if}
       <span class="grow"></span>
       {#if s.loading}
-        <button class="btn small" onclick={() => app.cancelSearch()}>中止</button>
+        <button class="btn small" onclick={() => app.cancelSearch()}>{tl('中止')}</button>
       {:else}
-        <button class="btn primary small" disabled={!s.query.trim() || !root} onclick={() => app.runSearch()}><Icon name="search" size={14} />検索</button>
+        <button class="btn primary small" disabled={!s.query.trim() || !root} onclick={() => app.runSearch()}><Icon name="search" size={14} />{tl('検索')}</button>
       {/if}
     </div>
   </div>
 
   {#if s.loading}
-    <div class="prog"><LoadProgress compact progress={s.progress} label="ファイルを検索中" oncancel={() => app.cancelSearch()} /></div>
+    <div class="prog"><LoadProgress compact progress={s.progress} label={tl('ファイルを検索中')} oncancel={() => app.cancelSearch()} /></div>
   {/if}
   {#if s.error}<div class="msg err" role="alert"><Icon name="warning" size={14} />{s.error}</div>{/if}
   {#if r && !s.loading}
     <div class="sum" aria-live="polite">
       <span class="muted">{searchSummary(r)}</span>
-      {#if r.skipped}<span class="muted" title="大きすぎる・文字でない・読めないファイル">（{r.skipped} 件は読めず）</span>{/if}
+      {#if r.skipped}<span class="muted" title={tl('大きすぎる・文字でない・読めないファイル')}>{tl('（{skipped} 件は読めず）', { skipped: r.skipped })}</span>{/if}
       <span class="grow"></span>
       {#if r.files.length}
-        <button class="btn subtle icon small" title="すべて開く" onclick={() => foldAll(true)}><Icon name="chevronDown" size={14} /></button>
-        <button class="btn subtle icon small" title="すべて閉じる" onclick={() => foldAll(false)}><Icon name="chevronRight" size={14} /></button>
+        <button class="btn subtle icon small" title={tl('すべて開く')} onclick={() => foldAll(true)}><Icon name="chevronDown" size={14} /></button>
+        <button class="btn subtle icon small" title={tl('すべて閉じる')} onclick={() => foldAll(false)}><Icon name="chevronRight" size={14} /></button>
       {/if}
     </div>
   {/if}
@@ -189,18 +190,18 @@
   {#if !root}
     <div class="empty muted">
       <Icon name="folderOpen" size={28} />
-      <p>探すフォルダを選んでください</p>
-      <button class="btn primary small" onclick={pickFolder}><Icon name="folderOpen" size={14} />フォルダを選択</button>
+      <p>{tl('探すフォルダを選んでください')}</p>
+      <button class="btn primary small" onclick={pickFolder}><Icon name="folderOpen" size={14} />{tl('フォルダを選択')}</button>
     </div>
   {:else if !r && !s.loading && !s.error}
     <div class="empty muted">
       <Icon name="search" size={28} />
-      <p>文字を入れて Enter</p>
-      <p class="small">押すとその場所を開きます</p>
+      <p>{tl('文字を入れて Enter')}</p>
+      <p class="small">{tl('押すとその場所を開きます')}</p>
     </div>
   {:else if r}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div class="list" role="tree" aria-label="検索結果" tabindex="0" bind:this={list} onkeydown={onListKey}>
+    <div class="list" role="tree" aria-label={tl('検索結果')} tabindex="0" bind:this={list} onkeydown={onListKey}>
       {#each rows as row (row.f.path + ':' + row.i)}
         {#if !row.h}
           <div
@@ -223,7 +224,7 @@
             <Icon name="fileMd" size={16} class="ic-md" />
             <span class="name">{basename(row.f.relPath)}</span>
             <span class="dir">{dirname(row.f.relPath)}</span>
-            <span class="badge" title="{row.f.count} か所">{row.f.count}</span>
+            <span class="badge" title={tl('{count} か所', { count: row.f.count })}>{row.f.count}</span>
           </div>
         {:else}
           <div
@@ -232,7 +233,7 @@
             role="treeitem"
             aria-selected={isSel(row)}
             tabindex="-1"
-            title="押すとこの場所を開きます"
+            title={tl('押すとこの場所を開きます')}
             onclick={() => open(row)}
             onkeydown={() => {}}
             oncontextmenu={(e) => menu(e, row)}
@@ -243,7 +244,7 @@
         {/if}
       {/each}
       {#if r.files.some((f) => f.count > f.hits.length)}
-        <p class="more muted small">一致が多いファイルは、先頭の {Math.max(...r.files.map((f) => f.hits.length))} か所だけ出しています</p>
+        <p class="more muted small">{tl('一致が多いファイルは、先頭の {max} か所だけ出しています', { max: Math.max(...r.files.map((f) => f.hits.length)) })}</p>
       {/if}
     </div>
   {/if}

@@ -8,6 +8,7 @@
  */
 import markdownIt, { type MarkdownIt, type Token } from 'markdown-it';
 import DOMPurify from 'dompurify';
+import { tl } from '../i18n.svelte';
 
 
 export interface Heading {
@@ -136,11 +137,11 @@ function getMd(breaks: boolean): MarkdownIt {
     const src = String(t.attrGet('src') ?? '');
     const alt = slf.renderInlineAsText(t.children ?? [], options, env);
     if (isExternalUrl(src)) {
-      return `<span class="ext-blocked" data-url="${escapeHtml(src)}" title="外部画像は読み込みません（外部通信禁止）">外部画像（非表示）: ${escapeHtml(alt || src)}</span>`;
+      return tl('<span class="ext-blocked" data-url="{escapeHtml}" title="外部画像は読み込みません（外部通信禁止）">外部画像（非表示）: {escapeHtml2}</span>', { escapeHtml: escapeHtml(src), escapeHtml2: escapeHtml(alt || src) });
     }
     const resolved = /^data:image\//i.test(src) ? src : ((env as unknown as Env).opts?.resolveImage?.(src) ?? null);
     if (!resolved) {
-      return `<span class="ext-blocked" data-url="${escapeHtml(src)}">画像を表示できません: ${escapeHtml(alt || src)}</span>`;
+      return tl('<span class="ext-blocked" data-url="{escapeHtml}">画像を表示できません: {escapeHtml2}</span>', { escapeHtml: escapeHtml(src), escapeHtml2: escapeHtml(alt || src) });
     }
     t.attrSet('src', resolved);
     t.attrSet('alt', alt);

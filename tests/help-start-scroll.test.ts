@@ -39,7 +39,7 @@ describe('使い方（ヘルプ）は短く、図で見せる', () => {
 
   it('よくある質問の答えも 60 文字まで、「。」を使わない', () => {
     const faq = help.slice(help.indexOf('const faq'), help.indexOf('function onKey'));
-    const answers = [...faq.matchAll(/\['[^']+',\s*'([^']+)'\]/g)].map((m) => m[1]);
+    const answers = [...faq.matchAll(/\[(?:tl\()?'[^']+'\)?,\s*(?:tl\()?'([^']+)'\)?\]/g)].map((m) => m[1]);
     expect(answers.length).toBeGreaterThan(10);
     for (const a of answers) {
       expect(a.length, a).toBeLessThanOrEqual(60);

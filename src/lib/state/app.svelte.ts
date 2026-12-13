@@ -15,6 +15,7 @@ import type { Merge3Pick } from '../diff/merge3';
 import { glossaryTemplate, parseGlossary, type TermPair } from '../notation';
 import { sampleMrThreads, SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE, sampleFolderResult } from '../gitlabSample';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
+import { i18n, packTemplate, parsePack, resolveLang, setAddedPacks, setLang, tk, tl } from '../i18n.svelte';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
 import { buildPatch, patchFileCount, patchFileName, type PatchFile, type PatchSide } from '../patch';
 import { filesUnder } from '../patchFolder';
@@ -247,7 +248,7 @@ export interface Merge3Tab {
 }
 
 export type Merge3Side = 'mine' | 'base' | 'theirs';
-export const MERGE3_LABEL: Record<Merge3Side, string> = { mine: '自分', base: '元', theirs: '相手' };
+export const MERGE3_LABEL: Record<Merge3Side, string> = { mine: tk('自分'), base: tk('元'), theirs: tk('相手') };
 
 export type Tab = CompareTab | PreviewTab | FolderTab | SelectTab | GitLabTab | ReviewTab | Merge3Tab;
 /** ツアーの手順で用意する画面 */
@@ -458,7 +459,7 @@ class AppState {
   }
 
   togglePane(which: 'left' | 'right') {
-    if (which === 'right' && !isDocTab(this.active)) return this.toast('コメント一覧は、比較・プレビューのタブで使えます', 'info', 3000);
+    if (which === 'right' && !isDocTab(this.active)) return this.toast(tl('コメント一覧は、比較・プレビューのタブで使えます'), 'info', 3000);
     this.setPane(which, !this.panes[which].on);
   }
 
@@ -494,7 +495,7 @@ class AppState {
     this.glossary = { path, pairs: g.path === path ? g.pairs : [], skipped: 0, error: '', loading: true };
     try {
       const r = parseGlossary(await api.readGlossary(path));
-      if (my === this.glossarySeq) this.glossary = { path, ...r, error: r.pairs.length ? '' : '言い換えの行が見つかりません', loading: false };
+      if (my === this.glossarySeq) this.glossary = { path, ...r, error: r.pairs.length ? '' : tl('言い換えの行が見つかりません'), loading: false };
     } catch (e) {
       if (my === this.glossarySeq) this.glossary = { path, pairs: [], skipped: 0, error: String(e), loading: false };
     }
@@ -502,21 +503,21 @@ class AppState {
 
   /** 用語集の CSV を選んで読む */
   async pickGlossary() {
-    const [p] = await api.pickPaths(false, false, '用語集（CSV）を選択', 'csv');
+    const [p] = await api.pickPaths(false, false, tl('用語集（CSV）を選択'), 'csv');
     if (!p) return;
     this.settings.notation.glossaryPath = p;
     this.saveSettingsSoon();
     await this.loadGlossary(true);
     const g = this.glossary;
-    if (g.error) this.toast(`用語集を読めません：${g.error}`, 'error');
-    else this.toast(`用語集を読みました：${g.pairs.length} 組`, 'success', 2500);
+    if (g.error) this.toast(tl('用語集を読めません：{error}', { error: g.error }), 'error');
+    else this.toast(tl('用語集を読みました：{length} 組', { length: g.pairs.length }), 'success', 2500);
   }
 
   /** 用語集のテンプレート（見出しと見本の行）を保存し、そのまま用語集として使う */
   async makeGlossaryTemplate() {
     let p: string | null;
     try {
-      p = await api.exportCsv('用語集.csv', glossaryTemplate(), '用語集のテンプレートを保存');
+      p = await api.exportCsv('用語集.csv', glossaryTemplate(), tl('用語集のテンプレートを保存'));
     } catch (e) {
       this.toast(String(e), 'error');
       return;
@@ -525,7 +526,7 @@ class AppState {
     this.settings.notation.glossaryPath = p;
     this.saveSettingsSoon();
     await this.loadGlossary(true);
-    this.toast(`用語集のテンプレートを作りました：${basename(p)}　Excel で開いて書き足し、［読み直し］`, 'success', 6000);
+    this.toast(tl('用語集のテンプレートを作りました：{basename}　Excel で開いて書き足し、［読み直し］', { basename: basename(p) }), 'success', 6000);
   }
 
   clearGlossary() {
@@ -547,12 +548,61 @@ class AppState {
     } catch {
       this.settings = defaultSettings(user);
     }
+    await this.loadLanguagePacks();
+    this.applyLanguage();
+  }
+
+  // ------------------------------------------------------------------ 言語
+  /** 設定の言語を画面に当てる（空なら Windows の言語に合わせる） */
+  applyLanguage() {
+    setLang(resolveLang(this.settings.language));
+    void api.setUiLanguage(i18n.lang).catch(() => {});
+  }
+
+  setLanguage(code: string) {
+    this.update('language', code);
+    this.applyLanguage();
+  }
+
+  /** PC に追加した言語パックを読み直す */
+  async loadLanguagePacks() {
+    try {
+      setAddedPacks(await api.listLanguagePacks());
+    } catch (e) {
+      void api.writeLog('言語パックの読み込み', String(e));
+    }
+  }
+
+  /** 言語パック（JSON）を選んで追加し、その言語に切り替える */
+  async addLanguagePack() {
+    const [p] = await api.pickPaths(false, false, tl('言語パック（JSON）を選択'), 'json');
+    if (!p) return;
+    try {
+      const pack = parsePack(await api.addLanguagePack(p));
+      await this.loadLanguagePacks();
+      if (pack) {
+        this.setLanguage(pack.code);
+        this.toast(tl('言語パック「{name}」を追加しました', { name: pack.name }), 'success', 3000);
+      }
+    } catch (e) {
+      this.toast(tl('言語パックを追加できません：{e}', { e: String(e) }), 'error');
+    }
+  }
+
+  /** 新しい言語パックのひな形（英語の訳入り）を保存する */
+  async makeLanguageTemplate() {
+    try {
+      const p = await api.saveLanguageTemplate(packTemplate(), tl('言語パックのひな形を保存'));
+      if (p) this.toast(tl('ひな形を保存しました。code・name と訳を書き換えて［言語パックを追加］で読み込みます'), 'success', 6000);
+    } catch (e) {
+      this.toast(String(e), 'error');
+    }
   }
 
   saveSettingsSoon() {
     if (this.settingsTimer) clearTimeout(this.settingsTimer);
     this.settingsTimer = setTimeout(() => {
-      api.saveSettings($state.snapshot(this.settings)).catch((e) => this.toast(`設定を保存できません：${e}`, 'error'));
+      api.saveSettings($state.snapshot(this.settings)).catch((e) => this.toast(tl('設定を保存できません：{e}', { e }), 'error'));
     }, 400);
   }
 
@@ -626,11 +676,11 @@ class AppState {
   async loadDoc(path: string): Promise<DocState | null> {
     try {
       const g = parseGitlabDocPath(path);
-      if (isGitlabPath(path) && !g) throw new Error(`GitLab のファイルの指定が正しくありません：${path}`);
+      if (isGitlabPath(path) && !g) throw new Error(tl('GitLab のファイルの指定が正しくありません：{path}', { path }));
       const d = g ? await api.gitlabReadFile(g.project, g.sha, g.filePath) : await api.readTextFile(path);
       if (g) this.gitlabApproved = true;
       if (d.binary) {
-        this.toast(`バイナリファイルは開けません：${d.name}`, 'warning');
+        this.toast(tl('バイナリファイルは開けません：{name}', { name: d.name }), 'warning');
         return null;
       }
       return toDocState(d);
@@ -781,10 +831,10 @@ class AppState {
   /** フォルダの中を探す（前の検索は中止する） */
   async runSearch() {
     const s = this.search;
-    if (s.demo) return this.toast('ツアー用のサンプルです（ファイルは読みません）', 'info', 2500);
+    if (s.demo) return this.toast(tl('ツアー用のサンプルです（ファイルは読みません）'), 'info', 2500);
     if (!s.root) s.root = this.settings.treeRoot;
-    if (!s.root) return void (s.error = 'フォルダを開いてください');
-    if (!s.query.trim()) return void (s.error = '探す文字を入れてください');
+    if (!s.root) return void (s.error = tl('フォルダを開いてください'));
+    if (!s.query.trim()) return void (s.error = tl('探す文字を入れてください'));
     const op = this.searchJob.start();
     s.loading = true;
     s.error = '';
@@ -816,7 +866,7 @@ class AppState {
     if (this.searchJob.cancel()) {
       this.search.loading = false;
       this.search.progress = null;
-      this.toast('検索を中止しました', 'info', 2000);
+      this.toast(tl('検索を中止しました'), 'info', 2000);
     }
   }
 
@@ -826,7 +876,7 @@ class AppState {
     s.sel = { path: f.path, i: h ? f.hits.indexOf(h) : -1 };
     if (s.demo) {
       // ツアー：サンプルの新しい版だけを開ける（ほかはサンプルの結果だけ）
-      if (f.path !== `${SEARCH_SAMPLE_ROOT}\\${TOUR_RIGHT_NAME}`) return this.toast('ツアー用のサンプルです', 'info', 2000);
+      if (f.path !== `${SEARCH_SAMPLE_ROOT}\\${TOUR_RIGHT_NAME}`) return this.toast(tl('ツアー用のサンプルです'), 'info', 2000);
       this.tourPrepare('preview');
     } else {
       await this.openPreview(f.path);
@@ -870,7 +920,7 @@ class AppState {
     const tab: ReviewTab = {
       id: newId('rv'),
       kind: 'reviews',
-      title: 'レビュー一覧',
+      title: tl('レビュー一覧'),
       source: 'pc',
       folder: this.settings.reviewFolder,
       rows: null,
@@ -917,7 +967,7 @@ class AppState {
         const r = rowsFromMarkdown(files);
         if (my !== t.version) return;
         t.rows = frozen(r.rows);
-        if (r.skipped.length) t.note = `このアプリの書き出しではないため、${r.skipped.length} 件のファイルを読み込みませんでした（${r.skipped.slice(0, 3).join('、')}${r.skipped.length > 3 ? ' など' : ''}）`;
+        if (r.skipped.length) t.note = tl('このアプリの書き出しではないため、{length} 件のファイルを読み込みませんでした（{join}{p}）', { length: r.skipped.length, join: r.skipped.slice(0, 3).join('、'), p: r.skipped.length > 3 ? tl(' など') : '' });
       }
     } catch (e) {
       if (my === t.version) t.error = String(e);
@@ -929,7 +979,7 @@ class AppState {
   /** 一覧表の行の文書を開き、そのコメントを選ぶ */
   async openReviewRow(row: ReviewRow) {
     const o = row.open;
-    if (!o) return this.toast('GitLab から開いたファイルは、開き直せません', 'info');
+    if (!o) return this.toast(tl('GitLab から開いたファイルは、開き直せません'), 'info');
     if (o.kind === 'compare') await this.openCompare(o.left, o.right);
     else await this.openPreview(o.path);
     const t = this.active;
@@ -954,7 +1004,7 @@ class AppState {
     this.pushTab({
       id: newId('sel'),
       kind: 'select',
-      title: 'ファイルまたはフォルダの選択',
+      title: tl('ファイルまたはフォルダの選択'),
       left: left || (this.selectedLeft ?? ''),
       right,
       leftReadonly: false,
@@ -971,14 +1021,14 @@ class AppState {
   async runSelect(tab: SelectTab, view?: CompareView): Promise<string | null> {
     const l = tab.left.trim().replace(/^"|"$/g, '');
     const r = tab.right.trim().replace(/^"|"$/g, '');
-    if (!l) return '左側（1 番目）のファイルまたはフォルダを指定してください';
+    if (!l) return tl('左側（1 番目）のファイルまたはフォルダを指定してください');
     const [kl, kr] = await Promise.all([api.pathKind(l), r ? api.pathKind(r) : Promise.resolve('none' as const)]);
-    if (kl === 'none') return '左側（1 番目）のパスが無効です';
-    if (r && kr === 'none') return '右側（2 番目）のパスが無効です';
-    if (r && kl !== kr) return 'ファイルとフォルダは比較できません';
+    if (kl === 'none') return tl('左側（1 番目）のパスが無効です');
+    if (r && kr === 'none') return tl('右側（2 番目）のパスが無効です');
+    if (r && kl !== kr) return tl('ファイルとフォルダは比較できません');
     const id = tab.id;
     if (kl === 'dir') {
-      if (!r) return '右側（2 番目）のフォルダを指定してください';
+      if (!r) return tl('右側（2 番目）のフォルダを指定してください');
       await this.openFolderCompare(l, r, { markdownOnly: tab.filter === 'md', recursive: tab.recursive });
     } else if (!r) {
       await this.openPreview(l);
@@ -1029,8 +1079,8 @@ class AppState {
     t.progress = null;
     // 中身を出している途中の中止は、出せた分の一覧をそのまま残す
     if (t.expanding) t.expanding = false;
-    else if (!t.result) t.error = '比較を中止しました（F5 で比べ直せます）';
-    else this.toast('比較を中止しました', 'info', 2500);
+    else if (!t.result) t.error = tl('比較を中止しました（F5 で比べ直せます）');
+    else this.toast(tl('比較を中止しました'), 'info', 2500);
     t.version++;
   }
 
@@ -1051,7 +1101,7 @@ class AppState {
   async expandGitLabFolders(id: string, rels: string[]) {
     const t = this.tabs.find((x) => x.id === id) as FolderTab | undefined;
     if (!t?.gitlab || !t.result || t.result.complete || t.loading) return;
-    if (t.demo) return this.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
+    if (t.demo) return this.toast(tl('ツアー用のサンプルです（GitLab とは通信しません）'), 'info', 2500);
     const done = new Set(t.expanded ?? []);
     const dirs = t.result.entries.filter((e) => e.isDir && (e.status === 'leftOnly' || e.status === 'rightOnly') && rels.includes(e.relPath) && !done.has(e.relPath));
     if (dirs.length === 0) return;
@@ -1098,7 +1148,7 @@ class AppState {
         if (Date.now() - flushedAt > 1000) flush();
       }
       flush();
-      this.toast(added ? `${added} 件のファイルを一覧に追加しました` : '比べる対象のファイルはありませんでした', 'info', 2500);
+      this.toast(added ? tl('{added} 件のファイルを一覧に追加しました', { added }) : tl('比べる対象のファイルはありませんでした'), 'info', 2500);
     } catch (e) {
       if (job.isCurrent(op)) this.toast(String(e).replace(/^Error: /, ''), 'error');
     } finally {
@@ -1119,7 +1169,7 @@ class AppState {
     const t = this.tabs.find((x) => x.id === id) as FolderTab | undefined;
     if (!t) return;
     // ツアー用のサンプルは比べ直さない（通信しない）
-    if (t.demo) return this.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
+    if (t.demo) return this.toast(tl('ツアー用のサンプルです（GitLab とは通信しません）'), 'info', 2500);
     t.loading = true;
     t.error = '';
     t.progress = null;
@@ -1169,7 +1219,7 @@ class AppState {
   async moveFolderCompare(id: string, rel: string | null) {
     const t = this.tabs.find((x) => x.id === id) as FolderTab | undefined;
     if (!t || t.loading) return;
-    if (t.demo) return this.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
+    if (t.demo) return this.toast(tl('ツアー用のサンプルです（GitLab とは通信しません）'), 'info', 2500);
     if (rel === null && !this.folderCanGoUp(t)) return;
     if (t.gitlab) {
       const g = t.gitlab;
@@ -1263,7 +1313,7 @@ class AppState {
   async closeTab(id: string) {
     const t = this.tabs.find((x) => x.id === id);
     if (!t) return;
-    if (isDocTab(t) && tabDirty(t) && !(await this.confirm('保存せずに閉じますか？', `「${t.title}」の変更は失われます`, '保存せずに閉じる'))) return;
+    if (isDocTab(t) && tabDirty(t) && !(await this.confirm(tl('保存せずに閉じますか？'), tl('「{title}」の変更は失われます', { title: t.title }), tl('保存せずに閉じる')))) return;
     if (isDocTab(t)) this.flushReview(t);
     const idx = this.tabs.findIndex((x) => x.id === id);
     if (idx < 0) return;
@@ -1293,14 +1343,14 @@ class AppState {
       }
       t.picks = {};
       t.version++;
-      return this.toast('ファイルを再読み込みしました', 'success', 2000);
+      return this.toast(tl('ファイルを再読み込みしました'), 'success', 2000);
     }
     if (t.kind === 'gitlab') {
       t.version++;
       return;
     }
     if (t.demo) return;
-    if (tabDirty(t) && !(await this.confirm('保存せずに再読み込みしますか？', '編集した内容は失われます', '再読み込み'))) return;
+    if (tabDirty(t) && !(await this.confirm(tl('保存せずに再読み込みしますか？'), tl('編集した内容は失われます'), tl('再読み込み')))) return;
     if (t.kind === 'compare') {
       if (t.left) t.left = (await this.loadDoc(t.left.path)) ?? t.left;
       if (t.right) t.right = (await this.loadDoc(t.right.path)) ?? t.right;
@@ -1308,7 +1358,7 @@ class AppState {
       t.doc = (await this.loadDoc(t.doc.path)) ?? t.doc;
     }
     t.version++;
-    this.toast('ファイルを再読み込みしました', 'success', 2000);
+    this.toast(tl('ファイルを再読み込みしました'), 'success', 2000);
   }
 
   /** 下のプレビュー差分ペインの表示／非表示を切り替える（テキスト比較は常に表示） */
@@ -1342,7 +1392,7 @@ class AppState {
     const t = this.active;
     if (!isDocTab(t)) return;
     if (!this.settings.editMode) {
-      this.toast('編集モードが無効です（設定 → 一般 → 編集モード）', 'warning');
+      this.toast(tl('編集モードが無効です（設定 → 一般 → 編集モード）'), 'warning');
       return;
     }
     const docs = t.kind === 'preview' ? [t.doc] : [t.left, t.right];
@@ -1351,7 +1401,7 @@ class AppState {
       if (!d || !d.dirty) continue;
       if (isTourPath(d.path)) continue;
       if (isGitlabPath(d.path)) {
-        this.toast('GitLab のファイルは保存できません（読み取り専用）', 'warning');
+        this.toast(tl('GitLab のファイルは保存できません（読み取り専用）'), 'warning');
         continue;
       }
       try {
@@ -1363,8 +1413,8 @@ class AppState {
         this.toast(String(e), 'error', 6000);
       }
     }
-    if (saved) this.toast(`${saved} ファイルを保存しました`, 'success', 2000);
-    else this.toast('保存する変更はありません', 'info', 1800);
+    if (saved) this.toast(tl('{saved} ファイルを保存しました', { saved }), 'success', 2000);
+    else this.toast(tl('保存する変更はありません'), 'info', 1800);
   }
 
   // ------------------------------------------------------------------ ツアー用サンプル
@@ -1396,7 +1446,7 @@ class AppState {
       let t = this.tabs.find((x) => x.kind === 'preview' && x.demo) as PreviewTab | undefined;
       if (!t) {
         const doc = tourDoc(TOUR_RIGHT_NAME, TOUR_RIGHT);
-        t = { id: newId('pv'), kind: 'preview', title: `サンプル：${doc.name}`, doc, pview: 'preview', reviewKey: '', comments: [], diffIndex: -1, diffCount: 0, version: 0, demo: true };
+        t = { id: newId('pv'), kind: 'preview', title: tl('サンプル：{name}', { name: doc.name }), doc, pview: 'preview', reviewKey: '', comments: [], diffIndex: -1, diffCount: 0, version: 0, demo: true };
         this.tabs.push(t);
         ctx.created.push(t.id);
       }
@@ -1409,7 +1459,7 @@ class AppState {
       let t = this.tabs.find((x) => x.kind === 'merge3' && x.demo) as Merge3Tab | undefined;
       if (!t) {
         t = { id: newId('m3'), kind: 'merge3', title: '', mine: tourDoc(TOUR_RIGHT_NAME, TOUR_RIGHT), base: tourDoc(TOUR_LEFT_NAME, TOUR_LEFT), theirs: tourDoc(TOUR_THEIRS_NAME, TOUR_THEIRS), only: true, picks: {}, version: 0, diffIndex: -1, diffCount: 0, demo: true };
-        t.title = `サンプル：${merge3Title(t)}`;
+        t.title = tl('サンプル：{merge3Title}', { merge3Title: merge3Title(t) });
         this.tabs.push(t);
         ctx.created.push(t.id);
       }
@@ -1422,9 +1472,9 @@ class AppState {
       if (!t) {
         const cmp = this.tourCompareTab();
         const doc = `${TOUR_LEFT_NAME} ⇔ ${TOUR_RIGHT_NAME}`;
-        const done = { ...cmp.comments[0], id: newId('c'), status: 'done' as const, response: '推奨と必須を書き分けました', lineStart: 3, lineEnd: 3 };
+        const done = { ...cmp.comments[0], id: newId('c'), status: 'done' as const, response: tl('推奨と必須を書き分けました'), lineStart: 3, lineEnd: 3 };
         const rows: ReviewRow[] = [...cmp.comments, done].map((c) => ({ id: c.id, doc, where: '', open: null, from: '', c }));
-        t = { id: newId('rv'), kind: 'reviews', title: 'サンプル：レビュー一覧', source: 'pc', folder: '', rows, loading: false, error: '', note: '', filter: emptyReviewFilter(), sort: { key: 'doc', desc: false }, version: 0, diffIndex: -1, diffCount: 0, demo: true };
+        t = { id: newId('rv'), kind: 'reviews', title: tl('サンプル：レビュー一覧'), source: 'pc', folder: '', rows, loading: false, error: '', note: '', filter: emptyReviewFilter(), sort: { key: 'doc', desc: false }, version: 0, diffIndex: -1, diffCount: 0, demo: true };
         this.tabs.push(t);
         ctx.created.push(t.id);
       }
@@ -1436,7 +1486,7 @@ class AppState {
       let t = this.tabs.find((x) => x.kind === 'folder' && x.demo) as FolderTab | undefined;
       if (!t) {
         const g: GitLabFolderSpec = { project: SAMPLE_PROJECT, leftRef: 'release/1.0', rightRef: 'develop', path: 'docs' };
-        t = { id: newId('fld'), kind: 'folder', ...gitlabFolderLabels(g), title: 'サンプル：フォルダ比較', result: sampleFolderResult(), loading: false, error: '', selected: 0, show: { identical: true, different: true, leftOnly: true, rightOnly: true }, version: 0, diffIndex: -1, diffCount: 0, extFilter: { mode: 'all', exts: '' }, gitlab: g, demo: true };
+        t = { id: newId('fld'), kind: 'folder', ...gitlabFolderLabels(g), title: tl('サンプル：フォルダ比較'), result: sampleFolderResult(), loading: false, error: '', selected: 0, show: { identical: true, different: true, leftOnly: true, rightOnly: true }, version: 0, diffIndex: -1, diffCount: 0, extFilter: { mode: 'all', exts: '' }, gitlab: g, demo: true };
         this.tabs.push(t);
         ctx.created.push(t.id);
       }
@@ -1482,15 +1532,15 @@ class AppState {
     return {
       id: newId('cmp'),
       kind: 'compare',
-      title: `サンプル：${compareTitle(left, right)}`,
+      title: tl('サンプル：{compareTitle}', { compareTitle: compareTitle(left, right) }),
       left,
       right,
       view: 'side',
       readonly: { left: true, right: true },
       reviewKey: '',
       comments: [
-        comment(0, 'right', at('8GB'), '- メモリ 8GB 以上（推奨）', '推奨と必須の違いを書いてください。'),
-        comment(1, 'right', at('50MB'), '- 1 ファイルの大きさは 50MB まで', '上限を上げた理由はありますか？'),
+        comment(0, 'right', at('8GB'), tl('- メモリ 8GB 以上（推奨）'), tl('推奨と必須の違いを書いてください。')),
+        comment(1, 'right', at('50MB'), tl('- 1 ファイルの大きさは 50MB まで'), tl('上限を上げた理由はありますか？')),
       ],
       diffIndex: -1,
       diffCount: 0,
@@ -1542,7 +1592,7 @@ class AppState {
           this.activate(waiting.id);
         } else {
           await this.openCompare(a, null);
-          this.toast('右側のファイルを指定してください（ドラッグ＆ドロップ／ボタン／エクスプローラーの「比較」）', 'info', 6000);
+          this.toast(tl('右側のファイルを指定してください（ドラッグ＆ドロップ／ボタン／エクスプローラーの「比較」）'), 'info', 6000);
         }
         break;
       }
@@ -1565,7 +1615,7 @@ class AppState {
     // 3 つのファイル：3 者比較（左＝自分・中央＝元・右＝相手。違えば画面で入れ替える）
     if (paths.length === 3 && kinds.every((k) => k === 'file')) {
       await this.openMerge3(paths[0], paths[1], paths[2]);
-      return this.toast('3 者比較で開きました。左・中央・右の並びが違うときは、見出しの［入れ替え］で直せます', 'info', 6000);
+      return this.toast(tl('3 者比較で開きました。左・中央・右の並びが違うときは、見出しの［入れ替え］で直せます'), 'info', 6000);
     }
     if (targetSide !== 'left' && targetSide !== 'right') targetSide = null;
     // 「ファイルまたはフォルダの選択」画面：ドロップした欄（または空いている欄）へ入れる
@@ -1606,7 +1656,7 @@ class AppState {
   async selectLeft(path: string | null) {
     await api.setSelectedLeft(path);
     this.selectedLeft = path;
-    if (path) this.toast(`左側として選択：${basename(path)}（次に「比較」で右側を選びます）`, 'info');
+    if (path) this.toast(tl('左側として選択：{basename}（次に「比較」で右側を選びます）', { basename: basename(path) }), 'info');
   }
 
   async compareWithSelected(path: string) {
@@ -1733,7 +1783,7 @@ class AppState {
     if (t.kind === 'compare' && (!t.left || !t.right)) return;
     api
       .saveReview(t.reviewKey, { version: 1, comments: $state.snapshot(t.comments) as ReviewComment[] })
-      .catch((e) => this.toast(`コメントを保存できません：${e}`, 'error'));
+      .catch((e) => this.toast(tl('コメントを保存できません：{e}', { e }), 'error'));
   }
 
   flushAll() {
@@ -1756,14 +1806,14 @@ class AppState {
 
   /** テキスト比較の差分（左が旧・右が新）を git diff と同じ形の patch で保存する。保存前の編集も含む */
   async exportPatch(t: CompareTab) {
-    if (!t.left || !t.right) return this.toast('左右のファイルを開くと、差分を書き出せます', 'info', 2500);
+    if (!t.left || !t.right) return this.toast(tl('左右のファイルを開くと、差分を書き出せます'), 'info', 2500);
     try {
       const [l, r] = await Promise.all([this.patchSide(t.left), this.patchSide(t.right)]);
       const opts = this.settings.patchBeta;
       const parts = await buildPatch([{ oldPath: l.path, newPath: r.path, old: l.side, new: r.side }], opts);
-      if (!parts.length) return this.toast(opts.eol ? '差異はありません' : '差異はありません（改行コードだけの違いは含めません）', 'info', 2500);
+      if (!parts.length) return this.toast(opts.eol ? tl('差異はありません') : tl('差異はありません（改行コードだけの違いは含めません）'), 'info', 2500);
       const saved = await api.exportPatch(patchFileName(basename(r.path)), parts);
-      if (saved) this.toast(`書き出しました：${saved}`, 'success', 5000);
+      if (saved) this.toast(tl('書き出しました：{saved}', { saved }), 'success', 5000);
     } catch (e) {
       this.toast(String(e), 'error');
     }
@@ -1776,7 +1826,7 @@ class AppState {
   async exportFolderPatch(tab: FolderTab, entries: FolderEntry[]) {
     const r = tab.result;
     if (!r) return;
-    if (tab.gitlab) return this.toast('GitLab のフォルダ比較では書き出せません。ファイルを比較で開いて書き出してください', 'info', 4000);
+    if (tab.gitlab) return this.toast(tl('GitLab のフォルダ比較では書き出せません。ファイルを比較で開いて書き出してください'), 'info', 4000);
     const list = entries.filter((e) => !e.isDir && (e.status === 'different' || e.status === 'leftOnly' || e.status === 'rightOnly')).map((e) => ({ relPath: e.relPath, status: e.status }));
     const join = (root: string, rel: string) => root.replace(/[\\/]+$/, '') + '\\' + rel.replace(/\//g, '\\');
     const skipped: string[] = [];
@@ -1796,13 +1846,13 @@ class AppState {
         }
       }
     }
-    const note = () => (skipped.length ? `。読めなかった ${skipped.length} 件（大きすぎるなど）は含めていません` : '');
-    const log = () => void (skipped.length && api.writeLog('patch の書き出し', `読めなかったもの：${skipped.join(', ')}`));
+    const note = () => (skipped.length ? tl('。読めなかった {length} 件（大きすぎるなど）は含めていません', { length: skipped.length }) : '');
+    const log = () => void (skipped.length && api.writeLog('patch の書き出し', tl('読めなかったもの：{join}', { join: skipped.join(', ') })));
     if (list.length === 0) {
       log();
-      return this.toast(`書き出す差異がありません${note()}`, skipped.length ? 'warning' : 'info', skipped.length ? 5000 : 1500);
+      return this.toast(tl('書き出す差異がありません{note}', { note: note() }), skipped.length ? 'warning' : 'info', skipped.length ? 5000 : 1500);
     }
-    if (list.length > 50) this.toast(`${list.length} 件のファイルを読んでいます…`, 'info', 2500);
+    if (list.length > 50) this.toast(tl('{length} 件のファイルを読んでいます…', { length: list.length }), 'info', 2500);
     const read = async (path: string): Promise<PatchSide> => {
       const [doc, bytes] = await Promise.all([api.readTextFile(path), api.readFileBytes(path)]);
       return { text: doc.binary ? null : doc.text, encoding: doc.encoding, bom: doc.bom, bytes };
@@ -1823,11 +1873,11 @@ class AppState {
       const parts = await buildPatch(files, opts);
       if (!parts.length) {
         log();
-        return this.toast(`書き出す差異がありません${opts.eol ? '' : '（改行コードだけの違いは含めません）'}${note()}`, skipped.length ? 'warning' : 'info', skipped.length ? 5000 : 3000);
+        return this.toast(tl('書き出す差異がありません{p}{note}', { p: opts.eol ? '' : tl('（改行コードだけの違いは含めません）'), note: note() }), skipped.length ? 'warning' : 'info', skipped.length ? 5000 : 3000);
       }
       const saved = await api.exportPatch(patchFileName(basename(tab.right.replace(/[\\/]+$/, '')) || 'folder'), parts);
       if (!saved) return;
-      this.toast(`書き出しました（${patchFileCount(parts)} ファイル）：${saved}${note()}`, skipped.length ? 'warning' : 'success', 6000);
+      this.toast(tl('書き出しました（{patchFileCount} ファイル）：{saved}{note}', { patchFileCount: patchFileCount(parts), saved, note: note() }), skipped.length ? 'warning' : 'success', 6000);
       log();
     } catch (e) {
       this.toast(String(e), 'error');
@@ -1844,14 +1894,14 @@ class AppState {
     });
     if (toClipboard) {
       await navigator.clipboard.writeText(md);
-      this.toast('コメント一覧（Markdown）をクリップボードにコピーしました', 'success');
+      this.toast(tl('コメント一覧（Markdown）をクリップボードにコピーしました'), 'success');
       return;
     }
     try {
       const docPath = t.kind === 'preview' ? t.doc.path : (t.right ?? t.left)?.path;
       const dir = this.settings.reviewFolder || (docPath && !isGitlabPath(docPath) && !isTourPath(docPath) ? dirname(docPath) : '');
       const saved = await api.exportMarkdown(exportFileName(t.kind === 'preview' ? t.doc.name : t.title), md, dir || null);
-      if (saved) this.toast(`書き出しました：${saved}`, 'success', 5000);
+      if (saved) this.toast(tl('書き出しました：{saved}', { saved }), 'success', 5000);
     } catch (e) {
       this.toast(String(e), 'error');
     }
@@ -1910,14 +1960,14 @@ class AppState {
   /** レビュー md を読み、コメントへ取り込む（同じ指摘は状態と対応内容を更新） */
   async importReviewFile(t: DocTab, path: string, side: 'left' | 'right' = this.settings.reviewImportSide) {
     const target = this.importTarget(t, side);
-    if (!target) return this.toast('取り込み先の文書が開かれていません', 'warning');
+    if (!target) return this.toast(tl('取り込み先の文書が開かれていません'), 'warning');
     let md: string;
     try {
       md = (await api.readTextFile(path)).text;
     } catch (e) {
-      return this.toast(`読み込めません：${e}`, 'error');
+      return this.toast(tl('読み込めません：{e}', { e: String(e) }), 'error');
     }
-    if (!looksLikeReviewMarkdown(md)) return this.toast('このアプリで書き出したコメント一覧ではありません', 'warning', 5000);
+    if (!looksLikeReviewMarkdown(md)) return this.toast(tl('このアプリで書き出したコメント一覧ではありません'), 'warning', 5000);
     const parsed = parseReviewMarkdown(md);
     const live = this.tabs.find((x) => x.id === t.id);
     if (!isDocTab(live)) return;
@@ -1929,11 +1979,11 @@ class AppState {
     this.dismissReviewOffer(t.id);
     this.saveReviewSoon(live);
     this.setPane('right', true);
-    if (r.added + r.updated === 0) return this.toast('新しい指摘や、状態・対応の変更はありませんでした', 'info', 5000);
-    const sideText = target.side === 'single' ? '' : target.side === 'left' ? '（左・旧へ）' : '（右・新へ）';
-    const parts = [`追加 ${r.added} 件${sideText}`, `更新 ${r.updated} 件`];
-    if (r.notFound) parts.push(`位置が見つからず元の行に付けた ${r.notFound} 件`);
-    this.toast(`過去の指摘を取り込みました：${parts.join('・')}`, 'success', 6000);
+    if (r.added + r.updated === 0) return this.toast(tl('新しい指摘や、状態・対応の変更はありませんでした'), 'info', 5000);
+    const sideText = target.side === 'single' ? '' : target.side === 'left' ? tl('（左・旧へ）') : tl('（右・新へ）');
+    const parts = [tl('追加 {added} 件{sideText}', { added: r.added, sideText }), tl('更新 {updated} 件', { updated: r.updated })];
+    if (r.notFound) parts.push(tl('位置が見つからず元の行に付けた {notFound} 件', { notFound: r.notFound }));
+    this.toast(tl('過去の指摘を取り込みました：{join}', { join: parts.join(tl('・')) }), 'success', 6000);
   }
 
   /**
@@ -1972,7 +2022,7 @@ class AppState {
 
   /** ファイルを選んで取り込む */
   async pickAndImportReview(t: DocTab, side?: 'left' | 'right') {
-    const [p] = await api.pickPaths(false, false, '取り込むコメント一覧（レビュー md）を選択');
+    const [p] = await api.pickPaths(false, false, tl('取り込むコメント一覧（レビュー md）を選択'));
     if (p) await this.importReviewFile(t, p, side);
   }
 
@@ -2001,7 +2051,7 @@ function sampleGitLabTab(): GitLabTab {
   return {
     id: newId('gl'),
     kind: 'gitlab',
-    title: 'サンプル：GitLab',
+    title: tl('サンプル：GitLab'),
     version: 0,
     diffIndex: -1,
     diffCount: 0,
@@ -2032,7 +2082,7 @@ function sampleGitLabTab(): GitLabTab {
 
 function merge3Title(t: Merge3Tab): string {
   const name = t.base?.name ?? t.mine?.name ?? t.theirs?.name;
-  return name ? `3 者比較：${name}` : '3 者比較';
+  return name ? tl('3 者比較：{name}', { name }) : tl('3 者比較');
 }
 
 function tourDoc(name: string, text: string): DocState {
@@ -2055,8 +2105,8 @@ export function tabDirty(t: Tab): boolean {
 }
 
 export function compareTitle(l: DocState | null, r: DocState | null): string {
-  if (l && r) return l.name === r.name ? `${l.name}（比較）` : `${l.name} ⇔ ${r.name}`;
-  return `${(l ?? r)?.name ?? '新しい比較'}（右側を指定）`;
+  if (l && r) return l.name === r.name ? tl('{name}（比較）', { name: l.name }) : `${l.name} ⇔ ${r.name}`;
+  return tl('{p}（右側を指定）', { p: (l ?? r)?.name ?? tl('新しい比較') });
 }
 
 export const app = new AppState();

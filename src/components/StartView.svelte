@@ -9,6 +9,7 @@
   import { app } from '../lib/state/app.svelte';
   import type { RecentItem } from '../lib/settings';
   import Icon from './Icon.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let { onOpenFiles, onCompareFiles }: { onOpenFiles: () => void; onCompareFiles: () => void } = $props();
 
@@ -19,16 +20,16 @@
   }
   const ago = (at: number) => {
     const m = Math.round((Date.now() - at) / 60000);
-    if (m < 60) return `${Math.max(1, m)} 分前`;
+    if (m < 60) return tl('{max} 分前', { max: Math.max(1, m) });
     const h = Math.round(m / 60);
-    if (h < 24) return `${h} 時間前`;
-    return `${Math.round(h / 24)} 日前`;
+    if (h < 24) return tl('{h} 時間前', { h });
+    return tl('{round} 日前', { round: Math.round(h / 24) });
   };
 
   async function compareFolders() {
-    const a = await api.pickPaths(true, false, '左側（旧）のフォルダを選択');
+    const a = await api.pickPaths(true, false, tl('左側（旧）のフォルダを選択'));
     if (!a[0]) return;
-    const b = await api.pickPaths(true, false, '右側（新）のフォルダを選択');
+    const b = await api.pickPaths(true, false, tl('右側（新）のフォルダを選択'));
     if (b[0]) app.openFolderCompare(a[0], b[0]);
   }
 
@@ -58,45 +59,45 @@
         <img src="/app-icon.svg" alt="" width="56" height="56" />
         <div>
           <h1>EasyMarkdownReview</h1>
-          <p class="muted">Markdown を見た目のまま比較して、レビューコメントを付ける</p>
+          <p class="muted">{tl('Markdown を見た目のまま比較して、レビューコメントを付ける')}</p>
         </div>
       </div>
 
       <div class="cards">
         <button class="act" onclick={onOpenFiles}>
           <Icon name="book" size={26} />
-          <strong>読む</strong>
-          <span class="muted">1 つの Markdown をプレビュー</span>
+          <strong>{tl('読む')}</strong>
+          <span class="muted">{tl('1 つの Markdown をプレビュー')}</span>
         </button>
         <button class="act" onclick={onCompareFiles}>
           <Icon name="compare" size={26} />
-          <strong>2 つのファイルを比較</strong>
-          <span class="muted">違いを赤字・取消線で表示</span>
+          <strong>{tl('2 つのファイルを比較')}</strong>
+          <span class="muted">{tl('違いを赤字・取消線で表示')}</span>
         </button>
         <button class="act" onclick={compareFolders}>
           <Icon name="folderCompare" size={26} />
-          <strong>2 つのフォルダを比較</strong>
-          <span class="muted">変わったファイルを一覧に</span>
+          <strong>{tl('2 つのフォルダを比較')}</strong>
+          <span class="muted">{tl('変わったファイルを一覧に')}</span>
         </button>
         <button class="act" onclick={() => app.openGitLab()}>
           <Icon name="branch" size={26} />
-          <strong>GitLab の資料を比較</strong>
-          <span class="muted">コミットどうし・マージリクエスト</span>
+          <strong>{tl('GitLab の資料を比較')}</strong>
+          <span class="muted">{tl('コミットどうし・マージリクエスト')}</span>
         </button>
       </div>
 
       <div class="drop">
         <Icon name="fileMd" size={20} />
-        <span>ここへドラッグ＆ドロップ：1 つならプレビュー、2 つなら比較</span>
+        <span>{tl('ここへドラッグ＆ドロップ：1 つならプレビュー、2 つなら比較')}</span>
       </div>
 
       <button class="first" onclick={() => (app.overlay = 'help')}>
-        <Icon name="help" size={18} />はじめての方へ：使い方と画面ツアー<Icon name="chevronRight" size={14} />
+        <Icon name="help" size={18} />{tl('はじめての方へ：使い方と画面ツアー')}<Icon name="chevronRight" size={14} />
       </button>
     </section>
 
     <section class="recentcol">
-      <h2>最近使った項目</h2>
+      <h2>{tl('最近使った項目')}</h2>
       <div class="box" bind:this={box} class:all={showAll}>
         {#if recent.length}
           <ul class="recent">
@@ -113,20 +114,20 @@
               </li>
             {/each}
             {#if hidden > 0}
-              <li><button class="more" onclick={() => (showAll = true)}>ほか {hidden} 件を表示</button></li>
+              <li><button class="more" onclick={() => (showAll = true)}>{tl('ほか {hidden} 件を表示', { hidden })}</button></li>
             {:else if showAll && recent.length > fit}
-              <li><button class="more" onclick={() => (showAll = false)}>たたむ</button></li>
+              <li><button class="more" onclick={() => (showAll = false)}>{tl('たたむ')}</button></li>
             {/if}
           </ul>
         {:else}
-          <div class="empty muted">開いたファイルがここに並びます</div>
+          <div class="empty muted">{tl('開いたファイルがここに並びます')}</div>
         {/if}
       </div>
     </section>
   </div>
 
   <p class="keys muted">
-    <kbd>Alt</kbd>+<kbd>↓</kbd> 次の差分　<kbd>Ctrl</kbd>+<kbd>M</kbd> コメント　<kbd>Ctrl</kbd>+<kbd>F</kbd> 検索　<kbd>Ctrl</kbd>+ホイール 文字サイズ　<kbd>F1</kbd> 使い方
+    <kbd>Alt</kbd>+<kbd>↓</kbd> {tl('次の差分')}　<kbd>Ctrl</kbd>+<kbd>M</kbd> {tl('コメント')}　<kbd>Ctrl</kbd>+<kbd>F</kbd> {tl('検索')}　<kbd>Ctrl</kbd>{tl('+ホイール 文字サイズ')}　<kbd>F1</kbd> {tl('使い方')}
   </p>
 </div>
 

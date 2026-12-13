@@ -34,6 +34,7 @@
   import HelpView from './components/HelpView.svelte';
   import Tour from './components/Tour.svelte';
   import Icon from './components/Icon.svelte';
+  import { tl } from './lib/i18n.svelte';
 
   let toolbar = $state<Toolbar>(null!);
   let findbar = $state<FindDialog | null>(null);
@@ -77,7 +78,7 @@
     if (!isDocTab(t)) return;
     const a = app.controller()?.commentAtCursor?.();
     if (a) app.openCommentDialog(t.id, a);
-    else app.toast('コメントする位置を本文でクリックしてから実行してください', 'info');
+    else app.toast(tl('コメントする位置を本文でクリックしてから実行してください'), 'info');
   }
 
   function zoomTarget(target?: EventTarget | null): 'code' | 'preview' {
@@ -113,7 +114,7 @@
   }
 
   async function openPreviewFiles() {
-    const p = await api.pickPaths(false, true, 'プレビューで開く Markdown ファイル（複数選択で比較）');
+    const p = await api.pickPaths(false, true, tl('プレビューで開く Markdown ファイル（複数選択で比較）'));
     if (p.length >= 2) await app.openCompare(p[0], p[1]);
     else if (p[0]) await app.openPreview(p[0]);
   }
@@ -216,7 +217,7 @@
       if (app.findMode !== 'none') findbar?.find(e.shiftKey ? -1 : 1);
       else if (app.lastFind?.text && isDocTab(app.active)) {
         const r = app.controller()?.find?.(app.lastFind, e.shiftKey ? -1 : 1);
-        if (r && r.total === 0) app.toast(`「${app.lastFind.text}」は見つかりません`, 'info', 2000);
+        if (r && r.total === 0) app.toast(tl('「{text}」は見つかりません', { text: app.lastFind.text }), 'info', 2000);
       } else openFind(false);
       return;
     }
@@ -387,7 +388,7 @@
         } catch {
           /* noop */
         }
-        app.toast(`外部への通信をブロックしました${host ? `（${host}）` : ''}`, 'warning');
+        app.toast(tl('外部への通信をブロックしました{p}', { p: host ? `（${host}）` : '' }), 'warning');
       }
     };
     const onOpenExternal = (e: Event) => {
@@ -448,7 +449,7 @@
         unlisten.push(
           await getCurrentWindow().onCloseRequested(async (ev) => {
             const dirty = app.tabs.filter(tabDirty);
-            if (dirty.length && !(await app.confirm('保存せずに終了しますか？', `次の変更は失われます：${dirty.map((t) => t.title).join('、')}`, '保存せずに終了'))) {
+            if (dirty.length && !(await app.confirm(tl('保存せずに終了しますか？'), tl('次の変更は失われます：{join}', { join: dirty.map((t) => t.title).join('、') }), tl('保存せずに終了')))) {
               ev.preventDefault();
               return;
             }
@@ -534,7 +535,7 @@
           {#if app.leftView === 'search'}<SearchPanel />{/if}
         </div>
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        {#if panes.left.dock}<div class="splitter" title="ドラッグで幅を変更" onpointerdown={(e) => startResize(e, 'left')}></div>{/if}
+        {#if panes.left.dock}<div class="splitter" title={tl('ドラッグで幅を変更')} onpointerdown={(e) => startResize(e, 'left')}></div>{/if}
       {/if}
       <!-- 重ねて出したパネルは、中央を押すと閉じる -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -574,7 +575,7 @@
       </div>
       {#if panes.right.on}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        {#if panes.right.dock}<div class="splitter" title="ドラッグで幅を変更" onpointerdown={(e) => startResize(e, 'right')}></div>{/if}
+        {#if panes.right.dock}<div class="splitter" title={tl('ドラッグで幅を変更')} onpointerdown={(e) => startResize(e, 'right')}></div>{/if}
         <div class="col right" class:over={!panes.right.dock} style="width:{app.settings.rightPanelWidth}px"><CommentsPanel /></div>
       {/if}
     </div>
@@ -594,8 +595,8 @@
       <div class="card">
         <Icon name="fileMd" size={28} />
         <div>
-          <strong>ドロップして開く</strong>
-          <span>1 ファイル＝プレビュー ／ 2 ファイル＝比較 ／ 2 フォルダ＝フォルダ比較{app.active?.kind === 'compare' ? ' ／ 左右の見出しへドロップ＝その側を入れ替え' : ''}</span>
+          <strong>{tl('ドロップして開く')}</strong>
+          <span>{tl('1 ファイル＝プレビュー ／ 2 ファイル＝比較 ／ 2 フォルダ＝フォルダ比較{p}', { p: app.active?.kind === 'compare' ? tl(' ／ 左右の見出しへドロップ＝その側を入れ替え') : '' })}</span>
         </div>
       </div>
     </div>
@@ -605,12 +606,12 @@
     <div class="teach card" role="status">
       <Icon name="sparkle" size={20} />
       <div>
-        <strong>はじめての方へ</strong>
-        <p>3 ステップの使い方と、画面を順番に案内するツアーがあります。</p>
+        <strong>{tl('はじめての方へ')}</strong>
+        <p>{tl('3 ステップの使い方と、画面を順番に案内するツアーがあります。')}</p>
         <div class="row">
-          <button class="btn primary small" onclick={() => (app.tourStep = 0)}>ツアーを開始</button>
-          <button class="btn small" onclick={() => (app.overlay = 'help')}>使い方を見る</button>
-          <button class="btn subtle small" onclick={() => app.update('helpSeen', true)}>閉じる</button>
+          <button class="btn primary small" onclick={() => (app.tourStep = 0)}>{tl('ツアーを開始')}</button>
+          <button class="btn small" onclick={() => (app.overlay = 'help')}>{tl('使い方を見る')}</button>
+          <button class="btn subtle small" onclick={() => app.update('helpSeen', true)}>{tl('閉じる')}</button>
         </div>
       </div>
     </div>
@@ -646,19 +647,19 @@
   {#if app.goToLineOpen}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="scrim" onmousedown={(e) => e.target === e.currentTarget && (app.goToLineOpen = false)}>
-      <div class="goto card" role="dialog" aria-label="指定行へ移動">
-        <strong>指定行へ移動</strong>
+      <div class="goto card" role="dialog" aria-label={tl('指定行へ移動')}>
+        <strong>{tl('指定行へ移動')}</strong>
         <!-- svelte-ignore a11y_autofocus -->
         <input
           class="input"
           type="number"
           min="1"
-          placeholder="行番号"
+          placeholder={tl('行番号')}
           autofocus
           bind:value={gotoValue}
           onkeydown={(e) => (e.key === 'Enter' ? goToLine() : e.key === 'Escape' && (app.goToLineOpen = false))}
         />
-        <button class="btn primary" onclick={goToLine}>移動</button>
+        <button class="btn primary" onclick={goToLine}>{tl('移動')}</button>
       </div>
     </div>
   {/if}

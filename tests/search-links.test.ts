@@ -106,8 +106,8 @@ describe('フォルダの中の検索（画面側）', () => {
 
   it('メニュー・ショートカット・ツアーから開ける', () => {
     const menu = readFileSync('src/components/MenuBar.svelte', 'utf8') as string;
-    expect(menu).toContain("label: 'フォルダの中を検索…', shortcut: 'Ctrl+Shift+F'");
-    expect(menu).toContain("label: '3 者比較（元・自分・相手）…'");
+    expect(menu).toContain("label: tl('フォルダの中を検索…'), shortcut: 'Ctrl+Shift+F'");
+    expect(menu).toContain("label: tl('3 者比較（元・自分・相手）…')");
     expect(readFileSync('src/App.svelte', 'utf8') as string).toContain("if (lower === 'f') return (handled(), app.openSearch());");
     const tour = readFileSync('src/components/Tour.svelte', 'utf8') as string;
     expect(tour).toContain('[data-tour="search"]');

@@ -11,6 +11,7 @@
   import FileFilterBar from './FileFilterBar.svelte';
   import Icon from './Icon.svelte';
   import LeftViews from './LeftViews.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   const ROW_H = 28;
 
@@ -100,7 +101,7 @@
   }
 
   async function pickRoot() {
-    const p = await api.pickPaths(true, false, 'ツリーに表示するフォルダを選択');
+    const p = await api.pickPaths(true, false, tl('ツリーに表示するフォルダを選択'));
     if (p[0]) app.update('treeRoot', p[0]);
   }
 
@@ -124,33 +125,33 @@
     const waiting = t?.kind === 'compare';
     const items = e.isDir
       ? [
-          { label: 'このフォルダをツリーの最上位にする', icon: 'folderOpen' as const, action: () => app.update('treeRoot', e.path) },
-          { label: 'このフォルダの中を検索', icon: 'search' as const, action: () => app.openSearch(e.path) },
+          { label: tl('このフォルダをツリーの最上位にする'), icon: 'folderOpen' as const, action: () => app.update('treeRoot', e.path) },
+          { label: tl('このフォルダの中を検索'), icon: 'search' as const, action: () => app.openSearch(e.path) },
           { separator: true },
-          { label: '左側として選択', icon: 'left' as const, action: () => app.selectLeft(e.path) },
+          { label: tl('左側として選択'), icon: 'left' as const, action: () => app.selectLeft(e.path) },
           {
-            label: left && left !== e.path ? `比較（左：${basename(left)}）` : '比較…',
+            label: left && left !== e.path ? tl('比較（左：{basename}）', { basename: basename(left) }) : tl('比較…'),
             icon: 'folderCompare' as const,
             action: () => app.compareWithSelected(e.path),
           },
           { separator: true },
-          { label: 'エクスプローラーで表示', icon: 'external' as const, action: () => api.revealInExplorer(e.path) },
-          { label: 'パスをコピー', icon: 'copy' as const, action: () => navigator.clipboard.writeText(e.path) },
+          { label: tl('エクスプローラーで表示'), icon: 'external' as const, action: () => api.revealInExplorer(e.path) },
+          { label: tl('パスをコピー'), icon: 'copy' as const, action: () => navigator.clipboard.writeText(e.path) },
         ]
       : [
-          { label: 'プレビューで開く', icon: 'book' as const, shortcut: 'Enter', action: () => app.openPreview(e.path) },
+          { label: tl('プレビューで開く'), icon: 'book' as const, shortcut: 'Enter', action: () => app.openPreview(e.path) },
           { separator: true },
-          { label: '左側として選択', icon: 'left' as const, action: () => app.selectLeft(e.path) },
+          { label: tl('左側として選択'), icon: 'left' as const, action: () => app.selectLeft(e.path) },
           {
-            label: left && left !== e.path ? `比較（左：${basename(left)}）` : '比較…',
+            label: left && left !== e.path ? tl('比較（左：{basename}）', { basename: basename(left) }) : tl('比較…'),
             icon: 'compare' as const,
             action: () => app.compareWithSelected(e.path),
           },
-          { label: '現在の比較の左側に設定', icon: 'copyLeft' as const, disabled: !waiting, action: () => t?.kind === 'compare' && app.setCompareSide(t, 'left', e.path) },
-          { label: '現在の比較の右側に設定', icon: 'copyRight' as const, disabled: !waiting, action: () => t?.kind === 'compare' && app.setCompareSide(t, 'right', e.path) },
+          { label: tl('現在の比較の左側に設定'), icon: 'copyLeft' as const, disabled: !waiting, action: () => t?.kind === 'compare' && app.setCompareSide(t, 'left', e.path) },
+          { label: tl('現在の比較の右側に設定'), icon: 'copyRight' as const, disabled: !waiting, action: () => t?.kind === 'compare' && app.setCompareSide(t, 'right', e.path) },
           { separator: true },
-          { label: 'エクスプローラーで表示', icon: 'external' as const, action: () => api.revealInExplorer(e.path) },
-          { label: 'パスをコピー', icon: 'copy' as const, action: () => navigator.clipboard.writeText(e.path) },
+          { label: tl('エクスプローラーで表示'), icon: 'external' as const, action: () => api.revealInExplorer(e.path) },
+          { label: tl('パスをコピー'), icon: 'copy' as const, action: () => navigator.clipboard.writeText(e.path) },
         ];
     app.openMenu(ev.clientX, ev.clientY, items);
   }
@@ -208,26 +209,26 @@
   }
 </script>
 
-<nav class="tree" data-tour="tree" aria-label="フォルダツリー">
+<nav class="tree" data-tour="tree" aria-label={tl('フォルダツリー')}>
   <header>
     <LeftViews />
     <span class="sp"></span>
-    <button class="btn subtle icon small" title="フォルダを開く" onclick={pickRoot}><Icon name="folderOpen" size={16} /></button>
-    <button class="btn subtle icon small" title="最新の情報に更新" onclick={refreshAll} disabled={!root}><Icon name="refresh" size={16} /></button>
-    <button class="btn subtle icon small" title="閉じる (Ctrl+B)" onclick={() => app.setPane('left', false)}><Icon name="close" size={16} /></button>
+    <button class="btn subtle icon small" title={tl('フォルダを開く')} onclick={pickRoot}><Icon name="folderOpen" size={16} /></button>
+    <button class="btn subtle icon small" title={tl('最新の情報に更新')} onclick={refreshAll} disabled={!root}><Icon name="refresh" size={16} /></button>
+    <button class="btn subtle icon small" title={tl('閉じる (Ctrl+B)')} onclick={() => app.setPane('left', false)}><Icon name="close" size={16} /></button>
   </header>
   <div data-tour="tree-filter"><FileFilterBar idPrefix="tree" {ext} bind:name={nameQuery} onExt={(f: ExtFilter) => app.update('treeFilter', f)} /></div>
 
   {#if !root}
     <div class="empty">
       <Icon name="folderOpen" size={32} />
-      <p class="muted">Markdown 資料のあるフォルダを開くと、ここに一覧が表示されます。</p>
-      <button class="btn primary" onclick={pickRoot}><Icon name="folderOpen" size={16} />フォルダを開く</button>
-      <p class="muted small">フォルダをウィンドウへドラッグ＆ドロップしても開けます。</p>
+      <p class="muted">{tl('Markdown 資料のあるフォルダを開くと、ここに一覧が表示されます。')}</p>
+      <button class="btn primary" onclick={pickRoot}><Icon name="folderOpen" size={16} />{tl('フォルダを開く')}</button>
+      <p class="muted small">{tl('フォルダをウィンドウへドラッグ＆ドロップしても開けます。')}</p>
     </div>
   {:else}
     <div class="crumb" title={root}>
-      <button class="btn subtle icon small" title="親フォルダへ" onclick={goUp}><Icon name="up" size={14} /></button>
+      <button class="btn subtle icon small" title={tl('親フォルダへ')} onclick={goUp}><Icon name="up" size={14} /></button>
       <span class="path">{basename(root) || root}</span>
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -241,11 +242,11 @@
       onkeydown={onKey}
     >
       {#if loading[root] && !children[root]}
-        <div class="muted pad">読み込み中…</div>
+        <div class="muted pad">{tl('読み込み中…')}</div>
       {:else if errors[root]}
         <div class="err pad">{errors[root]}</div>
       {:else if rows.length === 0}
-        <div class="muted pad">{nameQuery.trim() ? '名前に一致するファイルがありません' : ext.mode === 'md' ? 'Markdown ファイルがありません' : '条件に合うファイルがありません'}</div>
+        <div class="muted pad">{nameQuery.trim() ? tl('名前に一致するファイルがありません') : ext.mode === 'md' ? tl('Markdown ファイルがありません') : tl('条件に合うファイルがありません')}</div>
       {/if}
       <div class="spacer" style="height:{rows.length * ROW_H}px">
         {#each rows.slice(start, end) as r, k (r.e.path)}
@@ -280,7 +281,7 @@
             {/if}
             <span class="name">{r.e.name}</span>
             {#if loading[r.e.path]}<span class="muted small">…</span>{/if}
-            {#if app.selectedLeft === r.e.path}<span class="tag" title="左側として選択中">左</span>{/if}
+            {#if app.selectedLeft === r.e.path}<span class="tag" title={tl('左側として選択中')}>{tl('左')}</span>{/if}
           </div>
         {/each}
       </div>

@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { api, type ServerData } from '../lib/api';
   import { app } from '../lib/state/app.svelte';
-  import { DEFAULT_CATEGORIES, DEFAULT_FONTS, DEFAULT_FONT_SIZES, FONT_CHOICES, type Category } from '../lib/settings';
+  import { defaultCategories, DEFAULT_FONTS, DEFAULT_FONT_SIZES, FONT_CHOICES, type Category } from '../lib/settings';
   import { openGitPage } from '../lib/git';
   import { MERMAID_VERSION, clearMermaidCache } from '../lib/mermaid/engine';
   import { blockedRequests } from '../lib/security/netguard';
@@ -13,16 +13,17 @@
   import SettingsArt from './SettingsArt.svelte';
   import { COMMA_LIMIT_RANGE, parseDictionary, SENTENCE_LENGTH_RANGE } from '../lib/notation';
   import { basename } from '../lib/api';
+  import { i18n, tl } from '../lib/i18n.svelte';
 
-  const NOTATION_SWITCHES = [
-    { k: 'variants', label: '表記ゆれ', sub: '「サーバ」と「サーバー」が混ざっていれば、多い方に揃える' },
-    { k: 'punctuation', label: '句読点のゆれ', sub: '「、」と「，」など、句読点の書き方が混ざっているとき' },
-    { k: 'fullwidthAlnum', label: '全角英数字', sub: '「ＡＢＣ１２３」を半角に' },
-    { k: 'halfwidthKana', label: '半角カナ', sub: '「ｶﾀｶﾅ」を全角に' },
-    { k: 'links', label: 'リンクと画像の切れ', sub: 'リンク先のファイル・画像・見出しが無いとき（PC の中だけ見る）' },
-    { k: 'style', label: '文体の混在', sub: '「です・ます」と「だ・である」が混ざっていれば、少ない方を出す' },
-    { k: 'readability', label: '読みにくい文', sub: '長い文・読点の多い文・二重否定（ないわけではない など）' },
-  ] as const;
+  const NOTATION_SWITCHES = $derived([
+    { k: 'variants', label: tl('表記ゆれ'), sub: tl('「サーバ」と「サーバー」が混ざっていれば、多い方に揃える') },
+    { k: 'punctuation', label: tl('句読点のゆれ'), sub: tl('「、」と「，」など、句読点の書き方が混ざっているとき') },
+    { k: 'fullwidthAlnum', label: tl('全角英数字'), sub: tl('「ＡＢＣ１２３」を半角に') },
+    { k: 'halfwidthKana', label: tl('半角カナ'), sub: tl('「ｶﾀｶﾅ」を全角に') },
+    { k: 'links', label: tl('リンクと画像の切れ'), sub: tl('リンク先のファイル・画像・見出しが無いとき（PC の中だけ見る）') },
+    { k: 'style', label: tl('文体の混在'), sub: tl('「です・ます」と「だ・である」が混ざっていれば、少ない方を出す') },
+    { k: 'readability', label: tl('読みにくい文'), sub: tl('長い文・読点の多い文・二重否定（ないわけではない など）') },
+  ] as const);
 
   /** 読みにくい文の決まり（字数・読点の数） */
   function setLimit(k: 'sentenceLength' | 'commaLimit', v: number) {
@@ -33,20 +34,20 @@
 
   let { initialSection = 'general' }: { initialSection?: string } = $props();
 
-  const sections = [
-    { id: 'general', label: '一般', icon: 'user' },
-    { id: 'categories', label: 'コメント分類', icon: 'tag' },
-    { id: 'reviews', label: '過去の指摘', icon: 'import' },
-    { id: 'notation', label: '表記チェック', icon: 'notation' },
-    { id: 'display', label: '表示・フォント', icon: 'font' },
-    { id: 'compare', label: '比較', icon: 'compare' },
+  const sections = $derived([
+    { id: 'general', label: tl('一般'), icon: 'user' },
+    { id: 'categories', label: tl('コメント分類'), icon: 'tag' },
+    { id: 'reviews', label: tl('過去の指摘'), icon: 'import' },
+    { id: 'notation', label: tl('表記チェック'), icon: 'notation' },
+    { id: 'display', label: tl('表示・フォント'), icon: 'font' },
+    { id: 'compare', label: tl('比較'), icon: 'compare' },
     { id: 'patch', label: 'patch', icon: 'export' },
-    { id: 'mermaid', label: 'Mermaid 図', icon: 'diagram' },
-    { id: 'server', label: 'サーバーデータ', icon: 'database' },
-    { id: 'windows', label: 'Windows 連携', icon: 'windows' },
-    { id: 'security', label: 'セキュリティ', icon: 'shield' },
-    { id: 'about', label: 'バージョン情報', icon: 'info' },
-  ] as const;
+    { id: 'mermaid', label: tl('Mermaid 図'), icon: 'diagram' },
+    { id: 'server', label: tl('サーバーデータ'), icon: 'database' },
+    { id: 'windows', label: tl('Windows 連携'), icon: 'windows' },
+    { id: 'security', label: tl('セキュリティ'), icon: 'shield' },
+    { id: 'about', label: tl('バージョン情報'), icon: 'info' },
+  ] as const);
 
   let current = $state<string>('general');
   let info = $state<AppInfo | null>(null);
@@ -80,14 +81,14 @@
   }
   async function checkGit(retry: boolean) {
     git = await api.gitlabGitStatus(retry).catch(() => null);
-    if (retry && git) app.toast(git.usable ? 'Git を使えます' : 'Git が見つかりません', git.usable ? 'success' : 'warning', 3000);
+    if (retry && git) app.toast(git.usable ? tl('Git を使えます') : tl('Git が見つかりません'), git.usable ? 'success' : 'warning', 3000);
   }
   /** id が null なら、キャッシュも含めてすべて消す */
   async function deleteServer(id: string | null) {
     try {
       let n = await api.gitlabServerDataDelete(id);
       if (id === null) n += await api.gitlabCacheClear();
-      app.toast(`サーバーデータを削除しました（${mb(n)}）`, 'success', 3000);
+      app.toast(tl('サーバーデータを削除しました（{mb}）', { mb: mb(n) }), 'success', 3000);
     } catch (e) {
       app.toast(String(e), 'error');
     }
@@ -100,7 +101,7 @@
     try {
       const n = await api.gitlabCacheClear();
       cache = await api.gitlabCacheInfo();
-      app.toast(`GitLab のキャッシュを削除しました（${mb(n)}）`, 'success', 3000);
+      app.toast(tl('GitLab のキャッシュを削除しました（{mb}）', { mb: mb(n) }), 'success', 3000);
     } catch (e) {
       app.toast(String(e), 'error');
     }
@@ -120,7 +121,7 @@
   const save = () => app.saveSettingsSoon();
 
   async function pickReviewFolder() {
-    const [d] = await api.pickPaths(true, false, 'レビュー md を保存・検索するフォルダを選択');
+    const [d] = await api.pickPaths(true, false, tl('レビュー md を保存・検索するフォルダを選択'));
     if (d) app.update('reviewFolder', d);
   }
 
@@ -143,11 +144,11 @@
   // ---- コメント分類
   function addCategory() {
     const palette = ['#D13438', '#0F6CBD', '#107C10', '#CA5010', '#8764B8', '#038387', '#C239B3', '#986F0B'];
-    s.categories.push({ id: `cat-${Date.now().toString(36)}`, name: '新しい分類', color: palette[s.categories.length % palette.length] });
+    s.categories.push({ id: `cat-${Date.now().toString(36)}`, name: tl('新しい分類'), color: palette[s.categories.length % palette.length] });
     save();
   }
   function removeCategory(c: Category) {
-    if (s.categories.length <= 1) return app.toast('分類は 1 つ以上必要です', 'warning');
+    if (s.categories.length <= 1) return app.toast(tl('分類は 1 つ以上必要です'), 'warning');
     s.categories = s.categories.filter((x) => x.id !== c.id);
     save();
   }
@@ -177,8 +178,8 @@
       const r = await api.pinTaskbar();
       pinNote =
         r === 'pinned'
-          ? 'タスクバーにピン留めしました'
-          : '自動ではピン留めできません（Windows の制限）\nスタートメニューの「EasyMarkdownReview」を右クリック →［タスクバーにピン留めする］';
+          ? tl('タスクバーにピン留めしました')
+          : tl('自動ではピン留めできません（Windows の制限）\nスタートメニューの「EasyMarkdownReview」を右クリック →［タスクバーにピン留めする］');
       integ = await api.integrationStatus();
     } catch (e) {
       app.toast(String(e), 'error', 6000);
@@ -226,27 +227,27 @@
 
 {#snippet limitbox(k: 'sentenceLength' | 'commaLimit', range: readonly [number, number], step: number, unit: string, label: string)}
   <div class="numbox">
-    <button class="nb" title="小さく" aria-label="{label}を減らす" disabled={s.notation[k] <= range[0]} onclick={() => setLimit(k, s.notation[k] - step)}>−</button>
+    <button class="nb" title={tl('小さく')} aria-label={tl('{label}を減らす', { label })} disabled={s.notation[k] <= range[0]} onclick={() => setLimit(k, s.notation[k] - step)}>−</button>
     <input type="number" min={range[0]} max={range[1]} {step} value={s.notation[k]} onchange={(e) => setLimit(k, Number(e.currentTarget.value))} aria-label={label} />
-    <button class="nb" title="大きく" aria-label="{label}を増やす" disabled={s.notation[k] >= range[1]} onclick={() => setLimit(k, s.notation[k] + step)}>＋</button>
+    <button class="nb" title={tl('大きく')} aria-label={tl('{label}を増やす', { label })} disabled={s.notation[k] >= range[1]} onclick={() => setLimit(k, s.notation[k] + step)}>＋</button>
     <span class="unit">{unit}</span>
   </div>
 {/snippet}
 
 {#snippet numbox(k: 'uiFontSize' | 'codeFontSize' | 'previewFontSize' | 'diffContext', min: number, max: number, unit: string, label: string, disabled = false)}
   <div class="numbox" class:dis={disabled}>
-    <button class="nb" title="小さく" aria-label="{label}を減らす" disabled={disabled || s[k] <= min} onclick={() => ((s[k] = Math.max(min, s[k] - 1)), save())}>−</button>
+    <button class="nb" title={tl('小さく')} aria-label={tl('{label}を減らす', { label })} disabled={disabled || s[k] <= min} onclick={() => ((s[k] = Math.max(min, s[k] - 1)), save())}>−</button>
     <input type="number" {min} {max} bind:value={s[k]} onchange={() => ((s[k] = Math.min(max, Math.max(min, Math.round(Number(s[k]) || min)))), save())} aria-label={label} {disabled} />
-    <button class="nb" title="大きく" aria-label="{label}を増やす" disabled={disabled || s[k] >= max} onclick={() => ((s[k] = Math.min(max, s[k] + 1)), save())}>＋</button>
+    <button class="nb" title={tl('大きく')} aria-label={tl('{label}を増やす', { label })} disabled={disabled || s[k] >= max} onclick={() => ((s[k] = Math.min(max, s[k] + 1)), save())}>＋</button>
     <span class="unit">{unit}</span>
   </div>
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="overlay" onkeydown={onKey}>
-  <div class="panel card" role="dialog" aria-modal="true" aria-label="設定">
+  <div class="panel card" role="dialog" aria-modal="true" aria-label={tl('設定')}>
     <aside>
-      <h2><Icon name="settings" />設定</h2>
+      <h2><Icon name="settings" />{tl('設定')}</h2>
       <nav>
         {#each sections as sec}
           <button class:on={current === sec.id} onclick={() => scrollTo(sec.id)}><Icon name={sec.icon} size={16} />{sec.label}</button>
@@ -255,54 +256,72 @@
       <div class="ver muted">Version {info?.appVersion ?? __APP_VERSION__}</div>
     </aside>
 
-    <button class="btn subtle icon closebtn" title="閉じる (Esc)" onclick={() => (app.overlay = 'none')}><Icon name="close" /></button>
+    <button class="btn subtle icon closebtn" title={tl('閉じる (Esc)')} onclick={() => (app.overlay = 'none')}><Icon name="close" /></button>
     <div class="content" bind:this={content}>
 
       <!-- 一般 -->
       {#if current === 'general'}
       <section id="set-general">
-        <h3>一般</h3>
+        <h3>{tl('一般')}</h3>
         <div class="row">
-          <div class="lbl"><strong>ユーザー名</strong><span>コメントの記入者名（既定は Windows のログイン名）</span></div>
+          <div class="lbl"><strong>{tl('ユーザー名')}</strong><span>{tl('コメントの記入者名（既定は Windows のログイン名）')}</span></div>
           <div class="ctl">
             <input class="input" bind:value={s.userName} oninput={save} placeholder={defaultUser} maxlength="64" />
-            <button class="btn small" disabled={!defaultUser || s.userName === defaultUser} onclick={() => app.update('userName', defaultUser)}>ログイン名に戻す</button>
+            <button class="btn small" disabled={!defaultUser || s.userName === defaultUser} onclick={() => app.update('userName', defaultUser)}>{tl('ログイン名に戻す')}</button>
+          </div>
+        </div>
+        <div class="row">
+          <SettingsArt name="language" />
+          <div class="lbl"><strong>{tl('言語（Language）')}</strong><span>{tl('メニュー・ボタン・メッセージの言語')}</span></div>
+          <div class="ctl">
+            <select class="select" value={s.language} onchange={(e) => app.setLanguage(e.currentTarget.value)} aria-label={tl('言語（Language）')}>
+              <option value="">{tl('Windows に合わせる')}</option>
+              {#each i18n.packs as p (p.code)}<option value={p.code}>{p.name}</option>{/each}
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <div class="lbl"><strong>{tl('言語パック')}</strong><span>{tl('JSON を追加すると選べる言語が増える')}</span></div>
+          <div class="ctl">
+            <button class="btn small" onclick={() => app.addLanguagePack()}><Icon name="plus" />{tl('言語パックを追加…')}</button>
+            <button class="btn small" onclick={() => app.makeLanguageTemplate()}>{tl('ひな形作成…')}</button>
+            <button class="btn subtle small icon" title={tl('言語パックのフォルダを開く')} aria-label={tl('言語パックのフォルダを開く')} onclick={() => api.openLanguagesDir().catch((e) => app.toast(String(e), 'error'))}><Icon name="folder" /></button>
           </div>
         </div>
         <div class="row">
           <div class="lbl">
-            <strong>編集モード</strong>
-            <span>オンにすると、テキスト比較で編集・差分のコピー・置換・保存ができます</span>
+            <strong>{tl('編集モード')}</strong>
+            <span>{tl('オンにすると、テキスト比較で編集・差分のコピー・置換・保存ができます')}</span>
           </div>
           <div class="ctl">
-            <label class="switch"><input type="checkbox" bind:checked={s.editMode} onchange={save} /><span>{s.editMode ? '編集可能' : '閲覧専用'}</span></label>
+            <label class="switch"><input type="checkbox" bind:checked={s.editMode} onchange={save} /><span>{s.editMode ? tl('編集可能') : tl('閲覧専用')}</span></label>
           </div>
         </div>
         <div class="row stack">
-          <div class="lbl"><strong>テーマ</strong></div>
+          <div class="lbl"><strong>{tl('テーマ')}</strong></div>
           {@render cards(
             [
-              { v: 'light', art: 'theme-light', label: 'ライト', sub: '既定' },
-              { v: 'dark', art: 'theme-dark', label: 'ダーク' },
-              { v: 'system', art: 'theme-system', label: 'Windows と同じ' },
+              { v: 'light', art: 'theme-light', label: tl('ライト'), sub: tl('既定') },
+              { v: 'dark', art: 'theme-dark', label: tl('ダーク') },
+              { v: 'system', art: 'theme-system', label: tl('Windows と同じ') },
             ],
             s.theme,
             (v) => ((s.theme = v as typeof s.theme), (s.themeChosen = true), save()),
-            'テーマ',
+            tl('テーマ'),
           )}
         </div>
         <div class="row stack">
           <div class="lbl">
-            <strong>メモリ</strong>
+            <strong>{tl('メモリ')}</strong>
             <span>
-              大容量は、大きなファイルや GitLab の多くの件数を扱うとき用
-              {#if info}<span class="pcinfo">この PC：{info.memoryGb ? `${info.memoryGb} GB` : '不明'}・{info.largeMemory ? '大容量' : '標準'}で動作中</span>{/if}
+              {tl('大容量は、大きなファイルや GitLab の多くの件数を扱うとき用')}
+              {#if info}<span class="pcinfo">{tl('この PC：{p}・{p2}で動作中', { p: info.memoryGb ? `${info.memoryGb} GB` : tl('不明'), p2: info.largeMemory ? tl('大容量') : tl('標準') })}</span>{/if}
             </span>
           </div>
           {@render cards(
             [
-              { v: 'standard', art: 'mem-standard', label: '標準', sub: '既定・一覧 30 万件まで' },
-              { v: 'large', art: 'mem-large', label: '大容量', sub: info && !info.largeMemoryAvailable ? 'この PC では使えません' : '一覧 200 万件まで', disabled: !info?.largeMemoryAvailable },
+              { v: 'standard', art: 'mem-standard', label: tl('標準'), sub: tl('既定・一覧 30 万件まで') },
+              { v: 'large', art: 'mem-large', label: tl('大容量'), sub: info && !info.largeMemoryAvailable ? tl('この PC では使えません') : tl('一覧 200 万件まで'), disabled: !info?.largeMemoryAvailable },
             ],
             s.memoryMode,
             async (v) => {
@@ -311,7 +330,7 @@
               await api.saveSettings($state.snapshot(app.settings)).catch(() => {});
               info = await api.appInfo().catch(() => info);
             },
-            'メモリ',
+            tl('メモリ'),
           )}
         </div>
       </section>
@@ -320,23 +339,23 @@
       <!-- コメント分類 -->
       {#if current === 'categories'}
       <section id="set-categories">
-        <h3>コメント分類</h3>
-        <p class="desc">名前と色は自由に変えられます（コメントの入力中に <kbd>Alt</kbd>+<kbd>1</kbd>〜<kbd>9</kbd> で選択）</p>
+        <h3>{tl('コメント分類')}</h3>
+        <p class="desc">{tl('名前と色は自由に変えられます（コメントの入力中に')} <kbd>Alt</kbd>+<kbd>1</kbd>〜<kbd>9</kbd> {tl('で選択）')}</p>
         <div class="cats">
           {#each s.categories as c, i (c.id)}
             <div class="cat">
               <span class="idx">{i + 1}</span>
-              <input type="color" bind:value={c.color} onchange={save} title="色" />
-              <input class="input" bind:value={c.name} oninput={save} maxlength="24" aria-label="分類名" />
-              <button class="btn subtle icon small" title="上へ" disabled={i === 0} onclick={() => moveCategory(i, -1)}><Icon name="up" size={14} /></button>
-              <button class="btn subtle icon small" title="下へ" disabled={i === s.categories.length - 1} onclick={() => moveCategory(i, 1)}><Icon name="down" size={14} /></button>
-              <button class="btn subtle icon small" title="削除" onclick={() => removeCategory(c)}><Icon name="trash" size={14} /></button>
+              <input type="color" bind:value={c.color} onchange={save} title={tl('色')} />
+              <input class="input" bind:value={c.name} oninput={save} maxlength="24" aria-label={tl('分類名')} />
+              <button class="btn subtle icon small" title={tl('上へ')} disabled={i === 0} onclick={() => moveCategory(i, -1)}><Icon name="up" size={14} /></button>
+              <button class="btn subtle icon small" title={tl('下へ')} disabled={i === s.categories.length - 1} onclick={() => moveCategory(i, 1)}><Icon name="down" size={14} /></button>
+              <button class="btn subtle icon small" title={tl('削除')} onclick={() => removeCategory(c)}><Icon name="trash" size={14} /></button>
             </div>
           {/each}
         </div>
         <div class="acts">
-          <button class="btn" onclick={addCategory}><Icon name="plus" size={16} />分類を追加</button>
-          <button class="btn subtle" onclick={() => app.update('categories', DEFAULT_CATEGORIES.map((c) => ({ ...c })))}>既定に戻す</button>
+          <button class="btn" onclick={addCategory}><Icon name="plus" size={16} />{tl('分類を追加')}</button>
+          <button class="btn subtle" onclick={() => app.update('categories', defaultCategories())}>{tl('既定に戻す')}</button>
         </div>
       </section>
       {/if}
@@ -344,26 +363,26 @@
       <!-- 過去の指摘 -->
       {#if current === 'reviews'}
       <section id="set-reviews">
-        <h3>過去の指摘</h3>
-        <p class="desc">書き出したコメント一覧（<code>名前_レビュー_日付.md</code>）を取り込んで、前回の指摘が直ったかを確かめます</p>
+        <h3>{tl('過去の指摘')}</h3>
+        <p class="desc">{tl('書き出したコメント一覧（')}<code>{tl('名前_レビュー_日付.md')}</code>{tl('）を取り込んで、前回の指摘が直ったかを確かめます')}</p>
         <div class="row">
-          <div class="lbl"><strong>開いたときに探す</strong><span>見つかると、コメント一覧に［取り込む］を表示</span></div>
-          <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.reviewImportAuto} onchange={save} /><span>{s.reviewImportAuto ? 'オン' : 'オフ'}</span></label></div>
+          <div class="lbl"><strong>{tl('開いたときに探す')}</strong><span>{tl('見つかると、コメント一覧に［取り込む］を表示')}</span></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.reviewImportAuto} onchange={save} /><span>{s.reviewImportAuto ? tl('オン') : tl('オフ')}</span></label></div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>保存・検索するフォルダ</strong><span>空欄なら文書と同じフォルダ（書き出し先も同じ）</span></div>
+          <div class="lbl"><strong>{tl('保存・検索するフォルダ')}</strong><span>{tl('空欄なら文書と同じフォルダ（書き出し先も同じ）')}</span></div>
           <div class="ctl dirctl">
-            <input class="input" bind:value={s.reviewFolder} onchange={save} placeholder="文書と同じフォルダ" spellcheck="false" />
-            <button class="btn small" onclick={pickReviewFolder}><Icon name="folderOpen" size={14} />参照</button>
-            <button class="btn subtle small" disabled={!s.reviewFolder} onclick={() => app.update('reviewFolder', '')}>クリア</button>
+            <input class="input" bind:value={s.reviewFolder} onchange={save} placeholder={tl('文書と同じフォルダ')} spellcheck="false" />
+            <button class="btn small" onclick={pickReviewFolder}><Icon name="folderOpen" size={14} />{tl('参照')}</button>
+            <button class="btn subtle small" disabled={!s.reviewFolder} onclick={() => app.update('reviewFolder', '')}>{tl('クリア')}</button>
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>比較のときに付ける側</strong><span>右（新）に付けると、新しい方で直ったかを確かめられます</span></div>
+          <div class="lbl"><strong>{tl('比較のときに付ける側')}</strong><span>{tl('右（新）に付けると、新しい方で直ったかを確かめられます')}</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.reviewImportSide} onchange={save}>
-              <option value="left">左（旧）に付ける</option>
-              <option value="right">右（新）に付ける</option>
+              <option value="left">{tl('左（旧）に付ける')}</option>
+              <option value="right">{tl('右（新）に付ける')}</option>
             </select>
           </div>
         </div>
@@ -373,48 +392,48 @@
       <!-- 表記チェック -->
       {#if current === 'notation'}
       <section id="set-notation">
-        <h3>表記チェック</h3>
-        <p class="desc">コメント一覧の［表記チェック］で調べる項目　コードと URL は調べません</p>
+        <h3>{tl('表記チェック')}</h3>
+        <p class="desc">{tl('コメント一覧の［表記チェック］で調べる項目 コードと URL は調べません')}</p>
         {#each NOTATION_SWITCHES as sw (sw.k)}
           <div class="row">
             <div class="lbl"><strong>{sw.label}</strong><span>{sw.sub}</span></div>
-            <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.notation[sw.k]} onchange={save} /><span>{s.notation[sw.k] ? 'オン' : 'オフ'}</span></label></div>
+            <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.notation[sw.k]} onchange={save} /><span>{s.notation[sw.k] ? tl('オン') : tl('オフ')}</span></label></div>
           </div>
         {/each}
         {#if s.notation.readability}
           <div class="row child">
-            <div class="lbl"><strong>長い文</strong><span>この字数より長い文を知らせる</span></div>
-            <div class="ctl">{@render limitbox('sentenceLength', SENTENCE_LENGTH_RANGE, 10, '字', '長い文の字数')}</div>
+            <div class="lbl"><strong>{tl('長い文')}</strong><span>{tl('この字数より長い文を知らせる')}</span></div>
+            <div class="ctl">{@render limitbox('sentenceLength', SENTENCE_LENGTH_RANGE, 10, tl('字'), tl('長い文の字数'))}</div>
           </div>
           <div class="row child">
-            <div class="lbl"><strong>読点の多い文</strong><span>1 文の読点がこの数以上なら知らせる</span></div>
-            <div class="ctl">{@render limitbox('commaLimit', COMMA_LIMIT_RANGE, 1, '個', '読点の数')}</div>
+            <div class="lbl"><strong>{tl('読点の多い文')}</strong><span>{tl('1 文の読点がこの数以上なら知らせる')}</span></div>
+            <div class="ctl">{@render limitbox('commaLimit', COMMA_LIMIT_RANGE, 1, tl('個'), tl('読点の数'))}</div>
           </div>
         {/if}
         <div class="row stack">
-          <div class="lbl"><strong>辞書</strong><span>1 行に「誤 → 正」　文書に出れば必ず知らせます　# で始まる行はメモ</span></div>
-          <textarea class="input dict" rows="7" spellcheck="false" placeholder={'例）\nレビュ → レビュー\n下記 → 以下\nログイン → サインイン'} bind:value={s.notation.dictionary} onchange={save} aria-label="表記の辞書"></textarea>
-          <span class="muted small">登録 {parseDictionary(s.notation.dictionary).length} 件　表から「誤［Tab］正」で貼り付けても読める</span>
+          <div class="lbl"><strong>{tl('辞書')}</strong><span>{tl('1 行に「誤 → 正」 文書に出れば必ず知らせます # で始まる行はメモ')}</span></div>
+          <textarea class="input dict" rows="7" spellcheck="false" placeholder={tl('例）\nレビュ → レビュー\n下記 → 以下\nログイン → サインイン')} bind:value={s.notation.dictionary} onchange={save} aria-label={tl('表記の辞書')}></textarea>
+          <span class="muted small">{tl('登録 {length} 件 表から「誤［Tab］正」で貼り付けても読める', { length: parseDictionary(s.notation.dictionary).length })}</span>
         </div>
         <div class="row">
           <div class="lbl">
-            <strong>用語集（CSV）</strong>
-            <span>1 行に「使わない書き方, 正しい書き方, 説明」　Excel の CSV も可</span>
+            <strong>{tl('用語集（CSV）')}</strong>
+            <span>{tl('1 行に「使わない書き方, 正しい書き方, 説明」 Excel の CSV も可')}</span>
             {#if s.notation.glossaryPath}
               <span class="gl" title={s.notation.glossaryPath}>
                 <Icon name="file" size={14} />{basename(s.notation.glossaryPath)}
-                {#if app.glossary.loading}<span class="muted">読み込み中…</span>
-                {:else if app.glossary.error}<span class="err">読めません：{app.glossary.error}</span>
-                {:else if app.glossary.path === s.notation.glossaryPath}<span class="muted">{app.glossary.pairs.length} 組{app.glossary.skipped ? `（読めない行 ${app.glossary.skipped}）` : ''}</span>{/if}
+                {#if app.glossary.loading}<span class="muted">{tl('読み込み中…')}</span>
+                {:else if app.glossary.error}<span class="err">{tl('読めません：{error}', { error: app.glossary.error })}</span>
+                {:else if app.glossary.path === s.notation.glossaryPath}<span class="muted">{tl('{length} 組{p}', { length: app.glossary.pairs.length, p: app.glossary.skipped ? tl('（読めない行 {skipped}）', { skipped: app.glossary.skipped }) : '' })}</span>{/if}
               </span>
             {/if}
           </div>
           <div class="ctl">
-            <button class="btn" onclick={() => app.pickGlossary()}><Icon name="folderOpen" size={16} />選択…</button>
-            <button class="btn" title="見出しと見本の行が入った CSV を保存し、そのまま用語集にする" onclick={() => app.makeGlossaryTemplate()}><Icon name="plus" size={16} />テンプレート作成…</button>
+            <button class="btn" onclick={() => app.pickGlossary()}><Icon name="folderOpen" size={16} />{tl('選択…')}</button>
+            <button class="btn" title={tl('見出しと見本の行が入った CSV を保存し、そのまま用語集にする')} onclick={() => app.makeGlossaryTemplate()}><Icon name="plus" size={16} />{tl('テンプレート作成…')}</button>
             {#if s.notation.glossaryPath}
-              <button class="btn" title="ファイルを直したあとに読み直す" onclick={() => app.loadGlossary(true)}><Icon name="refresh" size={16} />読み直し</button>
-              <button class="btn subtle" title="用語集を使わない" onclick={() => app.clearGlossary()}>外す</button>
+              <button class="btn" title={tl('ファイルを直したあとに読み直す')} onclick={() => app.loadGlossary(true)}><Icon name="refresh" size={16} />{tl('読み直し')}</button>
+              <button class="btn subtle" title={tl('用語集を使わない')} onclick={() => app.clearGlossary()}>{tl('外す')}</button>
             {/if}
           </div>
         </div>
@@ -424,117 +443,117 @@
       <!-- 表示 -->
       {#if current === 'display'}
       <section id="set-display">
-        <h3>表示・フォント</h3>
-        <p class="desc"><kbd>Ctrl</kbd>+ホイール、<kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> でも拡大・縮小できます</p>
-        {#each [{ k: 'ui', label: '画面（メニュー・一覧）', fam: 'uiFontFamily', size: 'uiFontSize', min: 10, max: 28 }, { k: 'code', label: 'テキスト比較・ソース', fam: 'codeFontFamily', size: 'codeFontSize', min: 8, max: 40 }, { k: 'preview', label: 'プレビュー本文', fam: 'previewFontFamily', size: 'previewFontSize', min: 8, max: 40 }] as const as f}
+        <h3>{tl('表示・フォント')}</h3>
+        <p class="desc"><kbd>Ctrl</kbd>{tl('+ホイール、')}<kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd> {tl('でも拡大・縮小できます')}</p>
+        {#each [{ k: 'ui', label: tl('画面（メニュー・一覧）'), fam: 'uiFontFamily', size: 'uiFontSize', min: 10, max: 28 }, { k: 'code', label: tl('テキスト比較・ソース'), fam: 'codeFontFamily', size: 'codeFontSize', min: 8, max: 40 }, { k: 'preview', label: tl('プレビュー本文'), fam: 'previewFontFamily', size: 'previewFontSize', min: 8, max: 40 }] as const as f}
           <div class="row">
-            <div class="lbl"><strong>{f.label}</strong><span class="fsample" style="font-family:{s[f.fam]};font-size:{s[f.size]}px">あいうえお 漢字 ABC abc 0123 -&gt; =&gt;</span></div>
+            <div class="lbl"><strong>{f.label}</strong><span class="fsample" style="font-family:{s[f.fam]};font-size:{s[f.size]}px">{tl('あいうえお 漢字 ABC abc 0123 -> =>')}</span></div>
             <div class="ctl">
               <FontPicker bind:value={s[f.fam]} choices={FONT_CHOICES[f.k]} onchange={save} label={f.label} />
-              {@render numbox(f.size, f.min, f.max, 'px', `${f.label}の文字サイズ`)}
+              {@render numbox(f.size, f.min, f.max, 'px', tl('{label}の文字サイズ', { label: f.label }))}
             </div>
           </div>
         {/each}
         <div class="row">
           <SettingsArt name="wrap" />
-          <div class="lbl"><strong>右端で折り返す</strong><span>テキスト比較で長い行を折り返す</span></div>
-          <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.wordWrap} onchange={save} /><span>{s.wordWrap ? 'オン' : 'オフ'}</span></label></div>
+          <div class="lbl"><strong>{tl('右端で折り返す')}</strong><span>{tl('テキスト比較で長い行を折り返す')}</span></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.wordWrap} onchange={save} /><span>{s.wordWrap ? tl('オン') : tl('オフ')}</span></label></div>
         </div>
         <div class="row">
           <SettingsArt name="breaks" />
-          <div class="lbl"><strong>改行をそのまま表示</strong><span>1 つだけの改行もプレビューで改行する（GitLab と同じ）</span></div>
-          <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.markdownBreaks} onchange={save} /><span>{s.markdownBreaks ? 'オン' : 'オフ'}</span></label></div>
+          <div class="lbl"><strong>{tl('改行をそのまま表示')}</strong><span>{tl('1 つだけの改行もプレビューで改行する（GitLab と同じ）')}</span></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.markdownBreaks} onchange={save} /><span>{s.markdownBreaks ? tl('オン') : tl('オフ')}</span></label></div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>テキスト比較の表示</strong><span>メニューの［表示］でも切り替えられます</span></div>
+          <div class="lbl"><strong>{tl('テキスト比較の表示')}</strong><span>{tl('メニューの［表示］でも切り替えられます')}</span></div>
           <div class="ctl col">
-            <label class="chk"><input type="checkbox" bind:checked={s.showLineNumbers} onchange={save} />行番号を表示</label>
-            <label class="chk"><input type="checkbox" bind:checked={s.showWhitespace} onchange={save} />空白（スペース・タブ）を表示</label>
-            <label class="chk"><input type="checkbox" bind:checked={s.showEol} onchange={save} />改行（CR / LF）を表示</label>
-            <label class="chk"><input type="checkbox" bind:checked={s.inlineDiff} onchange={save} />行内差異（変わった文字）を表示</label>
-            <label class="chk"><input type="checkbox" bind:checked={s.syntaxHighlight} onchange={save} />シンタックス ハイライト（Markdown）</label>
-            <label class="chk"><input type="checkbox" bind:checked={s.showLocationPane} onchange={save} />ロケーション ペイン（差分の位置）を表示</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.showLineNumbers} onchange={save} />{tl('行番号を表示')}</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.showWhitespace} onchange={save} />{tl('空白（スペース・タブ）を表示')}</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.showEol} onchange={save} />{tl('改行（CR / LF）を表示')}</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.inlineDiff} onchange={save} />{tl('行内差異（変わった文字）を表示')}</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.syntaxHighlight} onchange={save} />{tl('シンタックス ハイライト（Markdown）')}</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.showLocationPane} onchange={save} />{tl('ロケーション ペイン（差分の位置）を表示')}</label>
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>画面の構成</strong><span>隠したメニュー バーは <kbd>Alt</kbd>+<kbd>F</kbd> などで出せます</span></div>
+          <div class="lbl"><strong>{tl('画面の構成')}</strong><span>{tl('隠したメニュー バーは')} <kbd>Alt</kbd>+<kbd>F</kbd> {tl('などで出せます')}</span></div>
           <div class="ctl col">
-            <label class="chk"><input type="checkbox" bind:checked={s.showMenuBar} onchange={save} />メニュー バー</label>
-            <label class="chk"><input type="checkbox" bind:checked={s.showToolbar} onchange={save} />ツール バー</label>
-            <label class="chk"><input type="checkbox" bind:checked={s.showTabBar} onchange={save} />タブ バー</label>
-            <label class="chk"><input type="checkbox" bind:checked={s.showStatusBar} onchange={save} />ステータス バー</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.showMenuBar} onchange={save} />{tl('メニュー バー')}</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.showToolbar} onchange={save} />{tl('ツール バー')}</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.showTabBar} onchange={save} />{tl('タブ バー')}</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.showStatusBar} onchange={save} />{tl('ステータス バー')}</label>
           </div>
         </div>
-        <div class="acts"><button class="btn subtle" onclick={resetFonts}>フォント設定を既定に戻す</button></div>
+        <div class="acts"><button class="btn subtle" onclick={resetFonts}>{tl('フォント設定を既定に戻す')}</button></div>
       </section>
       {/if}
 
       <!-- 比較 -->
       {#if current === 'compare'}
       <section id="set-compare">
-        <h3>比較</h3>
+        <h3>{tl('比較')}</h3>
         <div class="row stack">
-          <div class="lbl"><strong>比較を開いたときの表示</strong><span>開いた後も <kbd>Ctrl</kbd>+<kbd>J</kbd> で下のプレビュー差分を開け閉めできます</span></div>
+          <div class="lbl"><strong>{tl('比較を開いたときの表示')}</strong><span>{tl('開いた後も')} <kbd>Ctrl</kbd>+<kbd>J</kbd> {tl('で下のプレビュー差分を開け閉めできます')}</span></div>
           {@render cards(
             [
-              { v: 'text', art: 'view-text', label: 'テキストのみ' },
-              { v: 'side', art: 'view-side', label: '＋プレビュー並列' },
-              { v: 'inline', art: 'view-inline', label: '＋見え消し' },
+              { v: 'text', art: 'view-text', label: tl('テキストのみ') },
+              { v: 'side', art: 'view-side', label: tl('＋プレビュー並列') },
+              { v: 'inline', art: 'view-inline', label: tl('＋見え消し') },
             ],
             s.defaultCompareView,
             (v) => ((s.defaultCompareView = v as typeof s.defaultCompareView), save()),
-            '比較を開いたときの表示',
+            tl('比較を開いたときの表示'),
           )}
         </div>
         <div class="row">
-          <div class="lbl"><strong>変化点の点滅</strong><span>プレビュー差分の変わった所を点滅させる</span></div>
+          <div class="lbl"><strong>{tl('変化点の点滅')}</strong><span>{tl('プレビュー差分の変わった所を点滅させる')}</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.blinkMode} onchange={save}>
-              <option value="off">点滅しない（既定）</option>
-              <option value="finite">表示したときに数回点滅</option>
-              <option value="infinite">点滅し続ける</option>
+              <option value="off">{tl('点滅しない（既定）')}</option>
+              <option value="finite">{tl('表示したときに数回点滅')}</option>
+              <option value="infinite">{tl('点滅し続ける')}</option>
             </select>
           </div>
         </div>
         <div class="row stack">
-          <div class="lbl"><strong>変化点の色</strong></div>
+          <div class="lbl"><strong>{tl('変化点の色')}</strong></div>
           {@render cards(
             [
-              { v: 'red', art: 'color-red', label: 'どちらも赤', sub: '既定' },
-              { v: 'redgreen', art: 'color-redgreen', label: '追加は緑・削除は赤' },
+              { v: 'red', art: 'color-red', label: tl('どちらも赤'), sub: tl('既定') },
+              { v: 'redgreen', art: 'color-redgreen', label: tl('追加は緑・削除は赤') },
             ],
             s.diffColors,
             (v) => ((s.diffColors = v as typeof s.diffColors), save()),
-            '変化点の色',
+            tl('変化点の色'),
           )}
         </div>
         <div class="row">
-          <div class="lbl"><strong>空白の扱い</strong><span>テキスト比較で、空白だけの違いを差分にしない</span></div>
+          <div class="lbl"><strong>{tl('空白の扱い')}</strong><span>{tl('テキスト比較で、空白だけの違いを差分にしない')}</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.ignoreWhitespace} onchange={save}>
-              <option value="none">比較する</option>
-              <option value="change">空白の変更を無視</option>
-              <option value="all">空白をすべて無視</option>
+              <option value="none">{tl('比較する')}</option>
+              <option value="change">{tl('空白の変更を無視')}</option>
+              <option value="all">{tl('空白をすべて無視')}</option>
             </select>
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>そのほか</strong><span></span></div>
+          <div class="lbl"><strong>{tl('そのほか')}</strong><span></span></div>
           <div class="ctl col">
-            <label class="chk"><input type="checkbox" bind:checked={s.ignoreCase} onchange={save} />大文字・小文字を無視</label>
-            <label class="chk"><input type="checkbox" bind:checked={s.ignoreBlankLines} onchange={save} />空行を無視</label>
-            <label class="chk"><input type="checkbox" bind:checked={s.collapseUnchanged} onchange={save} />同じ行を折りたたむ</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.ignoreCase} onchange={save} />{tl('大文字・小文字を無視')}</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.ignoreBlankLines} onchange={save} />{tl('空行を無視')}</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.collapseUnchanged} onchange={save} />{tl('同じ行を折りたたむ')}</label>
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>Diff コンテキスト</strong><span>折りたたむとき、差分の前後に残す行数</span></div>
-          <div class="ctl">{@render numbox('diffContext', 0, 20, '行', 'Diff コンテキストの行数', !s.collapseUnchanged)}</div>
+          <div class="lbl"><strong>{tl('Diff コンテキスト')}</strong><span>{tl('折りたたむとき、差分の前後に残す行数')}</span></div>
+          <div class="ctl">{@render numbox('diffContext', 0, 20, tl('行'), tl('Diff コンテキストの行数'), !s.collapseUnchanged)}</div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>フォルダ比較</strong><span>比べるファイルの種類と改行コードの扱い</span></div>
+          <div class="lbl"><strong>{tl('フォルダ比較')}</strong><span>{tl('比べるファイルの種類と改行コードの扱い')}</span></div>
           <div class="ctl col">
-            <label class="chk"><input type="checkbox" bind:checked={s.folderMarkdownOnly} onchange={save} />Markdown（.md など）のみ比較</label>
-            <label class="chk"><input type="checkbox" bind:checked={s.folderIgnoreEol} onchange={save} />改行コード（CRLF/LF）の違いを無視</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.folderMarkdownOnly} onchange={save} />{tl('Markdown（.md など）のみ比較')}</label>
+            <label class="chk"><input type="checkbox" bind:checked={s.folderIgnoreEol} onchange={save} />{tl('改行コード（CRLF/LF）の違いを無視')}</label>
           </div>
         </div>
       </section>
@@ -543,41 +562,41 @@
       {#if current === 'patch'}
       <section id="set-patch">
         <h3>patch</h3>
-        <p class="desc">git apply でそのまま当てられる形で書き出します</p>
+        <p class="desc">{tl('git apply でそのまま当てられる形で書き出します')}</p>
         {#each [
-          { k: 'renames', art: 'patch-rename', title: '名前の変更を検出', sub: '似ているファイルの削除と追加を 1 つに' },
-          { k: 'binary', art: 'patch-binary', title: 'バイナリの中身も書く', sub: '画像なども当てられる形に' },
-          { k: 'eol', art: 'patch-eol', title: '改行コードの違いも書く', sub: 'CRLF と LF だけの違いも差分に' },
+          { k: 'renames', art: 'patch-rename', title: tl('名前の変更を検出'), sub: tl('似ているファイルの削除と追加を 1 つに') },
+          { k: 'binary', art: 'patch-binary', title: tl('バイナリの中身も書く'), sub: tl('画像なども当てられる形に') },
+          { k: 'eol', art: 'patch-eol', title: tl('改行コードの違いも書く'), sub: tl('CRLF と LF だけの違いも差分に') },
         ] as const as o}
           <div class="row">
             <SettingsArt name={o.art} />
             <div class="lbl"><strong>{o.title}<span class="beta">β</span></strong><span>{o.sub}</span></div>
-            <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.patchBeta[o.k]} onchange={save} /><span>{s.patchBeta[o.k] ? 'オン' : 'オフ'}</span></label></div>
+            <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.patchBeta[o.k]} onchange={save} /><span>{s.patchBeta[o.k] ? tl('オン') : tl('オフ')}</span></label></div>
           </div>
         {/each}
-        <p class="desc"><span class="beta">β</span> 試用中の機能（既定はオフ）</p>
+        <p class="desc"><span class="beta">β</span> {tl('試用中の機能（既定はオフ）')}</p>
       </section>
       {/if}
       <!-- Mermaid -->
       {#if current === 'mermaid'}
       <section id="set-mermaid">
-        <h3>Mermaid 図</h3>
-        <p class="desc">Mermaid <b>{MERMAID_VERSION}</b> を内蔵（外部からは読み込みません）</p>
+        <h3>{tl('Mermaid 図')}</h3>
+        <p class="desc">Mermaid <b>{MERMAID_VERSION}</b> {tl('を内蔵（外部からは読み込みません）')}</p>
         <div class="row">
           <SettingsArt name="autofix" />
-          <div class="lbl"><strong>構文を自動補正して表示</strong><span>古い書き方・書き間違いを直して描く（ファイルは変えません）</span></div>
-          <div class="ctl"><label class="switch"><input type="checkbox" checked={s.mermaidAutoFix} onchange={(e) => setMermaid('mermaidAutoFix', e.currentTarget.checked)} /><span>{s.mermaidAutoFix ? 'オン' : 'オフ'}</span></label></div>
+          <div class="lbl"><strong>{tl('構文を自動補正して表示')}</strong><span>{tl('古い書き方・書き間違いを直して描く（ファイルは変えません）')}</span></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" checked={s.mermaidAutoFix} onchange={(e) => setMermaid('mermaidAutoFix', e.currentTarget.checked)} /><span>{s.mermaidAutoFix ? tl('オン') : tl('オフ')}</span></label></div>
         </div>
         <div class="row stack">
-          <div class="lbl"><strong>図の見た目</strong></div>
+          <div class="lbl"><strong>{tl('図の見た目')}</strong></div>
           {@render cards(
             [
-              { v: 'classic', art: 'mm-classic', label: 'classic', sub: '既定・軽い' },
-              { v: 'neo', art: 'mm-neo', label: 'neo', sub: '角丸・影つき' },
+              { v: 'classic', art: 'mm-classic', label: 'classic', sub: tl('既定・軽い') },
+              { v: 'neo', art: 'mm-neo', label: 'neo', sub: tl('角丸・影つき') },
             ],
             s.mermaidLook,
             (v) => setMermaid('mermaidLook', v as 'classic' | 'neo'),
-            '図の見た目',
+            tl('図の見た目'),
           )}
         </div>
       </section>
@@ -586,33 +605,33 @@
       <!-- Windows -->
       {#if current === 'windows'}
       <section id="set-windows">
-        <h3>Windows 連携</h3>
-        {#if !app.isTauri}<p class="desc warnline">ブラウザーで動かしているため、ここの設定は反映されません</p>{/if}
+        <h3>{tl('Windows 連携')}</h3>
+        {#if !app.isTauri}<p class="desc warnline">{tl('ブラウザーで動かしているため、ここの設定は反映されません')}</p>{/if}
         <div class="row">
           <SettingsArt name="ctxmenu" />
           <div class="lbl">
-            <strong>エクスプローラーの右クリックメニュー</strong>
-            <span>「左側として選択」「比較」「プレビュー」を追加（Windows 11 は［その他のオプションを確認］の中）</span>
+            <strong>{tl('エクスプローラーの右クリックメニュー')}</strong>
+            <span>{tl('「左側として選択」「比較」「プレビュー」を追加（Windows 11 は［その他のオプションを確認］の中）')}</span>
           </div>
           <div class="ctl">
-            <label class="switch"><input type="checkbox" checked={integ?.contextMenu ?? false} disabled={busy || !integ} onchange={(e) => run(() => api.setContextMenu(e.currentTarget.checked))} /><span>{integ?.contextMenu ? '追加済み' : '未追加'}</span></label>
+            <label class="switch"><input type="checkbox" checked={integ?.contextMenu ?? false} disabled={busy || !integ} onchange={(e) => run(() => api.setContextMenu(e.currentTarget.checked))} /><span>{integ?.contextMenu ? tl('追加済み') : tl('未追加')}</span></label>
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>スタートメニューに追加</strong><span>スタートメニューから起動できるようにする</span></div>
+          <div class="lbl"><strong>{tl('スタートメニューに追加')}</strong><span>{tl('スタートメニューから起動できるようにする')}</span></div>
           <div class="ctl">
-            <label class="switch"><input type="checkbox" checked={integ?.startMenu ?? false} disabled={busy || !integ} onchange={(e) => run(() => api.setStartMenu(e.currentTarget.checked))} /><span>{integ?.startMenu ? '追加済み' : '未追加'}</span></label>
+            <label class="switch"><input type="checkbox" checked={integ?.startMenu ?? false} disabled={busy || !integ} onchange={(e) => run(() => api.setStartMenu(e.currentTarget.checked))} /><span>{integ?.startMenu ? tl('追加済み') : tl('未追加')}</span></label>
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>デスクトップにショートカット</strong><span>ショートカットにファイルをドロップしても開けます</span></div>
+          <div class="lbl"><strong>{tl('デスクトップにショートカット')}</strong><span>{tl('ショートカットにファイルをドロップしても開けます')}</span></div>
           <div class="ctl">
-            <label class="switch"><input type="checkbox" checked={integ?.desktop ?? false} disabled={busy || !integ} onchange={(e) => run(() => api.setDesktopShortcut(e.currentTarget.checked))} /><span>{integ?.desktop ? '作成済み' : '未作成'}</span></label>
+            <label class="switch"><input type="checkbox" checked={integ?.desktop ?? false} disabled={busy || !integ} onchange={(e) => run(() => api.setDesktopShortcut(e.currentTarget.checked))} /><span>{integ?.desktop ? tl('作成済み') : tl('未作成')}</span></label>
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>タスクバーにピン留め</strong><span>{integ?.taskbar ? 'ピン留め済み' : 'できないときは手順を表示します'}</span></div>
-          <div class="ctl"><button class="btn" disabled={busy || !integ} onclick={pin}><Icon name="pin" size={16} />タスクバーにピン留め</button></div>
+          <div class="lbl"><strong>{tl('タスクバーにピン留め')}</strong><span>{integ?.taskbar ? tl('ピン留め済み') : tl('できないときは手順を表示します')}</span></div>
+          <div class="ctl"><button class="btn" disabled={busy || !integ} onclick={pin}><Icon name="pin" size={16} />{tl('タスクバーにピン留め')}</button></div>
         </div>
         {#if pinNote}<p class="note card"><Icon name="info" size={16} />{pinNote}</p>{/if}
       </section>
@@ -621,49 +640,49 @@
       <!-- セキュリティ -->
       {#if current === 'security'}
       <section id="set-security">
-        <h3>セキュリティ（外部通信）</h3>
+        <h3>{tl('セキュリティ（外部通信）')}</h3>
         <div class="secbox card">
-          <strong class="sechead"><Icon name="shield" size={22} />開いた資料の内容は、外部へ送りません</strong>
-          <svg class="secart" viewBox="0 0 560 150" role="img" aria-label="この PC からインターネットへの通信は遮断し、承認した GitLab にだけ接続し、送るのはプロジェクト名・パスと認証情報だけ">
+          <strong class="sechead"><Icon name="shield" size={22} />{tl('開いた資料の内容は、外部へ送りません')}</strong>
+          <svg class="secart" viewBox="0 0 560 150" role="img" aria-label={tl('この PC からインターネットへの通信は遮断し、承認した GitLab にだけ接続し、送るのはプロジェクト名・パスと認証情報だけ')}>
             <!-- この PC -->
             <rect x="200" y="30" width="160" height="90" rx="10" fill="var(--bg1)" stroke="var(--stroke1)" />
             <rect x="222" y="44" width="56" height="40" rx="3" fill="var(--bg2)" stroke="var(--fg3)" />
             <rect x="244" y="84" width="12" height="8" fill="var(--fg3)" /><rect x="234" y="92" width="32" height="3" rx="1" fill="var(--fg3)" />
             <rect x="292" y="44" width="50" height="62" rx="3" fill="var(--bg2)" stroke="var(--fg3)" />
             {#each [54, 64, 74, 84, 94] as y}<rect x="299" {y} width={y === 84 ? 24 : 36} height="4" rx="1" fill="var(--fg3)" opacity=".5" />{/each}
-            <text x="280" y="140" text-anchor="middle" font-size="13" fill="var(--fg1)">この PC（資料・コメント・設定）</text>
+            <text x="280" y="140" text-anchor="middle" font-size="13" fill="var(--fg1)">{tl('この PC（資料・コメント・設定）')}</text>
             <!-- インターネット：遮断 -->
             <circle cx="60" cy="75" r="36" fill="var(--bg1)" stroke="var(--stroke1)" />
             <ellipse cx="60" cy="75" rx="16" ry="36" fill="none" stroke="var(--fg3)" /><path d="M24 75h72M30 57h60M30 93h60" stroke="var(--fg3)" fill="none" />
-            <text x="60" y="130" text-anchor="middle" font-size="13" fill="var(--fg1)">インターネット</text>
+            <text x="60" y="130" text-anchor="middle" font-size="13" fill="var(--fg1)">{tl('インターネット')}</text>
             <path d="M100 75h96" stroke="#d13438" stroke-width="2.5" stroke-dasharray="6 5" />
             <circle cx="148" cy="75" r="14" fill="#d13438" /><path d="M142 69l12 12M154 69l-12 12" stroke="#fff" stroke-width="2.5" />
-            <text x="148" y="56" text-anchor="middle" font-size="12" fill="#d13438">遮断</text>
+            <text x="148" y="56" text-anchor="middle" font-size="12" fill="#d13438">{tl('遮断')}</text>
             <!-- GitLab：承認した 1 か所だけ -->
             <rect x="452" y="44" width="92" height="62" rx="10" fill="var(--bg1)" stroke="var(--stroke1)" />
             <path d="M498 60l-14 10 5 16h18l5-16z" fill="#fc6d26" />
             <text x="498" y="98" text-anchor="middle" font-size="12" fill="var(--fg1)">GitLab</text>
-            <text x="498" y="130" text-anchor="middle" font-size="13" fill="var(--fg1)">承認した 1 か所だけ</text>
+            <text x="498" y="130" text-anchor="middle" font-size="13" fill="var(--fg1)">{tl('承認した 1 か所だけ')}</text>
             <path d="M364 75h84" stroke="var(--success)" stroke-width="2.5" /><path d="M440 69l8 6-8 6" fill="none" stroke="var(--success)" stroke-width="2.5" />
             <circle cx="406" cy="75" r="13" fill="var(--success)" /><path d="M400 75l4 4 8-8" stroke="#fff" stroke-width="2.5" fill="none" />
-            <text x="406" y="56" text-anchor="middle" font-size="12" fill="var(--success)">パス名・認証だけ</text>
+            <text x="406" y="56" text-anchor="middle" font-size="12" fill="var(--success)">{tl('パス名・認証だけ')}</text>
           </svg>
           <ul>
-            <li>自動更新・利用統計・エラー送信はなし</li>
-            <li>GitLab へ文書の内容やコメントは送りません（トークンは Windows の資格情報マネージャーに保存）</li>
-            <li>Markdown 内の外部画像・スクリプトは読み込みません</li>
-            <li>設定・コメント・エラーログの保存先：<code>{info?.dataDir ?? '%LOCALAPPDATA%\\EasyMarkdownReview'}</code></li>
+            <li>{tl('自動更新・利用統計・エラー送信はなし')}</li>
+            <li>{tl('GitLab へ文書の内容やコメントは送りません（トークンは Windows の資格情報マネージャーに保存）')}</li>
+            <li>{tl('Markdown 内の外部画像・スクリプトは読み込みません')}</li>
+            <li>{tl('設定・コメント・エラーログの保存先：')}<code>{info?.dataDir ?? '%LOCALAPPDATA%\\EasyMarkdownReview'}</code></li>
           </ul>
         </div>
         {#if net}
           <table class="kv">
             <tbody>
-              <tr><th>アプリ内蔵の通信機能</th><td>{net.httpClient}</td></tr>
-              <tr><th>自動的な外部通信</th><td>{net.automaticNetworkAccess ? 'あり' : 'なし'}</td></tr>
-              <tr><th>外部リンクを開くとき</th><td>{net.approvalRequired ? '毎回ユーザーの承認が必要' : '—'}</td></tr>
-              <tr><th>GitLab へ接続するとき</th><td>アプリの起動ごと・接続先ごとに承認が必要</td></tr>
-              <tr><th>画面からの通信先（CSP connect-src）</th><td><code>{net.cspConnectSrc}</code></td></tr>
-              <tr><th>このセッションで遮断した通信</th><td>{blockedRequests.length} 件</td></tr>
+              <tr><th>{tl('アプリ内蔵の通信機能')}</th><td>{net.httpClient}</td></tr>
+              <tr><th>{tl('自動的な外部通信')}</th><td>{net.automaticNetworkAccess ? tl('あり') : tl('なし')}</td></tr>
+              <tr><th>{tl('外部リンクを開くとき')}</th><td>{net.approvalRequired ? tl('毎回ユーザーの承認が必要') : '—'}</td></tr>
+              <tr><th>{tl('GitLab へ接続するとき')}</th><td>{tl('アプリの起動ごと・接続先ごとに承認が必要')}</td></tr>
+              <tr><th>{tl('画面からの通信先（CSP connect-src）')}</th><td><code>{net.cspConnectSrc}</code></td></tr>
+              <tr><th>{tl('このセッションで遮断した通信')}</th><td>{tl('{length} 件', { length: blockedRequests.length })}</td></tr>
             </tbody>
           </table>
         {/if}
@@ -673,53 +692,53 @@
       <!-- サーバーデータ -->
       {#if current === 'server'}
       <section id="set-server">
-        <h3>サーバーデータ</h3>
+        <h3>{tl('サーバーデータ')}</h3>
         <div class="row fold">
           <SettingsArt name="git-list" />
           <div class="lbl">
-            <strong>Git で GitLab から受け取る</strong>
-            <span>ブランチ・フォルダ・ファイルの中身を Git で受け取る、API より速くサーバーにも軽い</span>
+            <strong>{tl('Git で GitLab から受け取る')}</strong>
+            <span>{tl('ブランチ・フォルダ・ファイルの中身を Git で受け取る、API より速くサーバーにも軽い')}</span>
             {#if git}
               <span class="pcinfo" class:bad={!git.usable || !!git.lastError}>
-                {#if git.usable}Git {git.version}{:else if git.installed}Git {git.version} は古いため使えません{:else}Git が入っていません{/if}{#if git.lastError}・前回使えなかった理由：{git.lastError}{/if}
+                {#if git.usable}Git {git.version}{:else if git.installed}{tl('Git {version} は古いため使えません', { version: git.version })}{:else}{tl('Git が入っていません')}{/if}{#if git.lastError}{tl('・前回使えなかった理由：{lastError}', { lastError: git.lastError })}{/if}
               </span>
             {/if}
           </div>
           <div class="ctl">
-            <label class="switch"><input type="checkbox" bind:checked={s.gitCompare} onchange={saveNow} /><span>{s.gitCompare ? 'オン' : 'オフ'}</span></label>
-            {#if git && !git.usable}<button class="btn small primary" onclick={openGitPage}><Icon name="export" size={14} />Git をダウンロード</button>{/if}
-            <button class="btn small" onclick={() => checkGit(true)}><Icon name="refresh" size={14} />再確認</button>
+            <label class="switch"><input type="checkbox" bind:checked={s.gitCompare} onchange={saveNow} /><span>{s.gitCompare ? tl('オン') : tl('オフ')}</span></label>
+            {#if git && !git.usable}<button class="btn small primary" onclick={openGitPage}><Icon name="export" size={14} />{tl('Git をダウンロード')}</button>{/if}
+            <button class="btn small" onclick={() => checkGit(true)}><Icon name="refresh" size={14} />{tl('再確認')}</button>
           </div>
         </div>
         <div class="row fold">
           <SettingsArt name="parallel" />
           <div class="lbl">
-            <strong>GitLab へ同時に送る要求</strong>
-            <span>少ないほどサーバーに軽く、多いほど速い、混んでいるときは自動で待つ</span>
+            <strong>{tl('GitLab へ同時に送る要求')}</strong>
+            <span>{tl('少ないほどサーバーに軽く、多いほど速い、混んでいるときは自動で待つ')}</span>
           </div>
           <div class="ctl steps">
-            <span class="end">軽い</span>
+            <span class="end">{tl('軽い')}</span>
             <div class="bar">
-              <input type="range" min="1" max="3" step="1" bind:value={s.gitlabParallel} onchange={saveNow} aria-label="GitLab へ同時に送る要求の数" aria-valuetext="{s.gitlabParallel} 本" />
-              <div class="ticks" aria-hidden="true">{#each [1, 2, 3] as n (n)}<span class:on={s.gitlabParallel === n}>{n} 本</span>{/each}</div>
+              <input type="range" min="1" max="3" step="1" bind:value={s.gitlabParallel} onchange={saveNow} aria-label={tl('GitLab へ同時に送る要求の数')} aria-valuetext={tl('{gitlabParallel} 本', { gitlabParallel: s.gitlabParallel })} />
+              <div class="ticks" aria-hidden="true">{#each [1, 2, 3] as n (n)}<span class:on={s.gitlabParallel === n}>{tl('{n} 本', { n })}</span>{/each}</div>
             </div>
-            <span class="end">速い</span>
+            <span class="end">{tl('速い')}</span>
           </div>
         </div>
         <div class="row">
           <SettingsArt name="gitlab-cache" />
           <div class="lbl">
-            <strong>GitLab のキャッシュ</strong>
-            <span>一度開いた MR・フォルダの一覧を PC に保存し、次から速く開く</span>
+            <strong>{tl('GitLab のキャッシュ')}</strong>
+            <span>{tl('一度開いた MR・フォルダの一覧を PC に保存し、次から速く開く')}</span>
           </div>
           <div class="ctl">
-            <label class="switch"><input type="checkbox" checked={s.gitlabCache} onchange={(e) => setCache(e.currentTarget.checked)} /><span>{s.gitlabCache ? 'オン' : 'オフ'}</span></label>
+            <label class="switch"><input type="checkbox" checked={s.gitlabCache} onchange={(e) => setCache(e.currentTarget.checked)} /><span>{s.gitlabCache ? tl('オン') : tl('オフ')}</span></label>
           </div>
         </div>
         <div class="datahead">
-          <strong>PC に残っているデータ</strong>
-          <span class="muted">合計 {mb(serverBytes)}</span>
-          <button class="btn small" disabled={!serverBytes} onclick={() => deleteServer(null)}><Icon name="trash" size={14} />すべて削除</button>
+          <strong>{tl('PC に残っているデータ')}</strong>
+          <span class="muted">{tl('合計 {mb}', { mb: mb(serverBytes) })}</span>
+          <button class="btn small" disabled={!serverBytes} onclick={() => deleteServer(null)}><Icon name="trash" size={14} />{tl('すべて削除')}</button>
         </div>
         <table class="data">
           <tbody>
@@ -728,58 +747,58 @@
                 <td class="nm" title={r.project}><Icon name="branch" size={14} />{r.project}</td>
                 <td class="num">{mb(r.bytes)}</td>
                 <td class="num">{new Date(r.used).toLocaleDateString('ja-JP')}</td>
-                <td><button class="btn small" aria-label="{r.project} のデータを削除" onclick={() => deleteServer(r.id)}><Icon name="trash" size={14} />削除</button></td>
+                <td><button class="btn small" aria-label={tl('{project} のデータを削除', { project: r.project })} onclick={() => deleteServer(r.id)}><Icon name="trash" size={14} />{tl('削除')}</button></td>
               </tr>
             {/each}
             {#if cache?.files}
               <tr>
-                <td class="nm"><Icon name="database" size={14} />GitLab のキャッシュ（{cache.files} 件）</td>
+                <td class="nm"><Icon name="database" size={14} />{tl('GitLab のキャッシュ（{files} 件）', { files: cache.files })}</td>
                 <td class="num">{mb(cache.bytes)}</td>
                 <td></td>
-                <td><button class="btn small" onclick={clearCache}><Icon name="trash" size={14} />削除</button></td>
+                <td><button class="btn small" onclick={clearCache}><Icon name="trash" size={14} />{tl('削除')}</button></td>
               </tr>
             {/if}
-            {#if !repos.length && !cache?.files}<tr><td class="muted">データはありません</td></tr>{/if}
+            {#if !repos.length && !cache?.files}<tr><td class="muted">{tl('データはありません')}</td></tr>{/if}
           </tbody>
         </table>
-        <p class="muted small">削除しても困りません（次に使うとき、GitLab から受け取り直す）</p>
+        <p class="muted small">{tl('削除しても困りません（次に使うとき、GitLab から受け取り直す）')}</p>
       </section>
       {/if}
 
       <!-- バージョン -->
       {#if current === 'about'}
       <section id="set-about">
-        <h3>バージョン情報</h3>
+        <h3>{tl('バージョン情報')}</h3>
         <div class="about">
           <img src="/app-icon.svg" alt="" width="56" height="56" />
           <div>
             <div class="big">EasyMarkdownReview <b>{info?.appVersion ?? __APP_VERSION__}</b></div>
-            <div class="muted">Markdown 比較・レビューコメント</div>
+            <div class="muted">{tl('Markdown 比較・レビューコメント')}</div>
           </div>
         </div>
         <table class="kv">
           <tbody>
-            <tr><th>アプリ</th><td>{info?.appVersion ?? __APP_VERSION__}</td></tr>
-            <tr><th>Mermaid（内蔵）</th><td>{MERMAID_VERSION}</td></tr>
+            <tr><th>{tl('アプリ')}</th><td>{info?.appVersion ?? __APP_VERSION__}</td></tr>
+            <tr><th>{tl('Mermaid（内蔵）')}</th><td>{MERMAID_VERSION}</td></tr>
             <tr><th>Tauri</th><td>{info?.tauriVersion ?? '-'}</td></tr>
             <tr><th>WebView2</th><td>{info?.webviewVersion ?? '-'}</td></tr>
             <tr><th>OS</th><td>{info?.os ?? '-'}</td></tr>
             <tr>
-              <th>データの保存先</th>
+              <th>{tl('データの保存先')}</th>
               <td class="dir">
                 <code>{info?.dataDir ?? '-'}</code>
-                <button class="btn small" disabled={!info?.dataDir} onclick={openDataDir}><Icon name="folderOpen" size={14} />フォルダを開く</button>
+                <button class="btn small" disabled={!info?.dataDir} onclick={openDataDir}><Icon name="folderOpen" size={14} />{tl('フォルダを開く')}</button>
               </td>
             </tr>
             <tr>
-              <th>エラーログ</th>
+              <th>{tl('エラーログ')}</th>
               <td class="dir">
                 <code>{info?.logFile ?? '-'}</code>
-                <button class="btn small" onclick={() => openLog('folder')}><Icon name="folderOpen" size={14} />フォルダを開く</button>
-                <button class="btn small" onclick={() => openLog('file')}><Icon name="file" size={14} />ファイルを開く</button>
+                <button class="btn small" onclick={() => openLog('folder')}><Icon name="folderOpen" size={14} />{tl('フォルダを開く')}</button>
+                <button class="btn small" onclick={() => openLog('file')}><Icon name="file" size={14} />{tl('ファイルを開く')}</button>
               </td>
             </tr>
-            <tr><th>実行ファイル</th><td><code>{info?.exePath ?? '-'}</code></td></tr>
+            <tr><th>{tl('実行ファイル')}</th><td><code>{info?.exePath ?? '-'}</code></td></tr>
           </tbody>
         </table>
       </section>

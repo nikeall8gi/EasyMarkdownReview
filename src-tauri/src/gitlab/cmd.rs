@@ -41,9 +41,9 @@ fn ensure_approved(app: &AppHandle, base: &Url) -> Result<Approved, String> {
     let approved = approve_with(base.as_str(), |msg| {
         app.dialog()
             .message(msg)
-            .title("GitLab への接続の承認")
+            .title(crate::i18n::t("GitLab への接続の承認"))
             .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom("許可して接続".into(), "キャンセル".into()))
+            .buttons(MessageDialogButtons::OkCancelCustom(crate::i18n::t("許可して接続"), crate::i18n::t("キャンセル")))
             .blocking_show()
     })?;
     match approved {

@@ -7,6 +7,7 @@
   import { api } from '../lib/api';
   import { filterMrThreads, mrCommentsCsv, mrCommentsCsvFileName, mrPlaceLabel, mrStatusLabel, mrThreadFiles, noteAuthor, type MrThreadRow, type MrThreadStatusFilter } from '../lib/mrComments';
   import Icon from './Icon.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let {
     rows,
@@ -32,18 +33,18 @@
   const shown = $derived(filterMrThreads(rows, { status, file, text }));
   const files = $derived(mrThreadFiles(rows));
   const count = (s: MrThreadStatusFilter) => (s === 'all' ? rows.length : rows.filter((r) => r.status === s).length);
-  const STATUS: { v: MrThreadStatusFilter; label: string }[] = [
-    { v: 'all', label: 'すべて' },
-    { v: 'open', label: '未解決' },
-    { v: 'done', label: '解決済み' },
-  ];
+  const STATUS: { v: MrThreadStatusFilter; label: string }[] = $derived([
+    { v: 'all', label: tl('すべて') },
+    { v: 'open', label: tl('未解決') },
+    { v: 'done', label: tl('解決済み') },
+  ]);
   const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/') + 1);
   const nameOf = (p: string) => p.slice(p.lastIndexOf('/') + 1);
 
   async function exportCsv() {
     try {
       const saved = await api.exportCsv(mrCommentsCsvFileName(project, iid), mrCommentsCsv(shown, fmt));
-      if (saved) app.toast(`書き出しました（${shown.length} 件）：${saved}`, 'success', 5000);
+      if (saved) app.toast(tl('書き出しました（{length} 件）：{saved}', { length: shown.length, saved }), 'success', 5000);
     } catch (e) {
       app.toast(String(e), 'error');
     }
@@ -52,35 +53,35 @@
 
 <div class="mcl" data-tour="gitlab-mr-comment-list">
   <div class="bar">
-    <div class="seg" role="radiogroup" aria-label="解決の状態">
+    <div class="seg" role="radiogroup" aria-label={tl('解決の状態')}>
       {#each STATUS as s (s.v)}
         <button class="btn small" class:on={status === s.v} role="radio" aria-checked={status === s.v} onclick={() => (status = s.v)}>{s.label}<span class="n">{count(s.v)}</span></button>
       {/each}
     </div>
-    <select class="input" aria-label="ファイル" bind:value={file}>
-      <option value="">すべてのファイル</option>
+    <select class="input" aria-label={tl('ファイル')} bind:value={file}>
+      <option value="">{tl('すべてのファイル')}</option>
       {#each files as f (f.value)}<option value={f.value}>{f.label}（{f.count}）</option>{/each}
     </select>
-    <span class="search"><Icon name="search" size={14} /><input class="input" type="search" spellcheck="false" placeholder="コメント・記入者で絞り込み" aria-label="コメント・記入者で絞り込み" bind:value={text} /></span>
+    <span class="search"><Icon name="search" size={14} /><input class="input" type="search" spellcheck="false" placeholder={tl('コメント・記入者で絞り込み')} aria-label={tl('コメント・記入者で絞り込み')} bind:value={text} /></span>
     <span class="sp"></span>
-    <button class="btn small" disabled={!shown.length} title="表示中のコメントを CSV に書き出す（Excel で開けます）" onclick={exportCsv}><Icon name="export" size={14} />CSV 出力…</button>
+    <button class="btn small" disabled={!shown.length} title={tl('表示中のコメントを CSV に書き出す（Excel で開けます）')} onclick={exportCsv}><Icon name="export" size={14} />{tl('CSV 出力…')}</button>
   </div>
 
-  <div class="list" role="list" aria-label="MR のコメント">
+  <div class="list" role="list" aria-label={tl('MR のコメント')}>
     {#each shown as r (r.id)}
       {@const open = canOpen(r)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
       <div class="th card" role="listitem" class:done={r.status === 'done'} class:sel={selected === r.id} onclick={() => (selected = r.id)} ondblclick={() => open && onOpen(r)}>
         <div class="hd">
           {#if r.path}
-            <button class="place" disabled={!open} title={open ? '比較を開いて、このコメントの行へ移動' : '変更ファイルの一覧に無いファイルです'} onclick={() => onOpen(r)}>
+            <button class="place" disabled={!open} title={open ? tl('比較を開いて、このコメントの行へ移動') : tl('変更ファイルの一覧に無いファイルです')} onclick={() => onOpen(r)}>
               <Icon name="fileMd" size={14} /><span class="dir">{dirOf(r.path)}</span><span class="name">{nameOf(r.path)}</span><span class="ln">{mrPlaceLabel(r)}</span>
             </button>
           {:else}
-            <span class="place general"><Icon name="merge" size={14} />MR 全体</span>
+            <span class="place general"><Icon name="merge" size={14} />{tl('MR 全体')}</span>
           {/if}
           {#if r.status !== 'note'}<span class="st" class:open={r.status === 'open'}>{mrStatusLabel(r)}</span>{/if}
-          {#if r.replies.length}<span class="muted xs">返信 {r.replies.length} 件</span>{/if}
+          {#if r.replies.length}<span class="muted xs">{tl('返信 {length} 件', { length: r.replies.length })}</span>{/if}
         </div>
         {#each [r.first, ...r.replies] as n, j (n.id)}
           <div class="note" class:reply={j > 0}>
@@ -88,10 +89,10 @@
             <div class="body">{n.body}</div>
           </div>
         {/each}
-        {#if r.old}<div class="muted xs">※ MR の前のコミットに付いたコメントのため、行がずれていることがあります</div>{/if}
+        {#if r.old}<div class="muted xs">{tl('※ MR の前のコミットに付いたコメントのため、行がずれていることがあります')}</div>{/if}
       </div>
     {:else}
-      <div class="empty muted">{rows.length ? '条件に合うコメントはありません' : 'この MR にコメントはありません'}</div>
+      <div class="empty muted">{rows.length ? tl('条件に合うコメントはありません') : tl('この MR にコメントはありません')}</div>
     {/each}
   </div>
 </div>

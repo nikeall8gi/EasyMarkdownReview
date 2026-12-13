@@ -1,3 +1,4 @@
+import { tl } from './i18n.svelte';
 /**
  * フォルダツリー（PC のフォルダ・GitLab）の表示を絞り込む条件。
  * - 拡張子：Markdown のみ／すべて／指定した拡張子（例「md, txt, csv」）
@@ -80,10 +81,10 @@ export function nameMatcher(query: string): ((name: string) => boolean) | null {
 
 /** 拡張子の条件の説明（ボタンの表示・ツールチップ用） */
 export function describeExtFilter(f: ExtFilter): string {
-  if (f.mode === 'md') return 'Markdown のみ';
-  if (f.mode === 'all') return 'すべてのファイル';
+  if (f.mode === 'md') return tl('Markdown のみ');
+  if (f.mode === 'all') return tl('すべてのファイル');
   const list = parseExts(f.exts);
-  return list.length ? list.map((x) => '.' + x).join(' ') : 'すべてのファイル';
+  return list.length ? list.map((x) => '.' + x).join(' ') : tl('すべてのファイル');
 }
 
 /**

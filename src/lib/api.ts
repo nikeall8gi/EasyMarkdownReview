@@ -27,15 +27,22 @@ import type {
   TextDoc,
 } from './types';
 
+import { tl, trMessage } from './i18n.svelte';
+
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  if (isTauri) return tauriInvoke<T>(cmd, args);
-  if (import.meta.env.DEV) {
-    const m = await import('./devmock');
-    return m.mockInvoke(cmd, args) as Promise<T>;
+  try {
+    if (isTauri) return await tauriInvoke<T>(cmd, args);
+    if (import.meta.env.DEV) {
+      const m = await import('./devmock');
+      return (await m.mockInvoke(cmd, args)) as T;
+    }
+  } catch (e) {
+    // Rust から届く日本語のエラーを画面の言語に訳す
+    throw typeof e === 'string' ? trMessage(e) : e;
   }
-  throw new Error('Tauri 環境ではありません');
+  throw new Error(tl('Tauri 環境ではありません'));
 }
 
 /** 進み具合を受け取る窓口（Tauri の Channel。開発用の模擬では onmessage を直接呼ぶ） */
@@ -68,7 +75,7 @@ export const api = {
   /** フォルダの中を全文検索する（PC の中を読むだけ。op で中止できる：gitlabCancel(op)） */
   searchFolder: (root: string, options: SearchOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
     invoke<SearchResult>('search_folder', { root, options, op, onProgress: progressChannel(onProgress) }),
-  pickPaths: (folder: boolean, multiple: boolean, title?: string, kind?: 'csv') => invoke<string[]>('pick_paths', { folder, multiple, title, kind }),
+  pickPaths: (folder: boolean, multiple: boolean, title?: string, kind?: 'csv' | 'json') => invoke<string[]>('pick_paths', { folder, multiple, title, kind }),
   /** 用語集（CSV）の中身。プレビューの画像の許可は広げない */
   readGlossary: (path: string) => invoke<string>('read_glossary', { path }),
   loadSettings: () => invoke<Record<string, unknown>>('load_settings'),
@@ -104,6 +111,14 @@ export const api = {
   writeLog: (source: string, message: string) => invoke<void>('write_log', { source, message: message.slice(0, 4000) }),
   /** エラーログのフォルダ、またはログファイルを開く */
   openLog: (target: 'folder' | 'file') => invoke<void>('open_log', { target }),
+  /** PC に追加した言語パック（JSON）をすべて読む */
+  listLanguagePacks: () => invoke<unknown[]>('list_language_packs'),
+  /** 選んだ JSON を確かめて言語パックとして追加する */
+  addLanguagePack: (path: string) => invoke<unknown>('add_language_pack', { path }),
+  saveLanguageTemplate: (content: string, title: string) => invoke<string | null>('save_language_template', { content, title }),
+  openLanguagesDir: () => invoke<void>('open_languages_dir'),
+  /** Rust が自分で出すダイアログの言語を合わせる */
+  setUiLanguage: (code: string) => invoke<void>('set_ui_language', { code }),
   openPopupPreview: () => invoke<void>('open_popup_preview'),
   closePopupPreview: () => invoke<void>('close_popup_preview'),
   // ---- GitLab 連携（接続先は設定の gitlabUrl。初回の通信前に Rust 側で承認ダイアログを表示）

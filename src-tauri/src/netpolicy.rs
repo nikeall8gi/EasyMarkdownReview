@@ -54,9 +54,9 @@ pub fn classify(url: &str) -> Target {
 
 /// 外部 URL を開く前にユーザーへ見せる確認文
 pub fn approval_message(url: &str, purpose: &str) -> String {
-    format!(
-        "外部へのアクセスの確認\n\n{}\n\n接続先:\n{}\n\n・既定のブラウザで開きます（このアプリ自身は通信しません）\n・開いている文書の内容は送信されません\n\n許可しますか？",
-        purpose, url
+    crate::i18n::f(
+        "外部へのアクセスの確認\n\n{p0}\n\n接続先:\n{p1}\n\n・既定のブラウザで開きます（このアプリ自身は通信しません）\n・開いている文書の内容は送信されません\n\n許可しますか？",
+        &[&purpose, &url],
     )
 }
 

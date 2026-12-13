@@ -7,6 +7,7 @@
   import { isGitLabSource } from '../lib/mrComments';
   import Icon from './Icon.svelte';
   import NotationPanel from './NotationPanel.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let filterCat = $state<string>('all');
   let filterStatus = $state<'all' | 'open' | 'done'>('all');
@@ -39,20 +40,20 @@
 
   async function remove(c: ReviewComment) {
     const t = tab;
-    if (t && (await app.confirm('コメントを削除しますか？', '元に戻せません', '削除'))) app.deleteComment(t, c.id);
+    if (t && (await app.confirm(tl('コメントを削除しますか？'), tl('元に戻せません'), tl('削除')))) app.deleteComment(t, c.id);
   }
 
   function menu(e: MouseEvent, c: ReviewComment) {
     e.preventDefault();
     if (!tab) return;
     app.openMenu(e.clientX, e.clientY, [
-      { label: '該当箇所へ移動', icon: 'goTo', action: () => select(c) },
-      { label: '編集・対応を記入', icon: 'edit', action: () => edit(c) },
-      { label: c.status === 'done' ? '未対応に戻す' : '対応済みにする', icon: 'check', action: () => app.toggleDone(tab!, c.id) },
+      { label: tl('該当箇所へ移動'), icon: 'goTo', action: () => select(c) },
+      { label: tl('編集・対応を記入'), icon: 'edit', action: () => edit(c) },
+      { label: c.status === 'done' ? tl('未対応に戻す') : tl('対応済みにする'), icon: 'check', action: () => app.toggleDone(tab!, c.id) },
       { separator: true },
-      { label: 'コメントをコピー', icon: 'copy', action: () => navigator.clipboard.writeText(`[${c.categoryName}] ${c.fileName} ${lineLabel(c)}\n> ${c.quote}\n${c.body}`) },
+      { label: tl('コメントをコピー'), icon: 'copy', action: () => navigator.clipboard.writeText(`[${c.categoryName}] ${c.fileName} ${lineLabel(c)}\n> ${c.quote}\n${c.body}`) },
       { separator: true },
-      { label: '削除', icon: 'trash', danger: true, action: () => remove(c) },
+      { label: tl('削除'), icon: 'trash', danger: true, action: () => remove(c) },
     ]);
   }
 
@@ -69,8 +70,8 @@
     const sideItems =
       t.kind === 'compare'
         ? [
-            { label: '取り込み先：左（旧）', icon: importSide === 'left' ? ('check' as const) : undefined, action: () => app.update('reviewImportSide', 'left') },
-            { label: '取り込み先：右（新）', icon: importSide === 'right' ? ('check' as const) : undefined, action: () => app.update('reviewImportSide', 'right') },
+            { label: tl('取り込み先：左（旧）'), icon: importSide === 'left' ? ('check' as const) : undefined, action: () => app.update('reviewImportSide', 'left') },
+            { label: tl('取り込み先：右（新）'), icon: importSide === 'right' ? ('check' as const) : undefined, action: () => app.update('reviewImportSide', 'right') },
             { separator: true },
           ]
         : [];
@@ -78,23 +79,23 @@
       ...sideItems,
       ...(files.length
         ? files.slice(0, 8).map((f) => ({ label: f.name, icon: 'fileMd' as const, action: () => app.importReviewFile(t, f.path) }))
-        : [{ label: '保存先フォルダに過去の指摘はありません', disabled: true }]),
+        : [{ label: tl('保存先フォルダに過去の指摘はありません'), disabled: true }]),
       { separator: true },
-      { label: 'ファイルを選んで取り込む…', icon: 'file', action: () => app.pickAndImportReview(t) },
-      { label: 'フォルダを選んで探す…', icon: 'folderOpen', action: () => pickFolder(t, r) },
+      { label: tl('ファイルを選んで取り込む…'), icon: 'file', action: () => app.pickAndImportReview(t) },
+      { label: tl('フォルダを選んで探す…'), icon: 'folderOpen', action: () => pickFolder(t, r) },
     ], btn);
   }
 
   async function pickFolder(t: DocTab, r: DOMRect) {
-    const [dir] = await api.pickPaths(true, false, '過去の指摘（レビュー md）を探すフォルダを選択');
+    const [dir] = await api.pickPaths(true, false, tl('過去の指摘（レビュー md）を探すフォルダを選択'));
     if (!dir) return;
     const files = await app.findReviewFiles(t, importSide, dir);
-    if (files.length === 0) return app.toast('このフォルダにレビュー md（名前_レビュー_日付.md）はありません', 'info', 5000);
+    if (files.length === 0) return app.toast(tl('このフォルダにレビュー md（名前_レビュー_日付.md）はありません'), 'info', 5000);
     if (files.length === 1) return app.importReviewFile(t, files[0].path);
     app.openMenu(r.left, r.top, files.slice(0, 12).map((f) => ({ label: f.name, icon: 'fileMd' as const, action: () => app.importReviewFile(t, f.path) })));
   }
 
-  const sideShort = (s: string) => (s === 'left' ? '左' : s === 'right' ? '右' : '');
+  const sideShort = (s: string) => (s === 'left' ? tl('左') : s === 'right' ? tl('右') : '');
   const fmt = (iso: string) => {
     const d = new Date(iso);
     return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -108,27 +109,27 @@
 
 <aside class="panel" data-tour="comments">
   <header>
-    <div class="views" role="tablist" aria-label="右の欄の表示">
+    <div class="views" role="tablist" aria-label={tl('右の欄の表示')}>
       <button class="vt" class:on={app.rightView === 'comments'} role="tab" aria-selected={app.rightView === 'comments'} onclick={() => (app.rightView = 'comments')}>
-        <Icon name="comment" size={16} />コメント{#if tab}<span class="badge">{tab.comments.length}</span>{/if}
+        <Icon name="comment" size={16} />{tl('コメント')}{#if tab}<span class="badge">{tab.comments.length}</span>{/if}
       </button>
-      <button class="vt" class:on={app.rightView === 'notation'} role="tab" aria-selected={app.rightView === 'notation'} title="表記ゆれ・文体・読みにくい文・用語集・リンク切れなどを調べる" data-tour="notation-tab" onclick={() => (app.rightView = 'notation')}>
-        <Icon name="notation" size={16} />表記チェック
+      <button class="vt" class:on={app.rightView === 'notation'} role="tab" aria-selected={app.rightView === 'notation'} title={tl('表記ゆれ・文体・読みにくい文・用語集・リンク切れなどを調べる')} data-tour="notation-tab" onclick={() => (app.rightView = 'notation')}>
+        <Icon name="notation" size={16} />{tl('表記チェック')}
       </button>
     </div>
-    {#if openCount && app.rightView === 'comments'}<span class="badge open" title="未対応">未対応 {openCount}</span>{/if}
+    {#if openCount && app.rightView === 'comments'}<span class="badge open" title={tl('未対応')}>{tl('未対応 {openCount}', { openCount })}</span>{/if}
     <span class="sp"></span>
-    <button class="btn subtle icon small" title="閉じる (Ctrl+Shift+M)" onclick={() => app.setPane('right', false)}><Icon name="close" size={16} /></button>
+    <button class="btn subtle icon small" title={tl('閉じる (Ctrl+Shift+M)')} onclick={() => app.setPane('right', false)}><Icon name="close" size={16} /></button>
   </header>
 
   {#if !tab}
-    <div class="empty muted">比較またはプレビューを開くと、ここにコメントが表示されます。</div>
+    <div class="empty muted">{tl('比較またはプレビューを開くと、ここにコメントが表示されます。')}</div>
   {:else if app.rightView === 'notation'}
     <NotationPanel {tab} />
   {:else}
     <div class="filters">
       <div class="chips">
-        <button class="chip" class:on={filterCat === 'all'} onclick={() => (filterCat = 'all')}>すべて</button>
+        <button class="chip" class:on={filterCat === 'all'} onclick={() => (filterCat = 'all')}>{tl('すべて')}</button>
         {#each app.settings.categories as c}
           <button class="chip" class:on={filterCat === c.id} style="--c:{c.color}" onclick={() => (filterCat = c.id)}><span class="dot"></span>{c.name}</button>
         {/each}
@@ -136,10 +137,10 @@
           <button class="chip" class:on={filterCat === id} style="--c:#707070" onclick={() => (filterCat = id)}><span class="dot"></span>{name}</button>
         {/each}
       </div>
-      <select class="select small" bind:value={filterStatus} aria-label="状態で絞り込み">
-        <option value="all">すべての状態</option>
-        <option value="open">未対応のみ</option>
-        <option value="done">対応済みのみ</option>
+      <select class="select small" bind:value={filterStatus} aria-label={tl('状態で絞り込み')}>
+        <option value="all">{tl('すべての状態')}</option>
+        <option value="open">{tl('未対応のみ')}</option>
+        <option value="done">{tl('対応済みのみ')}</option>
       </select>
     </div>
 
@@ -147,11 +148,11 @@
       <div class="offer" role="status">
         <Icon name="import" size={16} />
         <div class="otext">
-          <b>過去の指摘があります</b>
-          <span title={offer[0].path}>{offer[0].name}{offer.length > 1 ? ` ほか ${offer.length - 1} 件` : ''}</span>
+          <b>{tl('過去の指摘があります')}</b>
+          <span title={offer[0].path}>{offer[0].name}{offer.length > 1 ? tl(' ほか {p} 件', { p: offer.length - 1 }) : ''}</span>
         </div>
-        <button class="btn small primary" onclick={() => app.importReviewFile(tab!, offer[0].path)}>取り込む</button>
-        <button class="btn subtle icon small" title="閉じる" onclick={() => app.dismissReviewOffer(tab!.id)}><Icon name="close" size={14} /></button>
+        <button class="btn small primary" onclick={() => app.importReviewFile(tab!, offer[0].path)}>{tl('取り込む')}</button>
+        <button class="btn subtle icon small" title={tl('閉じる')} onclick={() => app.dismissReviewOffer(tab!.id)}><Icon name="close" size={14} /></button>
       </div>
     {/if}
 
@@ -160,9 +161,9 @@
         <div class="empty muted">
           {#if tab.comments.length === 0}
             <Icon name="commentAdd" size={28} />
-            <p>本文を<strong>右クリック →「コメントを追加」</strong><br />（または <kbd>Ctrl</kbd>+<kbd>M</kbd>）で指摘を書き込めます。</p>
+            <p>{tl('本文を')}<strong>{tl('右クリック →「コメントを追加」')}</strong><br />{tl('（または')} <kbd>Ctrl</kbd>+<kbd>M</kbd>{tl('）で指摘を書き込めます。')}</p>
           {:else}
-            条件に一致するコメントはありません。
+            {tl('条件に一致するコメントはありません。')}
           {/if}
         </div>
       {/if}
@@ -173,30 +174,30 @@
           <div class="top">
             <span class="cat"><span class="dot"></span>{c.categoryName}</span>
             <span class="loc">{sideShort(c.side)} {lineLabel(c)}</span>
-            {#if c.origin === 'preview'}<span class="from" title="プレビューから指摘">P</span>{/if}
-            {#if isGitLabSource(c.importedFrom)}<span class="from gl" title="{c.importedFrom} のコメントから取り込み（GitLab へは送りません）">GitLab</span>
-            {:else if c.importedFrom}<span class="from" title="過去の指摘（{c.importedFrom}）から取り込み">取込</span>{/if}
+            {#if c.origin === 'preview'}<span class="from" title={tl('プレビューから指摘')}>P</span>{/if}
+            {#if isGitLabSource(c.importedFrom)}<span class="from gl" title={tl('{importedFrom} のコメントから取り込み（GitLab へは送りません）', { importedFrom: c.importedFrom })}>GitLab</span>
+            {:else if c.importedFrom}<span class="from" title={tl('過去の指摘（{importedFrom}）から取り込み', { importedFrom: c.importedFrom })}>{tl('取込')}</span>{/if}
             <span class="sp"></span>
-            <button class="btn subtle icon small" title={c.status === 'done' ? '未対応に戻す' : '対応済みにする'} onclick={(e) => (e.stopPropagation(), app.toggleDone(tab!, c.id))}>
+            <button class="btn subtle icon small" title={c.status === 'done' ? tl('未対応に戻す') : tl('対応済みにする')} onclick={(e) => (e.stopPropagation(), app.toggleDone(tab!, c.id))}>
               <Icon name="check" size={14} />
             </button>
-            <button class="btn subtle icon small" title="その他" onclick={(e) => (e.stopPropagation(), menu(e, c))}><Icon name="more" size={14} /></button>
+            <button class="btn subtle icon small" title={tl('その他')} onclick={(e) => (e.stopPropagation(), menu(e, c))}><Icon name="more" size={14} /></button>
           </div>
           {#if c.quote}<div class="quote">{c.quote}</div>{/if}
           <div class="body">{c.body}</div>
-          {#if c.response}<div class="resp"><b>対応</b>{c.response}</div>{/if}
-          <div class="meta">{c.author}・{fmt(c.createdAt)}{c.updatedAt ? '（編集済）' : ''}{c.status === 'done' ? '・対応済み' : ''}</div>
+          {#if c.response}<div class="resp"><b>{tl('対応')}</b>{c.response}</div>{/if}
+          <div class="meta">{tl('{author}・{fmt}{p}{p2}', { author: c.author, fmt: fmt(c.createdAt), p: c.updatedAt ? tl('（編集済）') : '', p2: c.status === 'done' ? tl('・対応済み') : '' })}</div>
         </div>
       {/each}
     </div>
 
     <footer>
       <button class="btn primary" onclick={() => app.exportComments(tab!)} disabled={tab.comments.length === 0} title="Ctrl+Shift+E">
-        <Icon name="export" size={16} />Markdown で書き出し
+        <Icon name="export" size={16} />{tl('Markdown で書き出し')}
       </button>
-      <button class="btn icon" title="過去の指摘（書き出した md）を取り込む" aria-label="過去の指摘を取り込む" onclick={importMenu} data-tour="comment-import"><Icon name="import" size={16} /></button>
-      <button class="btn icon" title="レビュー結果の一覧表（すべての文書のコメント）" aria-label="レビュー結果の一覧表" onclick={() => app.openReviewTable()} data-tour="comment-table"><Icon name="table" size={16} /></button>
-      <button class="btn icon" title="Markdown をクリップボードへコピー" onclick={() => app.exportComments(tab!, true)} disabled={tab.comments.length === 0}><Icon name="copy" size={16} /></button>
+      <button class="btn icon" title={tl('過去の指摘（書き出した md）を取り込む')} aria-label={tl('過去の指摘を取り込む')} onclick={importMenu} data-tour="comment-import"><Icon name="import" size={16} /></button>
+      <button class="btn icon" title={tl('レビュー結果の一覧表（すべての文書のコメント）')} aria-label={tl('レビュー結果の一覧表')} onclick={() => app.openReviewTable()} data-tour="comment-table"><Icon name="table" size={16} /></button>
+      <button class="btn icon" title={tl('Markdown をクリップボードへコピー')} onclick={() => app.exportComments(tab!, true)} disabled={tab.comments.length === 0}><Icon name="copy" size={16} /></button>
     </footer>
   {/if}
 </aside>

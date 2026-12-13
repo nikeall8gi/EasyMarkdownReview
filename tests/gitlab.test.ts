@@ -247,7 +247,7 @@ describe('サーバーデータ（Git で受け取った一覧）', () => {
     expect(mergeSettings({ gitCompare: false, gitAsked: true }, '')).toMatchObject({ gitCompare: false, gitAsked: true });
   });
   it('プロジェクトごとの削除と、すべて削除ができる', () => {
-    expect(v).toContain("id: 'server', label: 'サーバーデータ'");
+    expect(v).toContain("id: 'server', label: tl('サーバーデータ')");
     expect(v).toContain('deleteServer(r.id)');
     expect(v).toContain('deleteServer(null)');
   });

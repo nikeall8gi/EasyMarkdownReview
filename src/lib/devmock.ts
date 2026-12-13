@@ -146,6 +146,8 @@ const SHA = { v1: '1111111111111111111111111111111111111111', v2: '2222222222222
 let glApproved = false;
 /** 開発用：別ウィンドウ（ポップアップ）の代わりに開いたブラウザーのウィンドウ */
 let popupWin: Window | null = null;
+// 追加した言語パック（開発用の模擬）
+let langPacks: unknown[] = [];
 let glToken = false;
 let glLogin = '';
 function glStatus() {
@@ -541,6 +543,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     }
     case 'pick_paths':
       if (args.kind === 'csv') return ['C:\\Docs\\用語集.csv'];
+      if (args.kind === 'json') return ['C:\\Docs\\fr.json'];
       return args.folder ? ['C:\\Docs'] : ['C:\\Docs\\v2\\README.md'];
     case 'read_glossary': {
       const t = files[String(args.path)];
@@ -606,6 +609,18 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
       popupWin?.close();
       popupWin = null;
       return null;
+    case 'list_language_packs':
+      return langPacks;
+    case 'add_language_pack': {
+      const p = { code: 'fr', name: 'Français', messages: { 設定: 'Paramètres', 一般: 'Général', 言語: 'Langue' } };
+      langPacks = [...langPacks.filter((x) => (x as { code: string }).code !== p.code), p];
+      return p;
+    }
+    case 'save_language_template':
+      console.info(String(args.content).slice(0, 400));
+      return 'C:\\Docs\\language.json';
+    case 'set_ui_language':
+    case 'open_languages_dir':
     case 'reveal_in_explorer':
     case 'write_log':
     case 'open_log':

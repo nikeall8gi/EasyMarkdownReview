@@ -7,10 +7,14 @@
    */
   import { api, dirname, isVirtualPath, resolvePath } from '../lib/api';
   import { app, type DocTab } from '../lib/state/app.svelte';
-  import { checkLinks } from '../lib/linkCheck';
+  import { checkLinks, LINK_NOTE } from '../lib/linkCheck';
   import { checkNotation, isSentenceKind, KIND_LABEL, notationCommentBody, snippet, type NotationHit, type NotationIssue, type NotationOptions } from '../lib/notation';
   import type { ReviewComment, Side } from '../lib/types';
   import Icon from './Icon.svelte';
+  import { tl } from '../lib/i18n.svelte';
+
+  /** リンク切れの短い言い方（一覧の幅に収める） */
+  const SHORT_NOTE: Record<string, string> = $derived({ [LINK_NOTE.file]: tl('ファイルなし'), [LINK_NOTE.anchor]: tl('見出しなし'), [LINK_NOTE.image]: tl('画像なし') });
 
   let { tab }: { tab: DocTab } = $props();
 
@@ -78,7 +82,7 @@
 
   /** 分類：表記は「誤字脱字」、リンク切れは「指摘」、読みにくい文は「提案」（無ければ先頭の分類） */
   const category = (i: NotationIssue) => {
-    const [id, name] = i.kind === 'link' ? ['issue', '指摘'] : isSentenceKind(i.kind) ? ['suggest', '提案'] : ['typo', '誤字脱字'];
+    const [id, name] = i.kind === 'link' ? ['issue', tl('指摘')] : isSentenceKind(i.kind) ? ['suggest', tl('提案')] : ['typo', tl('誤字脱字')];
     return app.settings.categories.find((c) => c.id === id || c.name === name)?.name ?? app.settings.categories[0]?.name ?? '';
   };
 
@@ -93,36 +97,36 @@
   }
 
   function commentOne(i: NotationIssue, h: NotationHit) {
-    if (addComments([{ i, h }])) app.toast('コメントにしました', 'success', 1500);
+    if (addComments([{ i, h }])) app.toast(tl('コメントにしました'), 'success', 1500);
   }
 
   async function commentIssue(i: NotationIssue) {
     const n = addComments(i.hits.map((h) => ({ i, h })));
-    app.toast(n ? `「${i.text}」の ${n} か所をコメントにしました` : 'すべてコメント済みです', n ? 'success' : 'info', 2500);
+    app.toast(n ? tl('「{text}」の {n} か所をコメントにしました', { text: i.text, n }) : tl('すべてコメント済みです'), n ? 'success' : 'info', 2500);
   }
 
   async function commentAll() {
     const list = issues.flatMap((i) => i.hits.map((h) => ({ i, h }))).filter(({ i, h }) => !commented.has(keyOf(i, h)));
-    if (!list.length) return app.toast('すべてコメント済みです', 'info', 2000);
-    if (list.length > 20 && !(await app.confirm(`${list.length} 件のコメントを付けますか？`, '1 か所に 1 件ずつ付けます', '付ける'))) return;
+    if (!list.length) return app.toast(tl('すべてコメント済みです'), 'info', 2000);
+    if (list.length > 20 && !(await app.confirm(tl('{length} 件のコメントを付けますか？', { length: list.length }), tl('1 か所に 1 件ずつ付けます'), tl('付ける')))) return;
     const n = addComments(list);
-    app.toast(`${n} 件のコメントを付けました`, 'success', 2500);
+    app.toast(tl('{n} 件のコメントを付けました', { n }), 'success', 2500);
   }
 
   function menu(e: MouseEvent, i: NotationIssue, h?: NotationHit) {
     e.preventDefault();
     app.openMenu(e.clientX, e.clientY, [
-      ...(h ? [{ label: '該当箇所へ移動', icon: 'goTo' as const, action: () => reveal(h) }, { label: 'この箇所をコメントにする', icon: 'commentAdd' as const, action: () => commentOne(i, h) }] : []),
-      { label: `「${i.text}」をすべてコメントにする`, icon: 'commentAdd', action: () => commentIssue(i) },
+      ...(h ? [{ label: tl('該当箇所へ移動'), icon: 'goTo' as const, action: () => reveal(h) }, { label: tl('この箇所をコメントにする'), icon: 'commentAdd' as const, action: () => commentOne(i, h) }] : []),
+      { label: tl('「{text}」をすべてコメントにする', { text: i.text }), icon: 'commentAdd', action: () => commentIssue(i) },
       { separator: true },
       ...(i.kind === 'link'
-        ? [{ label: 'リンク先をコピー', icon: 'copy' as const, action: () => navigator.clipboard.writeText(i.text) }]
+        ? [{ label: tl('リンク先をコピー'), icon: 'copy' as const, action: () => navigator.clipboard.writeText(i.text) }]
         : isSentenceKind(i.kind)
           ? h
-            ? [{ label: 'この行をコピー', icon: 'copy' as const, action: () => navigator.clipboard.writeText(lines[h.line - 1] ?? '') }]
+            ? [{ label: tl('この行をコピー'), icon: 'copy' as const, action: () => navigator.clipboard.writeText(lines[h.line - 1] ?? '') }]
             : []
-          : [{ label: `「${i.text}」→「${i.suggestion}」をコピー`, icon: 'copy' as const, action: () => navigator.clipboard.writeText(`${i.text}\t${i.suggestion}`) }]),
-      { label: '表記チェックの設定…', icon: 'settings', action: () => app.openSettings('notation') },
+          : [{ label: tl('「{text}」→「{suggestion}」をコピー', { text: i.text, suggestion: i.suggestion }), icon: 'copy' as const, action: () => navigator.clipboard.writeText(`${i.text}\t${i.suggestion}`) }]),
+      { label: tl('表記チェックの設定…'), icon: 'settings', action: () => app.openSettings('notation') },
     ]);
   }
 </script>
@@ -130,29 +134,29 @@
 <div class="np" data-tour="notation">
   <div class="bar">
     {#if tab.kind === 'compare'}
-      <select class="select small" bind:value={app.notationSide} aria-label="調べる側">
-        <option value="right">右（新）を調べる</option>
-        <option value="left">左（旧）を調べる</option>
+      <select class="select small" bind:value={app.notationSide} aria-label={tl('調べる側')}>
+        <option value="right">{tl('右（新）を調べる')}</option>
+        <option value="left">{tl('左（旧）を調べる')}</option>
       </select>
     {/if}
-    <span class="sum">{#if issues.length}<b>{total}</b> か所・{issues.length} 種類{:else if text}問題なし{/if}</span>
+    <span class="sum">{#if issues.length}<b>{total}</b> {tl('か所・{length} 種類', { length: issues.length })}{:else if text}{tl('問題なし')}{/if}</span>
     <span class="sp"></span>
-    <button class="btn subtle icon small" title="表記チェックの設定（辞書・用語集・調べる項目）" aria-label="表記チェックの設定" onclick={() => app.openSettings('notation')}><Icon name="settings" size={14} /></button>
+    <button class="btn subtle icon small" title={tl('表記チェックの設定（辞書・用語集・調べる項目）')} aria-label={tl('表記チェックの設定')} onclick={() => app.openSettings('notation')}><Icon name="settings" size={14} /></button>
   </div>
   {#if app.glossary.error && opt.glossaryPath}
-    <div class="gerr" role="alert"><Icon name="warning" size={14} /><span title={app.glossary.error}>用語集を読めません</span><button class="btn subtle small" onclick={() => app.loadGlossary(true)}>読み直す</button></div>
+    <div class="gerr" role="alert"><Icon name="warning" size={14} /><span title={app.glossary.error}>{tl('用語集を読めません')}</span><button class="btn subtle small" onclick={() => app.loadGlossary(true)}>{tl('読み直す')}</button></div>
   {/if}
 
   <div class="list">
     {#if !doc}
-      <div class="empty muted">文書を開くと、表記ゆれを調べます</div>
+      <div class="empty muted">{tl('文書を開くと、表記ゆれを調べます')}</div>
     {:else if nothingOn}
-      <div class="empty muted">調べる項目がすべてオフです<button class="btn small" onclick={() => app.openSettings('notation')}>設定を開く</button></div>
+      <div class="empty muted">{tl('調べる項目がすべてオフです')}<button class="btn small" onclick={() => app.openSettings('notation')}>{tl('設定を開く')}</button></div>
     {:else if !issues.length}
       <div class="empty muted">
         <Icon name="check" size={28} />
-        <p>表記・文・リンクの問題は見つかりませんでした</p>
-        <p class="xs">表記ゆれ・文体・読みにくい文・辞書・用語集・リンク切れなどを調べます。コードと URL は除きます</p>
+        <p>{tl('表記・文・リンクの問題は見つかりませんでした')}</p>
+        <p class="xs">{tl('表記ゆれ・文体・読みにくい文・辞書・用語集・リンク切れなどを調べます。コードと URL は除きます')}</p>
       </div>
     {:else}
       {#each issues as i (i.key)}
@@ -162,16 +166,16 @@
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="hd" onclick={() => (open[i.key] = !open[i.key])} oncontextmenu={(e) => menu(e, i)}>
             <Icon name={open[i.key] ? 'chevronDown' : 'chevronRight'} size={12} />
-            <span class="kind k-{i.kind}">{KIND_LABEL[i.kind]}</span>
+            <span class="kind k-{i.kind}">{tl(KIND_LABEL[i.kind])}</span>
             {#if i.kind === 'link'}
-              <span class="pair" title="{i.text}：{i.note}"><span class="lk">{i.text}</span><span class="nt">{i.note?.replace('が見つかりません', 'なし')}</span></span>
+              <span class="pair" title="{i.text}：{tl(i.note ?? '')}"><span class="lk">{i.text}</span><span class="nt">{SHORT_NOTE[i.note ?? ''] ?? i.note}</span></span>
             {:else if isSentenceKind(i.kind)}
               <span class="pair"><span class="sx">{i.text}</span></span>
             {:else}
               <span class="pair" title={i.note ?? ''}><s>{i.text}</s><Icon name="arrowRight" size={12} /><b>{i.suggestion}</b>{#if i.kind === 'style'}<span class="nt">{i.note}</span>{/if}</span>
             {/if}
-            <span class="n" title={done ? `コメント済み ${done} か所` : ''}>{done ? `${done}/` : ''}{i.hits.length}</span>
-            <button class="btn subtle icon small" title="すべてコメントにする" aria-label="「{i.text}」をすべてコメントにする" disabled={done === i.hits.length} onclick={(e) => (e.stopPropagation(), commentIssue(i))}><Icon name="commentAdd" size={14} /></button>
+            <span class="n" title={done ? tl('コメント済み {done} か所', { done }) : ''}>{done ? `${done}/` : ''}{i.hits.length}</span>
+            <button class="btn subtle icon small" title={tl('すべてコメントにする')} aria-label={tl('「{text}」をすべてコメントにする', { text: i.text })} disabled={done === i.hits.length} onclick={(e) => (e.stopPropagation(), commentIssue(i))}><Icon name="commentAdd" size={14} /></button>
           </div>
           {#if open[i.key]}
             {#each i.hits as h (h.line + ':' + h.from)}
@@ -179,11 +183,11 @@
               {@const has = commented.has(keyOf(i, h))}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <!-- svelte-ignore a11y_no_static_element_interactions -->
-              <div class="hit" onclick={() => reveal(h)} ondblclick={() => commentOne(i, h)} oncontextmenu={(e) => menu(e, i, h)} title="押すと移動、ダブルクリックでコメントにする">
+              <div class="hit" onclick={() => reveal(h)} ondblclick={() => commentOne(i, h)} oncontextmenu={(e) => menu(e, i, h)} title={tl('押すと移動、ダブルクリックでコメントにする')}>
                 <span class="ln">L{h.line}</span>
                 {#if h.note}<span class="nt">{h.note}</span>{/if}
                 <span class="tx">{sn.pre}<mark>{sn.hit}</mark>{sn.post}</span>
-                {#if has}<span class="ok" title="コメント済み"><Icon name="check" size={12} /></span>{/if}
+                {#if has}<span class="ok" title={tl('コメント済み')}><Icon name="check" size={12} /></span>{/if}
               </div>
             {/each}
           {/if}
@@ -194,7 +198,7 @@
 
   {#if issues.length}
     <footer>
-      <button class="btn primary" disabled={!left} onclick={commentAll}><Icon name="commentAdd" size={16} />{left ? (left === total ? 'すべてコメントにする' : `残り ${left} か所をコメントにする`) : 'すべてコメント済み'}</button>
+      <button class="btn primary" disabled={!left} onclick={commentAll}><Icon name="commentAdd" size={16} />{left ? (left === total ? tl('すべてコメントにする') : tl('残り {left} か所をコメントにする', { left })) : tl('すべてコメント済み')}</button>
     </footer>
   {/if}
 </div>

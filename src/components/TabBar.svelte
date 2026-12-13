@@ -3,6 +3,7 @@
   import type { IconName } from '../lib/icons';
   import Icon from './Icon.svelte';
   import { dropSlot } from '../lib/tabOrder';
+  import { tl } from '../lib/i18n.svelte';
 
   const icon = (t: Tab): IconName => (t.kind === 'compare' ? 'compare' : t.kind === 'folder' ? 'folderCompare' : t.kind === 'select' ? 'folderOpen' : t.kind === 'gitlab' ? 'branch' : t.kind === 'reviews' ? 'table' : t.kind === 'merge3' ? 'merge' : 'book');
 
@@ -10,13 +11,13 @@
     e.preventDefault();
     const i = app.tabs.indexOf(t);
     app.openMenu(e.clientX, e.clientY, [
-      { label: '閉じる', icon: 'close', shortcut: 'Ctrl+W', action: () => app.closeTab(t.id) },
+      { label: tl('閉じる'), icon: 'close', shortcut: 'Ctrl+W', action: () => app.closeTab(t.id) },
       { separator: true },
-      { label: '左へ移動', disabled: i <= 0, action: () => app.moveTab(t.id, i - 1) },
-      { label: '右へ移動', disabled: i >= app.tabs.length - 1, action: () => app.moveTab(t.id, i + 1) },
+      { label: tl('左へ移動'), disabled: i <= 0, action: () => app.moveTab(t.id, i - 1) },
+      { label: tl('右へ移動'), disabled: i >= app.tabs.length - 1, action: () => app.moveTab(t.id, i + 1) },
       { separator: true },
-      { label: '他のタブをすべて閉じる', disabled: app.tabs.length < 2, action: () => closeOthers(t.id) },
-      { label: 'すべて閉じる', action: () => closeOthers(null) },
+      { label: tl('他のタブをすべて閉じる'), disabled: app.tabs.length < 2, action: () => closeOthers(t.id) },
+      { label: tl('すべて閉じる'), action: () => closeOthers(null) },
     ]);
   }
 
@@ -65,7 +66,7 @@
 </script>
 
 {#if app.tabs.length}
-  <div class="tabbar" class:dragging={drag?.moved} role="tablist" aria-label="開いているタブ" data-tour="tabs" bind:this={bar}>
+  <div class="tabbar" class:dragging={drag?.moved} role="tablist" aria-label={tl('開いているタブ')} data-tour="tabs" bind:this={bar}>
     {#each app.tabs as t (t.id)}
       <div
         class="tab"
@@ -90,9 +91,9 @@
       >
         <Icon name={icon(t)} size={16} />
         <span class="ttl">{t.title}</span>
-        {#if 'comments' in t && t.comments.length}<span class="cnt" title="コメント数">{t.comments.length}</span>{/if}
-        {#if tabDirty(t)}<span class="dirty" title="未保存の変更あり">●</span>{/if}
-        <button class="close" title="閉じる (Ctrl+W)" onclick={(e) => (e.stopPropagation(), app.closeTab(t.id))}><Icon name="close" size={12} /></button>
+        {#if 'comments' in t && t.comments.length}<span class="cnt" title={tl('コメント数')}>{t.comments.length}</span>{/if}
+        {#if tabDirty(t)}<span class="dirty" title={tl('未保存の変更あり')}>●</span>{/if}
+        <button class="close" title={tl('閉じる (Ctrl+W)')} onclick={(e) => (e.stopPropagation(), app.closeTab(t.id))}><Icon name="close" size={12} /></button>
       </div>
     {/each}
   </div>

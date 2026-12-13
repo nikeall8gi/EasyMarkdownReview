@@ -1,3 +1,4 @@
+import { tl } from './i18n.svelte';
 /**
  * 大量のデータを取得するときの進み具合（件数・割合・残り時間）。
  * Rust 側から届く「取得済みの数」と「全体の数（分かるときだけ）」から、表示用の文字と残り時間を求める（通信しない）。
@@ -44,11 +45,11 @@ export function ratioOf(p: LoadProgress): number | null {
 /** 残り時間の表示（例：残り約 40 秒・残り約 3 分・残り約 1 時間 5 分） */
 export function formatRemaining(sec: number | null): string {
   if (sec === null || !Number.isFinite(sec)) return '';
-  if (sec < 10) return '残りわずか';
-  if (sec < 60) return `残り約 ${Math.ceil(sec / 5) * 5} 秒`;
+  if (sec < 10) return tl('残りわずか');
+  if (sec < 60) return tl('残り約 {p} 秒', { p: Math.ceil(sec / 5) * 5 });
   const min = Math.ceil(sec / 60);
-  if (min < 60) return `残り約 ${min} 分`;
-  return `残り約 ${Math.floor(min / 60)} 時間 ${min % 60} 分`;
+  if (min < 60) return tl('残り約 {min} 分', { min });
+  return tl('残り約 {floor} 時間 {p} 分', { floor: Math.floor(min / 60), p: min % 60 });
 }
 
 /** Git で一覧を受け取る段階（Rust の prepare_listings と同じ文字。件数ではなく割合だけが届く） */
@@ -59,5 +60,5 @@ export function formatCount(p: LoadProgress): string {
   const n = (x: number) => x.toLocaleString('ja-JP');
   const r = ratioOf(p);
   if (p.stage === LIST_STAGE) return r === null ? '' : `${Math.floor(r * 100)}%`;
-  return r === null ? `${n(p.done)} 件` : `${n(p.done)} / ${n(p.total!)} 件（${Math.floor(r * 100)}%）`;
+  return r === null ? tl('{n} 件', { n: n(p.done) }) : tl('{n} / {n2} 件（{floor}%）', { n: n(p.done), n2: n(p.total!), floor: Math.floor(r * 100) });
 }

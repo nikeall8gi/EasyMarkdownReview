@@ -9,6 +9,8 @@ pub mod commands;
 pub mod docio;
 pub mod folder;
 pub mod gitlab;
+pub mod i18n;
+pub mod langpack;
 pub mod limits;
 pub mod netpolicy;
 pub mod paths;
@@ -102,6 +104,11 @@ pub fn run() {
             commands::open_log,
             commands::open_popup_preview,
             commands::close_popup_preview,
+            langpack::list_language_packs,
+            i18n::set_ui_language,
+            langpack::add_language_pack,
+            langpack::save_language_template,
+            langpack::open_languages_dir,
             gitlab::cmd::gitlab_status,
             gitlab::cmd::gitlab_save_token,
             gitlab::cmd::gitlab_delete_token,

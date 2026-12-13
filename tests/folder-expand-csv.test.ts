@@ -77,7 +77,7 @@ describe('片側のみのフォルダの中：Git なら一度に、Git が無�
     // 比較結果の印は、アイコンの左下に重ねる
     expect(v).toContain('<StatusMark status={e.status} dir={e.isDir} />');
     // 項目の数はステータスバーに出す
-    expect(src('components/StatusBar.svelte')).toContain('`項目：${n}');
+    expect(src('components/StatusBar.svelte')).toContain("tl('項目：{n}");
     // 名前で絞り込んでいる間は、閉じたフォルダの中も探す
     expect(v).toContain('new Set(finding ? foundClosed : collapsed)');
     // 絞り込んでも、消えた・増えたフォルダは「左のみ」「右のみ」のまま
@@ -133,9 +133,9 @@ describe('片側のみのフォルダの中：Git なら一度に、Git が無�
   it('ツアーで フォルダ比較・左右を個別に指定・マージリクエスト を案内する（どれも 60 文字以内）', () => {
     const tour = src('components/Tour.svelte');
     for (const sel of ['gitlab-free-area', 'gitlab-mr-area', 'folder-compare']) expect(tour).toContain(`sel: '[data-tour="${sel}"]'`);
-    expect(tour).toMatch(/text: '[^']*フォルダはダブルクリックで開閉[^']*［表示］[^']*'/);
-    expect(tour).toMatch(/text: '[^']*［右へ］［左へ］[^']*'/);
-    for (const m of tour.matchAll(/text: '([^']*)'/g)) expect(m[1].length, m[1]).toBeLessThanOrEqual(60);
+    expect(tour).toMatch(/text: tl\('[^']*フォルダはダブルクリックで開閉[^']*［表示］[^']*'/);
+    expect(tour).toMatch(/text: tl\('[^']*［右へ］［左へ］[^']*'/);
+    for (const m of tour.matchAll(/text: (?:tl\()?'([^']*)'/g)) expect(m[1].length, m[1]).toBeLessThanOrEqual(60);
     // サンプルの画面は通信しない
     const st = src('lib/state/app.svelte.ts');
     expect(st).toContain("if (need === 'gitlab-folder') {");

@@ -12,13 +12,14 @@
   import { normalizeLine } from '../lib/diff/lineDiff';
   import { changedSpans, merge3, merge3Counts, mergeResult, splitLines, type Merge3Chunk, type Merge3Kind, type Merge3Pick } from '../lib/diff/merge3';
   import Icon from './Icon.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let { tab }: { tab: Merge3Tab } = $props();
 
   const SIDES: Merge3Side[] = ['mine', 'base', 'theirs'];
   const CONTEXT = 3;
-  const KIND_TEXT: Record<Exclude<Merge3Kind, 'stable'>, string> = { mine: '自分の変更', theirs: '相手の変更', same: '両方が同じ変更', conflict: '衝突' };
-  const PICK_TEXT: Record<Merge3Pick, string> = { mine: '自分', theirs: '相手', both: '両方', base: '元のまま' };
+  const KIND_TEXT: Record<Exclude<Merge3Kind, 'stable'>, string> = $derived({ mine: tl('自分の変更'), theirs: tl('相手の変更'), same: tl('両方が同じ変更'), conflict: tl('衝突') });
+  const PICK_TEXT: Record<Merge3Pick, string> = $derived({ mine: tl('自分'), theirs: tl('相手'), both: tl('両方'), base: tl('元のまま') });
 
   const ready = $derived(!!(tab.mine && tab.base && tab.theirs));
   const lines = $derived({ mine: splitLines(tab.mine?.text ?? ''), base: splitLines(tab.base?.text ?? ''), theirs: splitLines(tab.theirs?.text ?? '') });
@@ -102,7 +103,7 @@
 
   // ---------------------------------------------------------------- ファイル・結果
   async function pick(side: Merge3Side) {
-    const [p] = await api.pickPaths(false, false, `${MERGE3_LABEL[side]}のファイルを選択`);
+    const [p] = await api.pickPaths(false, false, tl('{p}のファイルを選択', { p: tl(MERGE3_LABEL[side]) }));
     if (p) await app.setMerge3Side(tab.id, side, p);
   }
   function sideMenu(e: MouseEvent, side: Merge3Side) {
@@ -110,11 +111,11 @@
     const r = el.getBoundingClientRect();
     const others = SIDES.filter((s) => s !== side);
     app.openMenu(r.left, r.bottom + 2, [
-      { label: 'ファイルを選択…', icon: 'fileMd', disabled: !!tab.demo, action: () => pick(side) },
+      { label: tl('ファイルを選択…'), icon: 'fileMd', disabled: !!tab.demo, action: () => pick(side) },
       { separator: true },
-      ...others.map((o) => ({ label: `${MERGE3_LABEL[o]}と入れ替え`, icon: 'swap' as const, disabled: !!tab.demo, action: () => app.swapMerge3(tab.id, side, o) })),
+      ...others.map((o) => ({ label: tl('{p}と入れ替え', { p: tl(MERGE3_LABEL[o]) }), icon: 'swap' as const, disabled: !!tab.demo, action: () => app.swapMerge3(tab.id, side, o) })),
       { separator: true },
-      { label: 'パスをコピー', icon: 'copy', disabled: !tab[side], action: () => navigator.clipboard.writeText(tab[side]?.path ?? '') },
+      { label: tl('パスをコピー'), icon: 'copy', disabled: !tab[side], action: () => navigator.clipboard.writeText(tab[side]?.path ?? '') },
     ], el);
   }
   function compare2(a: Merge3Side, b: Merge3Side) {
@@ -132,23 +133,23 @@
     tab.picks = p ? Object.fromEntries(conflicts.map((i) => [i, p])) : {};
   }
   function result() {
-    const name = (d: DocState | null, s: Merge3Side) => `${MERGE3_LABEL[s]}（${d?.name ?? ''}）`;
+    const name = (d: DocState | null, s: Merge3Side) => `${tl(MERGE3_LABEL[s])}（${d?.name ?? ''}）`;
     return mergeResult(lines.base, lines.mine, lines.theirs, chunks, tab.picks, { mine: name(tab.mine, 'mine'), base: name(tab.base, 'base'), theirs: name(tab.theirs, 'theirs') });
   }
   async function copyResult() {
     const r = result();
     await navigator.clipboard.writeText(r.text);
-    app.toast(r.unresolved ? `コピーしました（選んでいない衝突 ${r.unresolved} か所は印を入れました）` : 'マージ結果をコピーしました', r.unresolved ? 'info' : 'success', 3500);
+    app.toast(r.unresolved ? tl('コピーしました（選んでいない衝突 {unresolved} か所は印を入れました）', { unresolved: r.unresolved }) : tl('マージ結果をコピーしました'), r.unresolved ? 'info' : 'success', 3500);
   }
   async function saveResult() {
     const r = result();
-    if (r.unresolved && !(await app.confirm(`衝突が ${r.unresolved} か所残っています`, '選んでいない衝突には、自分・元・相手を並べた印（<<<<<<< など）を入れて保存します', '印を入れて保存'))) return;
+    if (r.unresolved && !(await app.confirm(tl('衝突が {unresolved} か所残っています', { unresolved: r.unresolved }), tl('選んでいない衝突には、自分・元・相手を並べた印（<<<<<<< など）を入れて保存します'), tl('印を入れて保存')))) return;
     const d = tab.mine ?? tab.base!;
     const stem = (tab.base?.name ?? d.name).replace(/\.[^.]+$/, '');
     const dir = isVirtualPath(d.path) ? null : dirname(d.path);
     try {
-      const saved = await api.saveTextAs(`${stem}_マージ.md`, r.text, d.encoding, d.bom, d.eol === 'Mixed' || d.eol === 'None' ? 'LF' : d.eol, dir);
-      if (saved) app.toast(`保存しました：${saved}`, 'success', 5000);
+      const saved = await api.saveTextAs(tl('{stem}_マージ.md', { stem }), r.text, d.encoding, d.bom, d.eol === 'Mixed' || d.eol === 'None' ? 'LF' : d.eol, dir);
+      if (saved) app.toast(tl('保存しました：{saved}', { saved }), 'success', 5000);
     } catch (e) {
       app.toast(String(e), 'error');
     }
@@ -157,12 +158,12 @@
     const el = e.currentTarget as HTMLElement;
     const r = el.getBoundingClientRect();
     app.openMenu(r.left, r.bottom + 2, [
-      { label: 'マージ結果を保存…', icon: 'save', disabled: !!tab.demo, action: saveResult },
-      { label: 'マージ結果をコピー', icon: 'copy', action: copyResult },
+      { label: tl('マージ結果を保存…'), icon: 'save', disabled: !!tab.demo, action: saveResult },
+      { label: tl('マージ結果をコピー'), icon: 'copy', action: copyResult },
       { separator: true },
-      { label: 'すべての衝突で自分を使う', disabled: !conflicts.length, action: () => pickAll('mine') },
-      { label: 'すべての衝突で相手を使う', disabled: !conflicts.length, action: () => pickAll('theirs') },
-      { label: '衝突の選択をすべて外す', disabled: !Object.keys(tab.picks).length, action: () => pickAll(null) },
+      { label: tl('すべての衝突で自分を使う'), disabled: !conflicts.length, action: () => pickAll('mine') },
+      { label: tl('すべての衝突で相手を使う'), disabled: !conflicts.length, action: () => pickAll('theirs') },
+      { label: tl('衝突の選択をすべて外す'), disabled: !Object.keys(tab.picks).length, action: () => pickAll(null) },
     ], el);
   }
 </script>
@@ -170,30 +171,30 @@
 {#snippet head(side: Merge3Side)}
   {@const d = tab[side]}
   <div class="col-head s-{side}" class:empty={!d} data-drop-side={tab.demo ? undefined : side}>
-    <span class="who">{MERGE3_LABEL[side]}</span>
-    <span class="nm" title={d ? displayPath(d.path) : ''}>{d ? d.name : 'ファイルを選択、またはドロップ'}</span>
-    <button class="btn subtle icon small" title="{MERGE3_LABEL[side]}のファイル・入れ替え" aria-label="{MERGE3_LABEL[side]}のファイル・入れ替え" onclick={(e) => sideMenu(e, side)}><Icon name="chevronDown" size={14} /></button>
+    <span class="who">{tl(MERGE3_LABEL[side])}</span>
+    <span class="nm" title={d ? displayPath(d.path) : ''}>{d ? d.name : tl('ファイルを選択、またはドロップ')}</span>
+    <button class="btn subtle icon small" title={tl('{p}のファイル・入れ替え', { p: tl(MERGE3_LABEL[side]) })} aria-label={tl('{p}のファイル・入れ替え', { p: tl(MERGE3_LABEL[side]) })} onclick={(e) => sideMenu(e, side)}><Icon name="chevronDown" size={14} /></button>
   </div>
 {/snippet}
 
 <div class="m3" data-tour="merge3">
   <div class="bar">
-    <span class="chip c-mine" title="自分だけが変えた所">自分 {counts.mine}</span>
-    <span class="chip c-theirs" title="相手だけが変えた所">相手 {counts.theirs}</span>
-    <span class="chip c-same" title="両方が同じに変えた所">同じ {counts.same}</span>
-    <span class="chip c-conflict" class:zero={!counts.conflict} title="両方が違うように変えた所">衝突 {counts.conflict}{#if counts.conflict}（未選択 {unresolved}）{/if}</span>
-    <label class="ck" title="変わっていない所は前後 {CONTEXT} 行だけ出します"><input type="checkbox" bind:checked={tab.only} />変更箇所のみ</label>
+    <span class="chip c-mine" title={tl('自分だけが変えた所')}>{tl('自分 {mine}', { mine: counts.mine })}</span>
+    <span class="chip c-theirs" title={tl('相手だけが変えた所')}>{tl('相手 {theirs}', { theirs: counts.theirs })}</span>
+    <span class="chip c-same" title={tl('両方が同じに変えた所')}>{tl('同じ {same}', { same: counts.same })}</span>
+    <span class="chip c-conflict" class:zero={!counts.conflict} title={tl('両方が違うように変えた所')}>{tl('衝突 {conflict}', { conflict: counts.conflict })}{#if counts.conflict}{tl('（未選択 {unresolved}）', { unresolved })}{/if}</span>
+    <label class="ck" title={tl('変わっていない所は前後 {CONTEXT} 行だけ出します', { CONTEXT })}><input type="checkbox" bind:checked={tab.only} />{tl('変更箇所のみ')}</label>
     <span class="sp"></span>
-    <button class="btn small" disabled={!ready || !!tab.demo} title="2 つずつ並べて比べる" onclick={(e) => {
+    <button class="btn small" disabled={!ready || !!tab.demo} title={tl('2 つずつ並べて比べる')} onclick={(e) => {
       const el = e.currentTarget as HTMLElement;
       const r = el.getBoundingClientRect();
       app.openMenu(r.left, r.bottom + 2, [
-        { label: '元と自分を比較', icon: 'compare', action: () => compare2('base', 'mine') },
-        { label: '元と相手を比較', icon: 'compare', action: () => compare2('base', 'theirs') },
-        { label: '自分と相手を比較', icon: 'compare', action: () => compare2('mine', 'theirs') },
+        { label: tl('元と自分を比較'), icon: 'compare', action: () => compare2('base', 'mine') },
+        { label: tl('元と相手を比較'), icon: 'compare', action: () => compare2('base', 'theirs') },
+        { label: tl('自分と相手を比較'), icon: 'compare', action: () => compare2('mine', 'theirs') },
       ], el);
-    }}><Icon name="compare" size={14} />2 つで比較<Icon name="chevronDown" size={12} /></button>
-    <button class="btn small primary" disabled={!ready} data-tour="merge3-result" onclick={resultMenu}><Icon name="save" size={14} />マージ結果<Icon name="chevronDown" size={12} /></button>
+    }}><Icon name="compare" size={14} />{tl('2 つで比較')}<Icon name="chevronDown" size={12} /></button>
+    <button class="btn small primary" disabled={!ready} data-tour="merge3-result" onclick={resultMenu}><Icon name="save" size={14} />{tl('マージ結果')}<Icon name="chevronDown" size={12} /></button>
   </div>
 
   <div class="grid-head">
@@ -205,19 +206,19 @@
       {#each SIDES as side (side)}
         <div class="drop card" class:set={!!tab[side]} data-drop-side={side}>
           <Icon name={tab[side] ? 'check' : 'fileMd'} size={24} />
-          <strong>{MERGE3_LABEL[side]}{side === 'base' ? '（直す前）' : side === 'mine' ? '（自分が直した）' : '（相手が直した）'}</strong>
-          <span class="muted small">{tab[side]?.name ?? 'ここへドロップ'}</span>
-          <button class="btn small" onclick={() => pick(side)}><Icon name="folderOpen" size={14} />ファイルを選択…</button>
+          <strong>{tl(MERGE3_LABEL[side])}{side === 'base' ? tl('（直す前）') : side === 'mine' ? tl('（自分が直した）') : tl('（相手が直した）')}</strong>
+          <span class="muted small">{tab[side]?.name ?? tl('ここへドロップ')}</span>
+          <button class="btn small" onclick={() => pick(side)}><Icon name="folderOpen" size={14} />{tl('ファイルを選択…')}</button>
         </div>
       {/each}
     </div>
   {:else}
     <div class="scroll" bind:this={scroller} style:font-family="var(--code-font, {app.settings.codeFontFamily})" style:font-size="{app.settings.codeFontSize}px">
-      {#if !changes.length}<div class="none muted"><Icon name="check" size={16} />3 つの文書に違いはありません</div>{/if}
+      {#if !changes.length}<div class="none muted"><Icon name="check" size={16} />{tl('3 つの文書に違いはありません')}</div>{/if}
       {#each parts as p (p.ci + ':' + ('fold' in p ? 'f' : p.from))}
         {@const c = chunks[p.ci]}
         {#if 'fold' in p}
-          <button class="fold" onclick={() => (opened[p.ci] = true)}>⋯ 変更のない {p.fold} 行（押すと表示）⋯</button>
+          <button class="fold" onclick={() => (opened[p.ci] = true)}>{tl('⋯ 変更のない {fold} 行（押すと表示）⋯', { fold: p.fold })}</button>
         {:else}
           {#if c.kind !== 'stable' && p.from === 0}
             {@const ni = changes.indexOf(p.ci)}
@@ -226,12 +227,12 @@
             <div class="ch k-{c.kind}" class:cur={tab.diffIndex === ni} id="m3-{tab.id}-{p.ci}" onclick={() => (tab.diffIndex = ni)}>
               <span class="lbl">{KIND_TEXT[c.kind]}</span>
               {#if c.kind === 'conflict'}
-                <span class="picks" role="group" aria-label="マージ結果で使う側">
+                <span class="picks" role="group" aria-label={tl('マージ結果で使う側')}>
                   {#each ['mine', 'theirs', 'both', 'base'] as const as k (k)}
-                    <button class="pk" class:on={tab.picks[p.ci] === k} aria-pressed={tab.picks[p.ci] === k} title="マージ結果で{PICK_TEXT[k]}を使う" onclick={(e) => (e.stopPropagation(), setPick(p.ci, tab.picks[p.ci] === k ? null : k))}>{PICK_TEXT[k]}</button>
+                    <button class="pk" class:on={tab.picks[p.ci] === k} aria-pressed={tab.picks[p.ci] === k} title={tl('マージ結果で{p}を使う', { p: PICK_TEXT[k] })} onclick={(e) => (e.stopPropagation(), setPick(p.ci, tab.picks[p.ci] === k ? null : k))}>{PICK_TEXT[k]}</button>
                   {/each}
                 </span>
-                {#if !tab.picks[p.ci]}<span class="muted small">未選択</span>{/if}
+                {#if !tab.picks[p.ci]}<span class="muted small">{tl('未選択')}</span>{/if}
               {/if}
             </div>
           {/if}
