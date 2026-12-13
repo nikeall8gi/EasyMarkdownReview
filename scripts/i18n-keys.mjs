@@ -24,7 +24,7 @@ export function collectKeys(dir = path.join(root, 'src')) {
       if (e.isDirectory()) walk(p);
       else if (/\.(svelte|ts)$/.test(e.name)) {
         const text = fs.readFileSync(p, 'utf8');
-        for (const m of text.matchAll(/\b(?:tl|tk)\(\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)")/g)) {
+        for (const m of text.matchAll(/\b(?:(?:tl|tk|ft|fileAlts)\(|pickByLabel\([^,()]*,)\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)")/g)) {
           const k = m[1] !== undefined ? unquote(m[1], "'") : unquote(m[2], '"');
           if (!keys.has(k)) keys.set(k, path.relative(root, p));
         }

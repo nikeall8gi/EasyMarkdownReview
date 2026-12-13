@@ -12,7 +12,7 @@ const SRC = import.meta.glob('../src/**/*.{svelte,ts}', { query: '?raw', import:
 function collectKeys(): Map<string, string> {
   const keys = new Map<string, string>();
   for (const [p, text] of Object.entries(SRC)) {
-    for (const m of text.matchAll(/\b(?:tl|tk)\(\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)")/g)) {
+    for (const m of text.matchAll(/\b(?:(?:tl|tk|ft|fileAlts)\(|pickByLabel\([^,()]*,)\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)")/g)) {
       const raw = m[1] ?? m[2];
       const k = raw.replace(/\\(.)/g, (_: string, c: string) => (c === 'n' ? '\n' : c === 'r' ? '\r' : c === 't' ? '\t' : c));
       if (!keys.has(k)) keys.set(k, p);

@@ -105,20 +105,20 @@
         <section class="pane" aria-label={tl('プレビュー差分')} data-tour="diffpane">
           <div class="pane-head">
             <Icon name="book" size={16} />
-            <strong>{tl('プレビュー差分')}</strong>
+            <strong class="ttl">{tl('プレビュー差分')}</strong>
             <div class="seg" role="radiogroup" aria-label={tl('プレビュー差分の表示')}>
               <button class:on={tab.view === 'side'} role="radio" aria-checked={tab.view === 'side'} title={tl('左右に並べて比較 (Ctrl+2)')} onclick={() => (tab.view = 'side')}><Icon name="columns" size={14} />{tl('並列')}</button>
               <button class:on={tab.view === 'inline'} role="radio" aria-checked={tab.view === 'inline'} title={tl('削除を取消線・追加を下線で 1 枚に表示 (Ctrl+3)')} onclick={() => (tab.view = 'inline')}><Icon name="strike" size={14} />{tl('見え消し')}</button>
             </div>
             <label class="chk" title={tl('変更のないブロックを畳み、差分のある箇所だけを表示します')}>
-              <input type="checkbox" checked={app.settings.diffPaneDiffOnly} onchange={(e) => app.update('diffPaneDiffOnly', e.currentTarget.checked)} />{tl('差分箇所のみ')}
+              <input type="checkbox" checked={app.settings.diffPaneDiffOnly} onchange={(e) => app.update('diffPaneDiffOnly', e.currentTarget.checked)} /><span>{tl('差分箇所のみ')}</span>
             </label>
             <label class="chk" title={tl('テキスト比較のスクロール・差分移動にプレビューを合わせます（逆方向も連動）')}>
-              <input type="checkbox" checked={app.settings.diffPaneFollow} onchange={(e) => app.update('diffPaneFollow', e.currentTarget.checked)} />{tl('スクロールを連動')}
+              <input type="checkbox" checked={app.settings.diffPaneFollow} onchange={(e) => app.update('diffPaneFollow', e.currentTarget.checked)} /><span>{tl('スクロールを連動')}</span>
             </label>
             <span class="sp"></span>
             {#if onPopup}
-              <button class="btn subtle small" title={tl('プレビュー差分を別ウィンドウで開く (Ctrl+Shift+P)')} onclick={onPopup}><Icon name="popup" size={14} />{tl('別ウィンドウ')}</button>
+              <button class="btn subtle small" title={tl('プレビュー差分を別ウィンドウで開く (Ctrl+Shift+P)')} onclick={onPopup}><Icon name="popup" size={14} /><span class="pop-l">{tl('別ウィンドウ')}</span></button>
             {/if}
             <button class="btn subtle icon small" title={tl('プレビュー差分を閉じる (Ctrl+1)')} onclick={() => (tab.view = 'text')}><Icon name="close" size={14} /></button>
           </div>
@@ -197,9 +197,18 @@
   .lr.r {
     background: var(--brand);
   }
+  /* 名前が長いとき（英語の見本など）は名前も「…」で縮め、右端のボタンを押し出さない */
   .name {
+    min-width: 4em;
     font-weight: 600;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .head > :global(svg),
+  .head .badge,
+  .head .btn {
+    flex: none;
   }
   .path {
     flex: 1;
@@ -254,6 +263,32 @@
     background: var(--bg2);
     border-bottom: 1px solid var(--stroke2);
     font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  /* 狭いとき（英語など）は 1 行のまま、見出し→「別ウィンドウ」の文字の順に隠し、チェックの文字は「…」で縮める */
+  .pane {
+    container-type: inline-size;
+  }
+  .pane-head > * {
+    flex: none;
+  }
+  /* 全部出すのに要る幅は日本語 620px・英語 703px（見出しを隠すと 90px 狭くて済む） */
+  @container (max-width: 710px) {
+    :global(:root:not(:lang(ja))) .pane-head .ttl {
+      display: none;
+    }
+  }
+  @container (max-width: 620px) {
+    :global(:root:not(:lang(ja))) .pane-head .pop-l,
+    :global(:root:lang(ja)) .pane-head .ttl {
+      display: none;
+    }
+  }
+  @container (max-width: 535px) {
+    :global(:root:lang(ja)) .pane-head .pop-l {
+      display: none;
+    }
   }
   .pane-away {
     flex: none;
@@ -294,12 +329,20 @@
     background: var(--brand);
     color: #fff;
   }
+  .pane-head > .chk {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
   .chk {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     font-size: 12px;
     user-select: none;
+  }
+  .chk span {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .pane-body {
     flex: 1;

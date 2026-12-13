@@ -202,6 +202,23 @@ export const DEFAULT_CATEGORIES: Category[] = [
 /** 既定の分類（名前は今の言語で） */
 export const defaultCategories = (): Category[] => DEFAULT_CATEGORIES.map((c) => ({ ...c, name: tl(c.name) }));
 
+/**
+ * 言語を変えたとき、名前を変えていない既定の分類を今の言語の名前にする（変えた名前はそのまま）。
+ * 名前がどれかの言語の既定の名前と同じなら「変えていない」とみなす。変わらなければ null
+ */
+export function localizeCategories(list: Category[], namesOf: (key: string) => string[]): Category[] | null {
+  let changed = false;
+  const next = list.map((c) => {
+    const d = DEFAULT_CATEGORIES.find((x) => x.id === c.id);
+    if (!d || !namesOf(d.name).includes(c.name)) return c;
+    const name = tl(d.name);
+    if (name === c.name) return c;
+    changed = true;
+    return { ...c, name };
+  });
+  return changed ? next : null;
+}
+
 export const GITLAB_SPLIT_DEFAULT = 0.32;
 
 export function defaultSettings(userName = ''): Settings {
@@ -382,10 +399,12 @@ export function clampRatio(v: unknown, def: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.min(0.85, Math.max(0.15, v)) : def;
 }
 
-export function resolveCategory(categories: { id: string; name: string }[], name: string): { id: string; name: string } {
+export function resolveCategory(categories: { id: string; name: string }[], name: string, namesOf?: (key: string) => string[]): { id: string; name: string } {
   const n = name.trim();
-  const hit = categories.find((c) => c.name === n) ?? categories.find((c) => c.id === n);
+  // 別の言語の既定の名前（英語の画面で「指摘」を取り込んだ、など）は同じ分類にする
+  const def = namesOf && n ? DEFAULT_CATEGORIES.find((d) => namesOf(d.name).includes(n)) : undefined;
+  const hit = categories.find((c) => c.name === n) ?? categories.find((c) => c.id === n) ?? (def && categories.find((c) => c.id === def.id));
   if (hit) return { id: hit.id, name: hit.name };
-  if (!n) return { id: categories[0]?.id ?? 'other', name: categories[0]?.name ?? 'その他' };
+  if (!n) return { id: categories[0]?.id ?? 'other', name: categories[0]?.name ?? tl('その他') };
   return { id: 'custom:' + n, name: n };
 }

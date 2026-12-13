@@ -9,7 +9,7 @@
   import SettingsArt from './SettingsArt.svelte';
   import type { IconName } from '../lib/icons';
   import { graphColor, labelColor, layoutGraph } from '../lib/gitGraph';
-  import { changeKind, changeLabel } from '../lib/gitlabCsv';
+  import { changeKind, changeKindLabel, changeLabel } from '../lib/gitlabCsv';
   import { SAMPLE_COMMITS, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS } from '../lib/gitlabSample';
   import { tl } from '../lib/i18n.svelte';
 
@@ -483,7 +483,7 @@
                 <div class="slink">!{SAMPLE_MR_DETAIL.mr.iid} {SAMPLE_MR_DETAIL.mr.title}<Icon name="external" size={12} /></div>
                 <div class="scount muted">{tl('全 {length} 件', { length: SAMPLE_MR_DETAIL.changes.length })}</div>
                 {#each SAMPLE_MR_DETAIL.changes as ch, i}
-                  <div class="mrow"><span class="sno">{i + 1}</span><span class="skind s-{changeKind(ch)}">{changeKind(ch)}</span><Icon name={ch.newPath.endsWith('.md') ? 'fileMd' : 'file'} size={14} />{changeLabel(ch)}</div>
+                  <div class="mrow"><span class="sno">{i + 1}</span><span class="skind s-{changeKind(ch)}">{changeKindLabel(changeKind(ch))}</span><Icon name={ch.newPath.endsWith('.md') ? 'fileMd' : 'file'} size={14} />{changeLabel(ch)}</div>
                 {/each}
               </div>
             </div>

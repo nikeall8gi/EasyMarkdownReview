@@ -1,4 +1,5 @@
 import { tk, tl } from './i18n.svelte';
+import { ft } from './fileText';
 /**
  * 表記チェック：文書の中の表記ゆれ・全角英数字・半角カナ・句読点のゆれ・辞書と用語集の言い換え・
  * 文体（です・ます／だ・である）の混在・読みにくい文（長い文・読点の多い文・二重否定）を見つける。
@@ -350,9 +351,10 @@ export function parseCsv(src: string): string[][] {
  * 使わない書き方は「、」で区切って何個でも書ける見本と、# で始まるメモの行を入れる
  */
 export function glossaryTemplate(): string {
+  // 見出しとメモは今の言語。見本の語は日本語の文書の表記チェック用なので日本語のまま
   const rows = [
-    ['使わない書き方', '正しい書き方', '説明'],
-    ['# この行はメモ（# で始まる行は読まない）', '', ''],
+    [ft('表の見出し：使わない書き方'), ft('表の見出し：正しい書き方'), ft('表の見出し：説明')],
+    [ft('# この行はメモ（# で始まる行は読まない）'), '', ''],
     ['ユーザ', 'ユーザー', '長音を付ける'],
     ['問合せ、問い合せ', '問い合わせ', '送り仮名をそろえる'],
     ['下さい', 'ください', '補助動詞はひらがな'],
@@ -372,11 +374,11 @@ export function parseGlossary(src: string): { pairs: TermPair[]; skipped: number
   let [fi, ti, ni] = [0, 1, 2];
   if (rows.length) {
     const head = rows[0].map((c) => c.trim());
-    const f = head.findIndex((c) => /誤|NG|使わない|禁止|非推奨|正しくない|ゆれ|揺れ|置換前|変更前|旧/i.test(c));
-    const t = head.findIndex((c, k) => k !== f && /^(正|OK|推奨|統一|使う|置換後|変更後|標準|新)/i.test(c));
+    const f = head.findIndex((c) => /誤|NG|使わない|禁止|非推奨|正しくない|ゆれ|揺れ|置換前|変更前|旧|^(avoid|wrong|incorrect|don'?t use|from|before|old)\b/i.test(c));
+    const t = head.findIndex((c, k) => k !== f && /^(正|OK|推奨|統一|使う|置換後|変更後|標準|新|use\b|correct|preferred|to\b|after|new)/i.test(c));
     if (f >= 0 && t >= 0) {
       [fi, ti] = [f, t];
-      const n = head.findIndex((c, k) => k !== f && k !== t && /説明|備考|メモ|理由|注/.test(c));
+      const n = head.findIndex((c, k) => k !== f && k !== t && /説明|備考|メモ|理由|注|^(note|notes|description|reason|comment)\b/i.test(c));
       ni = n;
       rows.shift();
     }
