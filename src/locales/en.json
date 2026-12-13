@@ -221,7 +221,7 @@
     "表記の辞書": "Writing dictionary",
     "登録 {length} 件 表から「誤［Tab］正」で貼り付けても読める": "{length} entries; you can also paste “wrong[Tab]right” from a table",
     "用語集（CSV）": "Glossary (CSV)",
-    "1 行に「使わない書き方, 正しい書き方, 説明」 Excel の CSV も可": "One “avoid, preferred, note” per line; Excel CSV works too",
+    "1 行に「使わない書き方,正しい書き方,説明」 Excel の CSV も可": "One “avoid,preferred,note” per line; Excel CSV works too",
     "読み込み中…": "Loading…",
     "読めません：{error}": "Can't read: {error}",
     "{length} 組{p}": "{length} pairs{p}",

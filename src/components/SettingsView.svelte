@@ -418,7 +418,7 @@
         <div class="row">
           <div class="lbl">
             <strong>{tl('用語集（CSV）')}</strong>
-            <span>{tl('1 行に「使わない書き方, 正しい書き方, 説明」 Excel の CSV も可')}</span>
+            <span>{tl('1 行に「使わない書き方,正しい書き方,説明」 Excel の CSV も可')}</span>
             {#if s.notation.glossaryPath}
               <span class="gl" title={s.notation.glossaryPath}>
                 <Icon name="file" size={14} />{basename(s.notation.glossaryPath)}

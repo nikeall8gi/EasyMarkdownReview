@@ -368,7 +368,7 @@ export function parseCsv(src: string): string[][] {
 
 /**
  * 用語集のテンプレート（見出しと見本の行）。Excel でそのまま開けるよう BOM 付きの UTF-8・改行は CRLF。
- * 使わない書き方は「、」で区切って何個でも書ける見本と、# で始まるメモの行を入れる
+ * 使わない書き方が 2 つある語は 2 行に分けた見本と、# で始まるメモの行を入れる
  */
 export function glossaryTemplate(): string {
   // 見出しとメモは今の言語。見本の語は日本語の文書の表記チェック用なので日本語のまま
@@ -376,7 +376,8 @@ export function glossaryTemplate(): string {
     [ft('表の見出し：使わない書き方'), ft('表の見出し：正しい書き方'), ft('表の見出し：説明')],
     [ft('# この行はメモ（# で始まる行は読まない）'), '', ''],
     ['ユーザ', 'ユーザー', '長音を付ける'],
-    ['問合せ、問い合せ', '問い合わせ', '送り仮名をそろえる'],
+    ['問合せ', '問い合わせ', '送り仮名をそろえる'],
+    ['問い合せ', '問い合わせ', '送り仮名をそろえる'],
     ['下さい', 'ください', '補助動詞はひらがな'],
   ];
   return '\ufeff' + rows.map((r) => r.join(',')).join('\r\n') + '\r\n';
@@ -387,7 +388,9 @@ export const GLOSSARY_MAX = 20000;
 
 /**
  * 用語集（CSV・タブ区切り）を読む。1 行に「使わない書き方, 正しい書き方, 説明」。
- * 1 行目が見出し（「誤」「正」「説明」など）なら、その列を使う。使わない書き方は「、」「／」「|」「;」で区切って何個でも
+ * 1 行目が見出し（「誤」「正」「説明」など）なら、その列を使う。区切りは辞書と同じく , とタブだけで、
+ * 「、」「／」「|」「;」「→」なども語の一部として読む。使わない書き方が複数あるときは 1 行に 1 組ずつ書く
+ * （Excel のセルの中の改行 Alt+Enter は、行を分けたのと同じに扱う）
  */
 export function parseGlossary(src: string): { pairs: TermPair[]; skipped: number } {
   const rows = parseCsv(src).filter((r) => r.some((c) => c.trim()));
@@ -409,7 +412,7 @@ export function parseGlossary(src: string): { pairs: TermPair[]; skipped: number
   for (const r of rows) {
     const to = (r[ti] ?? '').trim();
     const note = ni >= 0 ? (r[ni] ?? '').trim() : '';
-    const froms = (r[fi] ?? '').split(/[、／|;；\n]/).map((x) => x.trim()).filter(Boolean);
+    const froms = (r[fi] ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
     if (r[0]?.trim().startsWith('#')) continue;
     if (!to || !froms.length) {
       skipped++;
