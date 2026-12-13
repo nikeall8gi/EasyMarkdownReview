@@ -1,6 +1,6 @@
 //! フォルダの中の全文検索（PC の中のファイルを読むだけ。書き換えない・どこへも送らない）。
 //!
-//! - フォルダ比較と同じ走査（SKIP_DIRS を飛ばす・拡張子で絞る）で、ファイルを 1 つずつ読む
+//! - フォルダ比較と同じ走査（SKIP_DIRS を飛ばす・拡張子で絞る）で、ファイルを数本のスレッドで同時に読む（結果の順は同じ）
 //! - 文字コードは開くときと同じ自動判定（UTF-8 / Shift_JIS / UTF-16 など）
 //! - 一致は行ごとに探し、位置は画面（JavaScript）と同じ UTF-16 の桁で返す
 //! - 件数が多すぎるときは、上限で止めて truncated で知らせる（低スペックの PC で重くしない）
@@ -163,31 +163,57 @@ pub fn search_folder(root: &Path, o: &SearchOptions, watch: Watch) -> Result<Sea
     let total_files = files.len() as u64;
     let max_bytes = crate::limits::max_text_bytes();
     let mut res = SearchResult { root: root.to_string_lossy().to_string(), ..Default::default() };
-    let mut kept = 0usize;
-    for (n, rel) in files.into_iter().enumerate() {
-        if !watch("ファイルを検索中", n as u64, Some(total_files)) {
-            return Err(crate::gitlab::api::CANCELLED.to_string());
-        }
+    // 1 ファイルを読んで探す（None は読めない・バイナリ）。一致の数は 1 ファイルの上限まで
+    let one = |rel: &&String| -> Option<(u32, Vec<SearchHit>)> {
         let path = root.join(rel);
         let bytes = match fs::metadata(&path) {
             Ok(m) if m.len() <= max_bytes => fs::read(&path).ok(),
             _ => None,
-        };
-        let Some(bytes) = bytes.filter(|b| !looks_binary(b)) else {
+        }?;
+        if looks_binary(&bytes) {
+            return None;
+        }
+        let mut hits = Vec::new();
+        let count = search_text(&decode(&bytes).text, &re, MAX_HITS_PER_FILE, &mut hits);
+        Some((count, hits))
+    };
+    // 一致が全体の上限に届いたら、先のファイルは読まない（読んだ分は先頭からとぎれずに並ぶので、結果は 1 つずつ読んだときと同じ）
+    let found = std::sync::atomic::AtomicUsize::new(0);
+    let mut cancelled = false;
+    let done = crate::par::map(
+        &files,
+        |rel| {
+            let r = one(rel);
+            if let Some((_, h)) = &r {
+                found.fetch_add(h.len(), std::sync::atomic::Ordering::Relaxed);
+            }
+            r
+        },
+        |n| {
+            cancelled = !watch("ファイルを検索中", n, Some(total_files));
+            !cancelled && found.load(std::sync::atomic::Ordering::Relaxed) < MAX_HITS
+        },
+    );
+    if cancelled {
+        return Err(crate::gitlab::api::CANCELLED.to_string());
+    }
+    let mut kept = 0usize;
+    for (rel, r) in files.iter().zip(done) {
+        // 上限で止めた先（読んでいないファイル）
+        let Some(r) = r else { break };
+        let Some((count, mut hits)) = r else {
             res.skipped += 1;
             continue;
         };
         res.scanned += 1;
-        let text = decode(&bytes).text;
-        let mut hits = Vec::new();
-        let room = MAX_HITS_PER_FILE.min(MAX_HITS - kept);
-        let count = search_text(&text, &re, room, &mut hits);
         if count == 0 {
             continue;
         }
+        // 1 つずつ読んだときと同じく、一致は全体の残りの分だけ残す（数はそのファイルのすべて）
+        hits.truncate(MAX_HITS_PER_FILE.min(MAX_HITS - kept));
         kept += hits.len();
         res.total += count as u64;
-        res.files.push(SearchFile { rel_path: rel.clone(), path: path.to_string_lossy().to_string(), count, hits });
+        res.files.push(SearchFile { rel_path: (*rel).clone(), path: root.join(rel).to_string_lossy().to_string(), count, hits });
         if kept >= MAX_HITS {
             res.truncated = true;
             break;
@@ -217,6 +243,22 @@ mod tests {
         fs::write(dir.join(".git").join("x.md"), "サーバー").unwrap();
         fs::write(dir.join("bin.md"), b"\x00\x01").unwrap();
         dir
+    }
+
+    #[test]
+    fn stops_at_the_limit_in_file_order() {
+        // 同時に読んでも、上限で止めた結果は 1 つずつ読んだときと同じ（名前の順に 200 件ずつ 25 ファイル）
+        let dir = std::env::temp_dir().join(format!("emr-search-limit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for i in 0..40 {
+            fs::write(dir.join(format!("f{i:02}.md")), "hit\n".repeat(250)).unwrap();
+        }
+        let r = search_folder(&dir, &opts("hit"), &mut |_, _, _| true).unwrap();
+        assert!(r.truncated);
+        assert_eq!(r.files.len(), MAX_HITS / MAX_HITS_PER_FILE);
+        assert!(r.files.iter().enumerate().all(|(i, f)| f.rel_path == format!("f{i:02}.md") && f.count == 250 && f.hits.len() == MAX_HITS_PER_FILE));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

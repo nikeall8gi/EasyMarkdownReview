@@ -19,13 +19,13 @@
     return { destroy: stop };
   }
 
-  /** Fluent 2 の Toast のように、見出し（太字）と本文に分ける。「：」か改行の前を見出しにする */
+  /** Fluent 2 の Toast のように、見出し（太字）と本文に分ける。改行か「：」（英語は「: 」）の前を見出しにする。
+   *  区切りの無い長い文は、太字にせず本文として出す（読みやすさのため） */
   function parts(text: string): { title: string; body: string } {
-    const nl = text.indexOf('\n');
-    const co = text.indexOf('：');
-    const at = nl >= 0 && (co < 0 || nl < co) ? nl : co;
-    if (at <= 0 || at > 40 || at === text.length - 1) return { title: text, body: '' };
-    return { title: text.slice(0, at), body: text.slice(at + 1).trim() };
+    const at = [text.indexOf('\n'), text.indexOf('：'), text.indexOf(': ')].filter((i) => i > 0).sort((a, b) => a - b)[0] ?? -1;
+    const sep = at >= 0 && text.startsWith(': ', at) ? 2 : 1;
+    if (at <= 0 || at > 40 || at + sep >= text.length) return text.length > 24 ? { title: '', body: text } : { title: text, body: '' };
+    return { title: text.slice(0, at), body: text.slice(at + sep).trim() };
   }
 </script>
 
@@ -33,7 +33,7 @@
   {#each app.toasts as t (t.id)}
     {@const p = parts(t.text)}
     <div class="toast {t.kind}" role={t.kind === 'error' || t.kind === 'warning' ? 'alert' : 'status'} use:life={t}>
-      <svg class="mark" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+      <svg class="mark" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
         {#if t.kind === 'warning'}
           <path d="M8.7 3.1a1.5 1.5 0 0 1 2.6 0l6.3 11.4a1.5 1.5 0 0 1-1.3 2.2H3.7a1.5 1.5 0 0 1-1.3-2.2z" fill="currentColor" /><path class="in" d="M10 7.2v4.2M10 13.9v.1" />
         {:else}
@@ -42,8 +42,8 @@
         {/if}
       </svg>
       <div class="text">
-        <div class="title">{p.title}</div>
-        {#if p.body}<div class="body">{p.body}</div>{/if}
+        {#if p.title}<div class="title">{p.title}</div>{/if}
+        {#if p.body}<div class="body" class:only={!p.title}>{p.body}</div>{/if}
       </div>
       <button class="x" title={tl('閉じる')} aria-label={tl('通知を閉じる')} onclick={() => app.dismissToast(t.id)}><Icon name="close" size={14} /></button>
     </div>
@@ -69,8 +69,8 @@
   }
   .toast {
     display: grid;
-    grid-template-columns: 20px 1fr auto;
-    gap: 10px;
+    grid-template-columns: 16px 1fr auto;
+    gap: 8px;
     align-items: start;
     padding: 12px;
     border-radius: var(--radius-m);
@@ -84,7 +84,8 @@
     animation: toast-in 0.2s var(--ease);
   }
   .mark {
-    color: var(--fg3);
+    margin-top: 2px;
+    color: var(--fg2);
   }
   .in {
     fill: none;
@@ -110,11 +111,13 @@
   .title {
     font-weight: 600;
   }
+  /* Fluent 2 の ToastBody（本文 14px・前景色 1） */
   .body {
-    margin-top: 2px;
-    font-size: 12px;
-    line-height: 16px;
-    color: var(--fg2);
+    margin-top: 4px;
+    color: var(--fg1);
+  }
+  .body.only {
+    margin-top: 0;
   }
   .x {
     display: grid;

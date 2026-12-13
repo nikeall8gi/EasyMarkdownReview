@@ -231,20 +231,27 @@ pub fn compare_folders_with(left: &Path, right: &Path, opts: &FolderCompareOptio
     if !walk(left, Path::new(""), opts, &mut lmap, watch) || !walk(right, Path::new(""), opts, &mut rmap, watch) {
         return Err(stopped());
     }
-    let total = lmap.iter().filter(|(k, i)| !i.is_dir && rmap.get(*k).is_some_and(|r| !r.is_dir)).count() as u64;
-    let (mut done, mut go) = (0u64, true);
-    let (entries, summary) = merge_entries(&lmap, &rmap, opts.recursive, |key| {
-        go = go && watch("ファイルを比較中", done, Some(total));
-        if !go {
-            return Ok(false);
-        }
-        done += 1;
-        let len = |m: &BTreeMap<String, Item>| m.get(key).map_or(0, |i| i.meta.size);
-        compare_files(&left.join(key), &right.join(key), len(&lmap), len(&rmap), opts).map_err(|e| e.to_string())
-    });
+    // 両側にあるファイルの中身を、数本のスレッドで同時に比べておく（共有フォルダでは待ち時間が重なるので速い）
+    let both: Vec<&String> = lmap.iter().filter(|(k, i)| !i.is_dir && rmap.get(*k).is_some_and(|r| !r.is_dir)).map(|(k, _)| k).collect();
+    let total = both.len() as u64;
+    let len = |m: &BTreeMap<String, Item>, key: &str| m.get(key).map_or(0, |i| i.meta.size);
+    let mut go = true;
+    let same = crate::par::map(
+        &both,
+        |key| compare_files(&left.join(key), &right.join(key), len(&lmap, key), len(&rmap, key), opts).map_err(|e| e.to_string()),
+        |done| {
+            go = watch("ファイルを比較中", done, Some(total));
+            go
+        },
+    );
     if !go {
         return Err(stopped());
     }
+    let same: std::collections::HashMap<&str, Result<bool, String>> = both.iter().map(|k| k.as_str()).zip(same).filter_map(|(k, r)| Some((k, r?))).collect();
+    let (entries, summary) = merge_entries(&lmap, &rmap, opts.recursive, |key| match same.get(key) {
+        Some(r) => r.clone(),
+        None => compare_files(&left.join(key), &right.join(key), len(&lmap, key), len(&rmap, key), opts).map_err(|e| e.to_string()),
+    });
 
     // markdown のみ表示時、空フォルダ（片側のみ）でも行は残す。WinMerge と同様に結果順に並べる
     let empty = empty_dirs(&lmap, &rmap, &entries);
@@ -419,7 +426,7 @@ mod tests {
         })
         .unwrap();
         assert!(seen.iter().any(|(s, _, _)| s == LISTING));
-        assert_eq!(seen.last().unwrap(), &("ファイルを比較中".to_string(), 2, Some(3)), "両側にあるファイルは 3 つ");
+        assert_eq!(seen.last().unwrap(), &("ファイルを比較中".to_string(), 3, Some(3)), "両側にあるファイルは 3 つ（最後は比べ終えた数）");
         // 一覧の途中・比較の途中のどちらでも、すぐ止まる
         for stage in [LISTING, "ファイルを比較中"] {
             let mut after = 0;

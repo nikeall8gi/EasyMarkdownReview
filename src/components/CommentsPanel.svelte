@@ -111,13 +111,12 @@
   <header>
     <div class="views" role="tablist" aria-label={tl('右の欄の表示')}>
       <button class="vt" class:on={app.rightView === 'comments'} role="tab" aria-selected={app.rightView === 'comments'} onclick={() => (app.rightView = 'comments')}>
-        <Icon name="comment" size={16} />{tl('コメント')}{#if tab}<span class="badge">{tab.comments.length}</span>{/if}
+        <Icon name="comment" size={16} /><span class="lbl">{tl('コメント')}</span>{#if tab}<span class="badge">{tab.comments.length}</span>{/if}
       </button>
       <button class="vt" class:on={app.rightView === 'notation'} role="tab" aria-selected={app.rightView === 'notation'} title={tl('表記ゆれ・文体・読みにくい文・用語集・リンク切れなどを調べる')} data-tour="notation-tab" onclick={() => (app.rightView = 'notation')}>
-        <Icon name="notation" size={16} />{tl('表記チェック')}
+        <Icon name="notation" size={16} /><span class="lbl">{tl('表記チェック')}</span>
       </button>
     </div>
-    {#if openCount && app.rightView === 'comments'}<span class="badge open" title={tl('未対応')}>{tl('未対応 {openCount}', { openCount })}</span>{/if}
     <span class="sp"></span>
     <button class="btn subtle icon small" title={tl('閉じる (Ctrl+Shift+M)')} onclick={() => app.setPane('right', false)}><Icon name="close" size={16} /></button>
   </header>
@@ -137,11 +136,15 @@
           <button class="chip" class:on={filterCat === id} style="--c:#707070" onclick={() => (filterCat = id)}><span class="dot"></span>{name}</button>
         {/each}
       </div>
-      <select class="select small" bind:value={filterStatus} aria-label={tl('状態で絞り込み')}>
-        <option value="all">{tl('すべての状態')}</option>
-        <option value="open">{tl('未対応のみ')}</option>
-        <option value="done">{tl('対応済みのみ')}</option>
-      </select>
+      <!-- 未対応の数は見出しではなくここに出す（見出しのタブの名前を縮めないため） -->
+      <div class="strow">
+        <select class="select small" bind:value={filterStatus} aria-label={tl('状態で絞り込み')}>
+          <option value="all">{tl('すべての状態')}</option>
+          <option value="open">{tl('未対応のみ')}</option>
+          <option value="done">{tl('対応済みのみ')}</option>
+        </select>
+        {#if openCount}<span class="badge open" title={tl('未対応')}>{tl('未対応 {openCount}', { openCount })}</span>{/if}
+      </div>
     </div>
 
     {#if offer?.length}
@@ -174,7 +177,7 @@
           <div class="top">
             <span class="cat"><span class="dot"></span>{c.categoryName}</span>
             <span class="loc">{sideShort(c.side)} {lineLabel(c)}</span>
-            {#if c.origin === 'preview'}<span class="from" title={tl('プレビューから指摘')}>P</span>{/if}
+            {#if c.origin === 'preview'}<span class="from ic" title={tl('プレビューから指摘')} aria-label={tl('プレビューから指摘')}><Icon name="book" size={12} /></span>{/if}
             {#if isGitLabSource(c.importedFrom)}<span class="from gl" title={tl('{importedFrom} のコメントから取り込み（GitLab へは送りません）', { importedFrom: c.importedFrom })}>GitLab</span>
             {:else if c.importedFrom}<span class="from" title={tl('過去の指摘（{importedFrom}）から取り込み', { importedFrom: c.importedFrom })}>{tl('取込')}</span>{/if}
             <span class="sp"></span>
@@ -237,6 +240,18 @@
     white-space: nowrap;
     cursor: pointer;
     position: relative;
+    /* 英語などで欄が狭いときは、名前を「…」で縮める（全体は title で見られる） */
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .vt > :global(svg),
+  .vt .badge {
+    flex: none;
+  }
+  .lbl {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
   }
   .vt:hover {
     background: var(--bg-hover, var(--bg1));
@@ -256,6 +271,7 @@
     background: var(--brand);
   }
   .badge.open {
+    flex: none;
     background: color-mix(in srgb, #f2610c 18%, transparent);
     color: #c2410c;
   }
@@ -296,6 +312,15 @@
     height: 8px;
     border-radius: 50%;
     background: var(--c, var(--fg3));
+  }
+  .strow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .strow .select {
+    flex: 1;
+    min-width: 0;
   }
   .select.small {
     min-height: 26px;
@@ -359,12 +384,17 @@
     color: var(--fg3);
   }
   .from {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     padding: 0 4px;
     border-radius: 3px;
     background: var(--bg5);
     color: var(--fg3);
+  }
+  .from.ic {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 3px;
   }
   .from.gl {
     background: var(--brand-bg2);

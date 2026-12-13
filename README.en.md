@@ -18,7 +18,7 @@
 
 **English** | [日本語](README.md)
 
-<img src="docs/images/screenshot-compare.png" width="880" alt="The compare screen with the text diff, the rendered preview diff and the comment list">
+<img src="docs/images/en/screenshot-compare.png" width="880" alt="The compare screen with the text diff, the rendered preview diff and the comment list">
 
 </div>
 
@@ -38,7 +38,7 @@
 | 🪶 **Lightweight** | Runs smoothly on an 8 GB office laptop. Diffs 10,000-line documents line by line |
 
 <p align="center">
-  <img src="docs/images/screenshot-gitlab.png" width="720" alt="GitLab file history with the branch graph">
+  <img src="docs/images/en/screenshot-gitlab.png" width="720" alt="GitLab file history with the branch graph">
   <br><sub>Pick the commits to compare from the GitLab branch graph</sub>
 </p>
 

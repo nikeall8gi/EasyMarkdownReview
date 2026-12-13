@@ -1,0 +1,78 @@
+<svg xml:lang="en" xmlns="http://www.w3.org/2000/svg" width="1000" height="424" viewBox="0 0 1000 424" role="img" aria-labelledby="t d">
+  <title id="t">How GitLab integration works</title>
+  <desc id="d">Set the URL and sign-in under Connection and approve the first access. Comparing file versions or a merge request's changed files opens the usual compare screen. Folder compare shows removed and added folders in one row. Only project names, paths, hashes and credentials are sent</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", sans-serif; fill: #242424; }
+      .h { font-size: 15px; font-weight: 700; }
+      .s { font-size: 13px; }
+      .xs { font-size: 12px; fill: #616161; }
+      .k { font-size: 12px; font-weight: 600; fill: #0f6cbd; }
+      .w { font-size: 12px; font-weight: 600; fill: #a4262c; }
+    </style>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0f6cbd"/></marker>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-opacity="0.14"/></filter>
+  </defs>
+  <rect width="1000" height="424" fill="#f5f5f5"/>
+
+  <!-- 1. 接続設定 -->
+  <g filter="url(#sh)"><rect x="24" y="40" width="210" height="190" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="40" y="68" class="h">① Connection (first time)</text>
+  <rect x="40" y="82" width="178" height="26" rx="4" fill="#fafafa" stroke="#c7c7c7"/>
+  <text x="48" y="100" class="xs">GitLab URL</text>
+  <rect x="40" y="116" width="86" height="24" rx="4" fill="#ebf3fc" stroke="#0f6cbd"/>
+  <text x="46" y="133" class="k">Access token</text>
+  <rect x="132" y="116" width="86" height="24" rx="4" fill="#fff" stroke="#c7c7c7"/>
+  <text x="140" y="133" class="xs">ID/password</text>
+  <text x="40" y="164" class="xs">Token → Credential Manager</text>
+  <text x="40" y="184" class="xs">Password → never saved</text>
+  <text x="40" y="210" class="xs">[Test] shows version and user</text>
+
+  <path d="M240 135 H282" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+
+  <!-- 2. 承認 -->
+  <g filter="url(#sh)"><rect x="290" y="40" width="220" height="190" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="306" y="68" class="h">② Approval dialog</text>
+  <text x="306" y="94" class="s">Server: your company GitLab</text>
+  <text x="306" y="116" class="xs">Sends: project, paths,</text>
+  <text x="306" y="134" class="xs">  hashes, branches, credentials</text>
+  <text x="306" y="156" class="w">Never sends content or comments</text>
+  <rect x="306" y="176" width="100" height="28" rx="4" fill="#0f6cbd"/>
+  <text x="318" y="195" class="s" style="fill:#fff">Allow</text>
+  <text x="414" y="195" class="xs">Until the app closes</text>
+
+  <path d="M516 100 C 560 100, 560 80, 590 80" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+  <path d="M516 170 C 560 170, 560 200, 590 200" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+
+  <!-- 3a. ファイルの版 -->
+  <g filter="url(#sh)"><rect x="596" y="24" width="190" height="112" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="610" y="50" class="h">③ Compare a file</text>
+  <text x="610" y="74" class="xs">Pick a file in the tree</text>
+  <text x="610" y="94" class="xs">Pick [Left] [Right] in history</text>
+  <text x="610" y="116" class="k">Hash, branch or tag also OK</text>
+
+  <!-- 3b. MR -->
+  <g filter="url(#sh)"><rect x="596" y="150" width="190" height="112" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="610" y="176" class="h">③ Merge request</text>
+  <text x="610" y="200" class="xs">Pick from the list</text>
+  <text x="610" y="220" class="xs">Double-click a changed file</text>
+  <text x="610" y="242" class="k">Target ⇔ changes</text>
+
+  <path d="M792 80 C 830 80, 830 130, 858 135" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+  <path d="M792 206 C 830 206, 830 150, 858 145" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+
+  <!-- 4. 比較画面 -->
+  <g filter="url(#sh)"><rect x="864" y="70" width="116" height="150" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
+  <text x="876" y="96" class="h">④ Compare</text>
+  <rect x="876" y="108" width="44" height="56" rx="3" fill="#fde7e9" stroke="#d13438"/>
+  <rect x="924" y="108" width="44" height="56" rx="3" fill="#dff6dd" stroke="#107c10"/>
+  <text x="876" y="184" class="xs">Usual compare,</text>
+  <text x="876" y="202" class="xs">comments, export</text>
+
+  <!-- 補足 -->
+  <rect x="24" y="290" width="956" height="110" rx="8" fill="#ebf3fc" stroke="#b4d6fa"/>
+  <text x="44" y="318" class="s">· No clone. Only folder lists and the files you pick are fetched (fast even for repositories over 10 GB).</text>
+  <text x="44" y="342" class="s">· Company proxies and certificates use the Windows settings. Redirects from GitLab to other sites are not followed.</text>
+  <text x="44" y="366" class="s">· GitLab files are read-only. Comments are saved on this PC per project, hash and path.</text>
+  <text x="44" y="390" class="s">· [Folder compare] compares folders of two versions. Removed and added folders show as one row.</text>
+</svg>

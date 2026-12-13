@@ -1,0 +1,50 @@
+<svg xml:lang="en" xmlns="http://www.w3.org/2000/svg" width="1000" height="300" viewBox="0 0 1000 300" role="img" aria-labelledby="t d">
+  <title id="t">Reading MR comments in a list</title>
+  <desc id="d">[Get comments] loads the MR's comments and lists them on the MR screen. Filter by unresolved, resolved or file, and export CSV. Click a file name to open the compare at that comment's line. Nothing is sent to GitLab</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", sans-serif; fill: #242424; }
+      .h { font-size: 15px; font-weight: 700; }
+      .s { font-size: 13px; }
+      .xs { font-size: 12px; fill: #616161; }
+      .b { font-size: 12px; font-weight: 600; }
+      .k { font-size: 12px; font-weight: 600; fill: #0f6cbd; }
+      .r { font-size: 11px; font-weight: 600; fill: #c50f1f; }
+    </style>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0f6cbd"/></marker>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-opacity="0.14"/></filter>
+  </defs>
+  <rect width="1000" height="300" fill="#f5f5f5"/>
+
+  <!-- MR の画面：コメントの一覧 -->
+  <g filter="url(#sh)"><rect x="24" y="24" width="560" height="252" rx="8" fill="#fff"/></g>
+  <rect x="40" y="38" width="106" height="24" rx="4" fill="#fff" stroke="#d1d1d1"/><text x="50" y="55" class="s">Changed files 5</text>
+  <rect x="152" y="38" width="86" height="24" rx="4" fill="#ebf3fc" stroke="#0f6cbd"/><text x="162" y="55" class="s" fill="#0f6cbd">Comments 3</text>
+  <rect x="40" y="70" width="62" height="24" rx="4" fill="#fff" stroke="#d1d1d1"/><text x="48" y="87" class="s">All</text>
+  <rect x="106" y="70" width="90" height="24" rx="4" fill="#ebf3fc" stroke="#0f6cbd"/><text x="114" y="87" class="s" fill="#0f6cbd">Unresolved 1</text>
+  <rect x="202" y="70" width="140" height="24" rx="4" fill="#fff" stroke="#d1d1d1"/><text x="212" y="87" class="s">All files ▾</text>
+  <rect x="470" y="70" width="98" height="24" rx="4" fill="#fff" stroke="#d1d1d1"/><text x="482" y="87" class="s">Export CSV…</text>
+
+  <rect x="40" y="104" width="528" height="78" rx="6" fill="#fff" stroke="#0f6cbd"/><rect x="40" y="104" width="3" height="78" fill="#0f6cbd"/>
+  <text x="54" y="124" class="xs">docs/</text><text x="88" y="124" class="k">requirements.md</text><text x="192" y="124" class="xs">New L5</text>
+  <rect x="232" y="112" width="70" height="17" rx="8" fill="#fde7e9"/><text x="240" y="125" class="r">Unresolved</text>
+  <text x="54" y="146" class="b">Ichiro Suzuki</text><text x="126" y="146" class="s">Please add the basis for 3 business days</text>
+  <rect x="62" y="156" width="2" height="18" fill="#e0e0e0"/><text x="72" y="170" class="b">Hanako Sato</text><text x="144" y="170" class="s">Added a line citing the 11/28 minutes</text>
+
+  <rect x="40" y="190" width="528" height="40" rx="6" fill="#fff" stroke="#e0e0e0"/>
+  <text x="54" y="215" class="b">Whole MR</text><text x="118" y="215" class="s" fill="#616161">Looks good overall</text>
+  <text x="40" y="258" class="xs">Loaded only when you press [Get comments] (nothing is sent to GitLab)</text>
+
+  <!-- 比較 -->
+  <path d="M190 118 C 380 20, 560 40, 640 110" fill="none" stroke="#0f6cbd" stroke-width="2" marker-end="url(#ar)"/>
+  <text x="380" y="40" class="k">Click a file name</text>
+  <g filter="url(#sh)"><rect x="616" y="96" width="360" height="180" rx="8" fill="#fff"/></g>
+  <text x="632" y="122" class="h">Compare (target ⇔ changes)</text>
+  <g class="s">
+    <text x="632" y="152" fill="#8a8a8a">4</text><text x="656" y="152">## 1. Purpose</text>
+    <rect x="626" y="162" width="340" height="26" fill="#fff4ce"/><rect x="626" y="162" width="3" height="26" fill="#0f6cbd"/>
+    <text x="632" y="180" fill="#8a8a8a">5</text><text x="656" y="180">Approval within 3 business days</text>
+    <text x="632" y="208" fill="#8a8a8a">6</text>
+  </g>
+  <text x="632" y="244" class="k">Shows that line's comment selected</text>
+</svg>

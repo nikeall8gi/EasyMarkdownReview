@@ -58,7 +58,7 @@ To also remove your settings and comments, delete the folder listed in [15. Wher
 
 ## 3. The main window
 
-![Window layout](images/screen-layout.svg)
+![Window layout](images/en/screen-layout.svg)
 
 | No. | Part |
 | :---: | --- |
@@ -140,7 +140,7 @@ Choose how to show it in the pane header.
 - Drag the border between top and bottom to change the height of the bottom pane.
 - In side-by-side view, drag the border between the two sides to change the widths of left (old) and right (new). Double-click it to go back to half and half. It is adjusted separately from the text compare above and is remembered for next time. The pop-up window works the same way.
 
-![How scroll sync works](images/scroll-sync.svg)
+![How scroll sync works](images/en/scroll-sync.svg)
 
 ### Compare options
 
@@ -155,7 +155,7 @@ Change these from the ［ツール］ (Tools) menu or ［設定］ (Settings) �
 
 When two people edit the same document separately, show both edits next to the original and see who changed what.
 
-![Three-way comparison](images/merge3.svg)
+![Three-way comparison](images/en/merge3.svg)
 
 - Open it from **［ファイル］ (File) → ［3 者比較（元・自分・相手）］ (Three-way comparison)**, then pick or drop a file into each of the three slots. Dropping three files at once also opens it.
 - As in WinMerge, the order is **left = mine, middle = original, right = theirs**. Use ▾ in a heading to swap them.
@@ -199,7 +199,7 @@ Comments are saved automatically and come back when you open the same file (or t
 
 Read an exported file (`名前_レビュー_日付.md`, i.e. name_review_date.md) back in to check whether the earlier comments were addressed.
 
-![Review cycle](images/review-cycle.svg)
+![Review cycle](images/en/review-cycle.svg)
 
 - Use the **import button** (↑ icon) below the comment list: pick one of the files found, or **［ファイルを選んで取り込む…］ (Choose a file…)** / **［フォルダを選んで探す…］ (Search a folder…)**.
 - In a comparison, the same menu lets you choose whether the comments go on the **left (old) or right (new)**. Each quoted passage is searched for again in the new document; if it is not found, the comment goes on its original line number.
@@ -210,7 +210,7 @@ Read an exported file (`名前_レビュー_日付.md`, i.e. name_review_date.md
 
 Collect the comments from many documents into one table, for wrapping up a review meeting or reporting.
 
-![Review results table](images/review-table.svg)
+![Review results table](images/en/review-table.svg)
 
 - Open it from **［ツール］ (Tools) → ［レビュー結果の一覧表］ (Review results table)**, from the ▾ of ［開く］ (Open) on the toolbar, or with the table button below the comment list.
 - **［この PC のコメント］ (Comments on this PC)**: collects the comments written on this PC, from every document.
@@ -223,9 +223,9 @@ Collect the comments from many documents into one table, for wrapping up a revie
 
 The app finds small, recurring issues such as inconsistent spellings, mixed writing styles and long sentences. It runs only on your PC and sends nothing.
 
-![Notation check](images/notation-check.svg)
+![Notation check](images/en/notation-check.svg)
 
-![Glossary, writing style and hard-to-read sentences](images/notation-style.svg)
+![Glossary, writing style and hard-to-read sentences](images/en/notation-style.svg)
 
 - Click **［表記チェック］ (Notation check)** above the comment list, or use **［ツール］ (Tools) → ［表記チェック］**. In a comparison the right (new) side is checked, and you can switch to the left (old) side.
 - What is checked
@@ -268,7 +268,7 @@ The app finds small, recurring issues such as inconsistent spellings, mixed writ
 
 Search the md files in the opened folder for text.
 
-![Search in folder](images/folder-search.svg)
+![Search in folder](images/en/folder-search.svg)
 
 - Click **［検索］ (Search)** in the left pane, or press `Ctrl+Shift+F`. You can also right-click a folder in the folder tree and choose **［このフォルダの中を検索］ (Search in this folder)**.
 - Type the text and press `Enter`. You can turn on **Aa** (match case), **ab** (whole word) and **.\*** (regular expression).
@@ -357,7 +357,7 @@ You can compare things that **differ in branch, file and commit on each side**, 
    - Comments are fetched only when you click the button. Click it again to fetch them again. The same comment is never added twice.
    - Nothing is sent to GitLab. Editing a comment in the app does not change it on GitLab.
 
-   ![Reading MR comments side by side](images/mr-comments.svg)
+   ![Reading MR comments side by side](images/en/mr-comments.svg)
 
 ### Comparing GitLab folders
 
@@ -381,7 +381,7 @@ Without a connection, you can still see what the loaded screens look like (sampl
 
 Compare, preview, comments and export work just as with local files. GitLab files are read-only. Comments are saved on your PC for each combination of project, hash and path.
 
-![GitLab integration flow](images/gitlab-flow.svg)
+![GitLab integration flow](images/en/gitlab-flow.svg)
 
 ## 11. Using it from File Explorer
 
@@ -484,7 +484,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 - The only exception is the **GitLab integration**. It connects only to the one GitLab server in ［接続設定］ (Connection settings), and only after you allow it in an approval dialog before the first request. The approval lasts until the app closes. Only the project name, paths, commit hashes, branch names and credentials are sent; document contents and comments are not. Redirects from GitLab to other sites are not followed.
 - External images, scripts and embedded pages in documents are not shown. The status bar shows "外部通信：遮断中" (Network: blocked) and the number of blocked requests. While GitLab access is approved it shows "外部通信：GitLab のみ許可中" (Network: GitLab only).
 - External links (`https://…`) in a document open in your default browser **only if you click "許可" (Allow) in a confirmation dialog**.
-- Images in the same folder (such as `![図](images/a.png)`) are shown.
+- Images in the same folder (such as `![figure](images/a.png)`) are shown.
 
 ## 17. Troubleshooting
 
@@ -510,6 +510,18 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.15.1 (December 2026)
+
+- In English, the screen tour and guide samples (documents, GitLab history, search results) are now in English too
+- The "N open" count in the comment list moved from the heading to next to the filter, so the heading is no longer cut off
+- The English README and its diagrams are now in English
+- Find in folder and folder compare now read several files at once, which is much faster on shared folders. [Cancel] still stops right away
+- Notifications now follow the Fluent 2 toast layout, with the body text easier to read
+- The guide's Shortcuts page now uses two columns so descriptions no longer wrap every few words, and the FAQ cards no longer leave large gaps
+- Fixed the overlapping table picture and the icons that broke lines on the guide's Comment page
+- The Git picture in Settings → Server data now shows that file contents are fetched with Git too
+- In the comment list, comments made from the preview are marked with a book icon instead of "P"
 
 ### 1.15.0 (December 2026)
 

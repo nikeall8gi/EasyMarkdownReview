@@ -10,10 +10,10 @@ import { parentFolder, rootSha } from '../gitlabFolder';
 import { api, basename, dirname, displayPath, isGitlabPath, isTauri, isTourPath, parseGitlabDocPath, TOUR_PREFIX } from '../api';
 import type { LoadProgress } from '../progress';
 import type { CommitFilter } from '../commitFilter';
-import { TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME, TOUR_THEIRS, TOUR_THEIRS_NAME } from '../tourSample';
+import { setTourSampleLang, TOUR_LEFT, TOUR_LEFT_NAME, TOUR_RIGHT, TOUR_RIGHT_NAME, TOUR_THEIRS, TOUR_THEIRS_NAME } from '../tourSample';
 import type { Merge3Pick } from '../diff/merge3';
 import { glossaryTemplate, parseGlossary, type TermPair } from '../notation';
-import { sampleMrThreads, SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE, sampleFolderResult } from '../gitlabSample';
+import { sampleMrThreads, setGitlabSampleLang, SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE, sampleFolderResult } from '../gitlabSample';
 import { defaultSettings, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { i18n, packTemplate, parsePack, resolveLang, setAddedPacks, setLang, tk, tl } from '../i18n.svelte';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
@@ -21,7 +21,7 @@ import { buildPatch, patchFileCount, patchFileName, type PatchFile, type PatchSi
 import { filesUnder } from '../patchFolder';
 import { eolCodes, repoRelPath, restoreEols } from '../patchSource';
 import { extMatches, folderExtOptions, type ExtFilter } from '../fileFilter';
-import { SEARCH_SAMPLE_ROOT, searchSample } from '../searchSample';
+import { searchSample, searchSampleRoot } from '../searchSample';
 import { initialCompareView, isMarkdownDoc } from '../compareView';
 import { isReviewFileFor, looksLikeReviewMarkdown, mergeImported, parseReviewMarkdown, type ImportTarget } from '../importMd';
 import { mrSourceName, toComments, type MrSource } from '../mrComments';
@@ -556,6 +556,9 @@ class AppState {
   /** 設定の言語を画面に当てる（空なら Windows の言語に合わせる） */
   applyLanguage() {
     setLang(resolveLang(this.settings.language));
+    // ツアー・使い方のサンプル資料も同じ言語にする（次に開いたときから）
+    setTourSampleLang(i18n.lang);
+    setGitlabSampleLang(i18n.lang);
     void api.setUiLanguage(i18n.lang).catch(() => {});
   }
 
@@ -876,7 +879,7 @@ class AppState {
     s.sel = { path: f.path, i: h ? f.hits.indexOf(h) : -1 };
     if (s.demo) {
       // ツアー：サンプルの新しい版だけを開ける（ほかはサンプルの結果だけ）
-      if (f.path !== `${SEARCH_SAMPLE_ROOT}\\${TOUR_RIGHT_NAME}`) return this.toast(tl('ツアー用のサンプルです'), 'info', 2000);
+      if (f.path !== `${searchSampleRoot()}\\${TOUR_RIGHT_NAME}`) return this.toast(tl('ツアー用のサンプルです'), 'info', 2000);
       this.tourPrepare('preview');
     } else {
       await this.openPreview(f.path);
@@ -897,7 +900,7 @@ class AppState {
     const s = this.search;
     if (s.demo) return;
     this.searchBackup = { ...$state.snapshot(s), result: s.result } as SearchState;
-    Object.assign(s, { query: 'Markdown', root: SEARCH_SAMPLE_ROOT, caseSensitive: false, wholeWord: false, regexp: false, result: searchSample(), loading: false, error: '', progress: null, collapsed: [], sel: null, ran: { text: 'Markdown', caseSensitive: false, regexp: false, wholeWord: false }, demo: true });
+    Object.assign(s, { query: 'Markdown', root: searchSampleRoot(), caseSensitive: false, wholeWord: false, regexp: false, result: searchSample(), loading: false, error: '', progress: null, collapsed: [], sel: null, ran: { text: 'Markdown', caseSensitive: false, regexp: false, wholeWord: false }, demo: true });
   }
   private searchBackup: SearchState | null = null;
   endSearchDemo() {
