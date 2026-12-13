@@ -8,6 +8,7 @@
  */
 import type { Mermaid } from 'mermaid';
 import { autoFix, type FixStep } from './fixer';
+import { tl } from '../i18n.svelte';
 
 export interface MermaidOptions {
   dark: boolean;
@@ -91,7 +92,7 @@ async function doRender(code: string, o: MermaidOptions): Promise<MermaidRender>
         const e = await parse(code);
         return { ok: e === null, code, steps: [] as FixStep[], error: e ?? undefined };
       })();
-  if (!fix.ok) return { error: fix.error ?? '構文エラー', steps: fix.steps, code };
+  if (!fix.ok) return { error: fix.error ?? tl('構文エラー'), steps: fix.steps, code };
   const id = `emr-mm-${++counter}`;
   try {
     const { svg } = await m.render(id, fix.code);

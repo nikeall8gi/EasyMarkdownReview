@@ -164,7 +164,7 @@ describe('はじめてのツアーは必ず実際の部品で説明する', () =
   });
 
   it('ツアーの説明は短く（1 つ 60 文字まで）', () => {
-    const texts = [...tour.matchAll(/text: '([^']+)'/g)].map((m) => m[1]);
+    const texts = [...tour.matchAll(/text: (?:tl\()?'([^']+)'/g)].map((m) => m[1]);
     expect(texts.length).toBeGreaterThan(10);
     for (const t of texts) expect(t.length, t).toBeLessThanOrEqual(60);
   });
@@ -200,7 +200,7 @@ describe('フォルダ比較の名前の絞り込み', () => {
   it('フォルダ比較の画面で使い、ヘルプ・README・ツアーで説明している', () => {
     const v = src('../src/components/FolderCompareView.svelte');
     expect(v).toContain('pathMatcher(tab.nameFilter');
-    expect(v).toContain('aria-label="名前で絞り込み"');
+    expect(v).toContain("aria-label={tl('名前で絞り込み')}");
     expect(src('../release/README.md')).toMatch(/## 9\. フォルダを比較する[\s\S]*名前で絞り込み[\s\S]*## 10\./);
     expect(src('../src/components/HelpView.svelte')).toContain('フォルダ比較・GitLab の一覧は');
     expect(src('../README.md')).toMatch(/フォルダ比較.*名前/);
@@ -219,7 +219,7 @@ describe('フォルダ比較の拡張子の絞り込み', () => {
 
   it('画面で選べて、変えると比較し直す。ヘルプ・README で説明している', () => {
     const v = src('../src/components/FolderCompareView.svelte');
-    expect(v).toContain('<option value="custom">拡張子を指定…</option>');
+    expect(v).toContain(`<option value="custom">{tl('拡張子を指定…')}</option>`);
     expect(v).toContain('app.runFolderCompare(tab.id)');
     expect(src('../src/lib/state/app.svelte.ts')).toContain('...folderExtOptions(');
     expect(src('../src/lib/types.ts')).toContain('extensions?: string[]');

@@ -5,6 +5,7 @@
  * - GitLab の文書・ツアー用サンプルは、同じ文書の中の見出しへのリンクだけを確かめる（ファイルは見に行かない）
  */
 import { maskCode, type NotationHit, type NotationIssue } from './notation';
+import { tk } from './i18n.svelte';
 
 /** 文書の中のリンク 1 つ（from・to はリンク先の文字の位置） */
 export interface LinkRef {
@@ -97,7 +98,7 @@ const MAX_READ = 30;
 /** 確かめるリンクの数の上限 */
 const MAX_LINKS = 2000;
 
-export const LINK_NOTE = { file: 'ファイルが見つかりません', anchor: '見出しが見つかりません', image: '画像が見つかりません' };
+export const LINK_NOTE = { file: tk('ファイルが見つかりません'), anchor: tk('見出しが見つかりません'), image: tk('画像が見つかりません') };
 
 /**
  * リンク切れを調べる。io が null なら（GitLab の文書・サンプル）、同じ文書の見出しへのリンクだけを確かめる。

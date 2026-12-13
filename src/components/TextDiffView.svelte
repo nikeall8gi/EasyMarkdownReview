@@ -21,6 +21,7 @@
     type DecorationSet,
     type ViewUpdate,
   } from '@codemirror/view';
+  import { tl } from '../lib/i18n.svelte';
   import { EditorState, Compartment, StateField, StateEffect, RangeSet, RangeSetBuilder, type Extension } from '@codemirror/state';
   import { history, historyKeymap, defaultKeymap, undo, redo } from '@codemirror/commands';
   import {
@@ -167,7 +168,7 @@
     toDOM() {
       const s = document.createElement('span');
       s.className = 'cm-emr-bm';
-      s.title = 'ブックマーク（クリックで解除）';
+      s.title = tl('ブックマーク（クリックで解除）');
       return s;
     }
   }
@@ -214,8 +215,8 @@
   /** 付けた・外したことを知らせる（付いたかどうか分かるように） */
   function bmToast(v: EditorView, line: number) {
     const on = bookmarkLines(v).includes(line);
-    const side = v === mv?.a ? '左' : '右';
-    app.toast(on ? `${side} ${line} 行目にブックマークを付けました（F2 で次・Shift+F2 で前へ移動）` : `${side} ${line} 行目のブックマークを外しました`, 'info', 2200);
+    const side = v === mv?.a ? tl('左') : tl('右');
+    app.toast(on ? tl('{side} {line} 行目にブックマークを付けました（F2 で次・Shift+F2 で前へ移動）', { side, line }) : tl('{side} {line} 行目のブックマークを外しました', { side, line }), 'info', 2200);
   }
   function toggleBookmark() {
     const v = lastFocused ?? mv?.b;
@@ -248,7 +249,7 @@
     const v = lastFocused ?? mv?.b;
     if (!v || !mv) return;
     const list = allBookmarks();
-    if (!list.length) return app.toast('ブックマークはありません（行番号の左をクリック、または Ctrl+F2 で付けます）', 'info', 2600);
+    if (!list.length) return app.toast(tl('ブックマークはありません（行番号の左をクリック、または Ctrl+F2 で付けます）'), 'info', 2600);
     const curLine = v.state.doc.lineAt(v.state.selection.main.head).number;
     const cur = (v === mv.b ? curLine : mapLine(v, curLine)) + (v === mv.a ? -0.5 : 0);
     const n = dir > 0 ? (list.find((b) => b.key > cur) ?? list[0]) : ([...list].reverse().find((b) => b.key < cur) ?? list[list.length - 1]);
@@ -329,7 +330,7 @@
     toDOM() {
       const s = document.createElement('span');
       s.className = 'cm-emr-cmark';
-      s.title = 'コメントあり';
+      s.title = tl('コメントあり');
       return s;
     }
   }
@@ -417,7 +418,7 @@
           return true;
         },
       }),
-      EditorView.contentAttributes.of({ spellcheck: 'false', 'aria-label': side === 'left' ? '左（旧）' : '右（新）' }),
+      EditorView.contentAttributes.of({ spellcheck: 'false', 'aria-label': side === 'left' ? tl('左（旧）') : tl('右（新）') }),
     ];
   }
 
@@ -491,7 +492,7 @@
     if (!mv) return;
     const list = chunks();
     if (list.length === 0) {
-      app.toast('差分はありません', 'info', 1500);
+      app.toast(tl('差分はありません'), 'info', 1500);
       return;
     }
     current = Math.max(0, Math.min(list.length - 1, i));
@@ -549,14 +550,14 @@
   function copyChunk(toRight: boolean, advance: boolean) {
     if (!mv) return;
     if (!app.settings.editMode) {
-      app.toast('閲覧専用です。編集するには 設定 → 編集モード を有効にしてください', 'warning');
+      app.toast(tl('閲覧専用です。編集するには 設定 → 編集モード を有効にしてください'), 'warning');
       return;
     }
     const list = chunks();
     const c = list[current] ?? list[cursorChunkIndex(lastFocused ?? mv.b, true)];
     if (!c) return;
     if (isReadOnly(toRight ? 'right' : 'left')) {
-      app.toast(`${toRight ? '右' : '左'}側は読み取り専用です`, 'warning');
+      app.toast(tl('{p}側は読み取り専用です', { p: toRight ? tl('右') : tl('左') }), 'warning');
       return;
     }
     const [src, dst, sFrom, sTo, dFrom, dTo] = toRight ? [mv.a, mv.b, c.fromA, c.toA, c.fromB, c.toB] : [mv.b, mv.a, c.fromB, c.toB, c.fromA, c.toA];
@@ -624,16 +625,16 @@
     const s = view.state.selection.main;
     const edit = app.settings.editMode;
     app.openMenu(e.clientX, e.clientY, [
-      { label: `コメントを追加（${anchor.side === 'left' ? '左' : '右'} L${anchor.lineStart}${anchor.lineEnd !== anchor.lineStart ? `-${anchor.lineEnd}` : ''}）`, icon: 'commentAdd', shortcut: 'Ctrl+M', action: () => app.openCommentDialog(tab.id, anchor) },
+      { label: tl('コメントを追加（{p} L{lineStart}{p2}）', { p: anchor.side === 'left' ? tl('左') : tl('右'), lineStart: anchor.lineStart, p2: anchor.lineEnd !== anchor.lineStart ? `-${anchor.lineEnd}` : '' }), icon: 'commentAdd', shortcut: 'Ctrl+M', action: () => app.openCommentDialog(tab.id, anchor) },
       { separator: true },
-      { label: '右へコピー', icon: 'copyRight', shortcut: 'Alt+→', disabled: !edit, action: () => copyChunk(true, false) },
-      { label: '左へコピー', icon: 'copyLeft', shortcut: 'Alt+←', disabled: !edit, action: () => copyChunk(false, false) },
+      { label: tl('右へコピー'), icon: 'copyRight', shortcut: 'Alt+→', disabled: !edit, action: () => copyChunk(true, false) },
+      { label: tl('左へコピー'), icon: 'copyLeft', shortcut: 'Alt+←', disabled: !edit, action: () => copyChunk(false, false) },
       { separator: true },
-      { label: 'コピー', icon: 'copy', shortcut: 'Ctrl+C', disabled: s.empty, action: () => navigator.clipboard.writeText(view.state.sliceDoc(s.from, s.to)) },
-      { label: 'すべて選択', shortcut: 'Ctrl+A', action: () => view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } }) },
+      { label: tl('コピー'), icon: 'copy', shortcut: 'Ctrl+C', disabled: s.empty, action: () => navigator.clipboard.writeText(view.state.sliceDoc(s.from, s.to)) },
+      { label: tl('すべて選択'), shortcut: 'Ctrl+A', action: () => view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } }) },
       { separator: true },
-      { label: '次の差分', icon: 'down', shortcut: 'Alt+↓', action: next },
-      { label: '前の差分', icon: 'up', shortcut: 'Alt+↑', action: prev },
+      { label: tl('次の差分'), icon: 'down', shortcut: 'Alt+↓', action: next },
+      { label: tl('前の差分'), icon: 'up', shortcut: 'Alt+↑', action: prev },
     ]);
   }
 
@@ -748,7 +749,7 @@
       replace(q, replacement, all) {
         if (!mv) return 0;
         if (!app.settings.editMode) {
-          app.toast('閲覧専用のため置換できません（設定 → 編集モード）', 'warning');
+          app.toast(tl('閲覧専用のため置換できません（設定 → 編集モード）'), 'warning');
           return 0;
         }
         const query = makeQuery(q, replacement);
@@ -809,14 +810,14 @@
         navigator.clipboard
           .readText()
           .then((t) => v.dispatch(v.state.replaceSelection(t), { userEvent: 'input.paste' }))
-          .catch(() => app.toast('クリップボードを読み取れませんでした。本文をクリックして Ctrl+V を押してください', 'warning'));
+          .catch(() => app.toast(tl('クリップボードを読み取れませんでした。本文をクリックして Ctrl+V を押してください'), 'warning'));
       },
       selectDiff() {
         if (!mv) return;
         const v = lastFocused ?? mv.b;
         const list = chunks();
         const c = list[current] ?? list[cursorChunkIndex(v, true)];
-        if (!c) return app.toast('差分はありません', 'info', 1500);
+        if (!c) return app.toast(tl('差分はありません'), 'info', 1500);
         const left = v === mv.a;
         let from = left ? c.fromA : c.fromB;
         let to = Math.max(from, (left ? c.toA : c.toB) - 1);
@@ -836,7 +837,7 @@
         const n = allBookmarks().length;
         mv?.a.dispatch({ effects: clearBm.of(null) });
         mv?.b.dispatch({ effects: clearBm.of(null) });
-        app.toast(n ? `ブックマークを ${n} 件外しました` : 'ブックマークはありません', 'info', 1800);
+        app.toast(n ? tl('ブックマークを {n} 件外しました', { n }) : tl('ブックマークはありません'), 'info', 1800);
       },
       bookmarks: () => allBookmarks().map(({ side, line, text }) => ({ side, line, text })),
       gotoBookmark(side, line) {
@@ -944,7 +945,7 @@
 <div class="tdv" style="--code-size: {(app.settings.codeFontSize * app.codeZoom) / 100}px">
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="locpane" class:hidden={!app.settings.showLocationPane} title="差分の位置（クリックで移動）" onclick={onMapClick} data-tour="locpane">
+  <div class="locpane" class:hidden={!app.settings.showLocationPane} title={tl('差分の位置（クリックで移動）')} onclick={onMapClick} data-tour="locpane">
     {#each markers as m}
       <div class="mk" class:cur={m.cur} style="top:{m.top}%;height:{m.h}%"></div>
     {/each}
@@ -957,14 +958,14 @@
         class="emr-vsplit"
         class:active={liveSplit !== null}
         style="left:{splitX}px"
-        title="ドラッグで左右の幅を変更（ダブルクリックで半分ずつに戻す）"
+        title={tl('ドラッグで左右の幅を変更（ダブルクリックで半分ずつに戻す）')}
         onpointerdown={startSplit}
         ondblclick={resetSplit}
       ></div>
     {/if}
   </div>
   {#if tab.left && tab.right && tab.diffCount === 0}
-    <div class="same card"><Icon name="check" size={16} /> 2 つのファイルは同一です{app.settings.ignoreWhitespace !== 'none' || app.settings.ignoreCase || app.settings.ignoreBlankLines ? '（無視設定を適用中）' : ''}</div>
+    <div class="same card"><Icon name="check" size={16} /> {tl('2 つのファイルは同一です{p}', { p: app.settings.ignoreWhitespace !== 'none' || app.settings.ignoreCase || app.settings.ignoreBlankLines ? tl('（無視設定を適用中）') : '' })}</div>
   {/if}
 </div>
 

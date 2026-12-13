@@ -18,6 +18,7 @@
    */
   import { api } from '../lib/api';
   import Icon from './Icon.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let {
     id,
@@ -82,7 +83,7 @@
     const hit = (s: string) => !q || s.toLowerCase().includes(q);
     const fx = [...new Set(fixed.filter(Boolean))].filter((f) => !branches.includes(f) && hit(f));
     const src = searched && q ? searched : branches;
-    return [...fx.map((f) => ({ ref: f, text: show(f), sub: '開いたときのコミット' })), ...src.filter(hit).map((b) => ({ ref: b, text: b }))];
+    return [...fx.map((f) => ({ ref: f, text: show(f), sub: tl('開いたときのコミット') })), ...src.filter(hit).map((b) => ({ ref: b, text: b }))];
   });
 
   const focusNow = (el: HTMLInputElement) => void requestAnimationFrame(() => el.focus());
@@ -135,7 +136,7 @@
 </script>
 
 <div class="refpick" class:wide>
-  <button {id} class="input refbtn" title="{label}：{value}（押して一覧から選びます）" aria-haspopup="listbox" aria-expanded={open} onclick={() => (open ? close() : openList())}>
+  <button {id} class="input refbtn" title={tl('{label}：{value}（押して一覧から選びます）', { label, value })} aria-haspopup="listbox" aria-expanded={open} onclick={() => (open ? close() : openList())}>
     <Icon name="branch" size={14} /><span class="rname">{show(value)}</span><Icon name="chevronDown" size={14} />
   </button>
   {#if open}
@@ -147,8 +148,8 @@
         type="search"
         spellcheck="false"
         autocomplete="off"
-        placeholder="ブランチ名で絞り込み"
-        aria-label="ブランチ名で絞り込み"
+        placeholder={tl('ブランチ名で絞り込み')}
+        aria-label={tl('ブランチ名で絞り込み')}
         aria-controls="{id}-list"
         use:focusNow
         bind:value={query}
@@ -156,8 +157,8 @@
         onkeydown={onKey}
       />
       <div class="rhead muted">
-        <span>{options.length} 件{branches.length ? ` / ブランチ ${branches.length}${branches.length >= BRANCH_LIMIT ? '+' : ''} 件` : ''}</span>
-        <button class="btn subtle small" title="GitLab から一覧を取り直す" onclick={() => load(true)}><Icon name="refresh" size={12} />更新</button>
+        <span>{tl('{length} 件{p}', { length: options.length, p: branches.length ? tl(' / ブランチ {length}{p} 件', { length: branches.length, p: branches.length >= BRANCH_LIMIT ? '+' : '' }) : '' })}</span>
+        <button class="btn subtle small" title={tl('GitLab から一覧を取り直す')} onclick={() => load(true)}><Icon name="refresh" size={12} />{tl('更新')}</button>
       </div>
       <div id="{id}-list" class="ropts" role="listbox" aria-label={label}>
         {#each options.slice(0, SHOW_MAX) as o, i (o.ref)}
@@ -165,9 +166,9 @@
             {o.text}{#if o.sub}<span class="rsub">{o.sub}</span>{/if}
           </button>
         {:else}
-          <div class="muted rempty">{error ? error : loading ? '読み込み中…' : branches.length ? '一致するブランチはありません' : 'ブランチを読み込めていません（更新を押してください）'}</div>
+          <div class="muted rempty">{error ? error : loading ? tl('読み込み中…') : branches.length ? tl('一致するブランチはありません') : tl('ブランチを読み込めていません（更新を押してください）')}</div>
         {/each}
-        {#if options.length > SHOW_MAX}<div class="muted rempty">ほか {options.length - SHOW_MAX} 件。名前を入力して絞り込んでください</div>{/if}
+        {#if options.length > SHOW_MAX}<div class="muted rempty">{tl('ほか {p} 件。名前を入力して絞り込んでください', { p: options.length - SHOW_MAX })}</div>{/if}
       </div>
     </div>
   {/if}

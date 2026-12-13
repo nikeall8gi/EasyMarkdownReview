@@ -80,7 +80,7 @@ mod imp {
             menu.set_value("SubCommands", &"").map_err(|e| e.to_string())?;
             for (id, label, flag) in menu_items(is_dir) {
                 let (item, _) = menu.create_subkey(format!("shell\\{}", id)).map_err(|e| e.to_string())?;
-                item.set_value("MUIVerb", &label).map_err(|e| e.to_string())?;
+                item.set_value("MUIVerb", &crate::i18n::t(label)).map_err(|e| e.to_string())?;
                 item.set_value("Icon", &icon).map_err(|e| e.to_string())?;
                 let (cmd, _) = item.create_subkey("command").map_err(|e| e.to_string())?;
                 cmd.set_value("", &command_line(exe, flag)).map_err(|e| e.to_string())?;
@@ -147,7 +147,7 @@ mod imp {
                 CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(|e| format!("ショートカット作成に失敗: {}", e))?;
             link.SetPath(&HSTRING::from(target.to_string_lossy().as_ref())).map_err(|e| e.to_string())?;
             link.SetWorkingDirectory(&HSTRING::from(workdir.to_string_lossy().as_ref())).map_err(|e| e.to_string())?;
-            link.SetDescription(&HSTRING::from("Markdown をプレビューで比較・レビュー")).map_err(|e| e.to_string())?;
+            link.SetDescription(&HSTRING::from(crate::i18n::t("Markdown をプレビューで比較・レビュー"))).map_err(|e| e.to_string())?;
             link.SetIconLocation(&HSTRING::from(target.to_string_lossy().as_ref()), 0).map_err(|e| e.to_string())?;
             let pf: IPersistFile = link.cast().map_err(|e| e.to_string())?;
             pf.Save(&HSTRING::from(lnk.to_string_lossy().as_ref()), true).map_err(|e| format!("保存に失敗: {}", e))?;

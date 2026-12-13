@@ -1,3 +1,4 @@
+import { tk, tl } from '../i18n.svelte';
 /**
  * Mermaid 構文の自動修正（プレビュー表示用。元ファイルは変更しない）。
  *
@@ -235,7 +236,7 @@ export function quoteNodeLabels(line: string): string {
 const RULES: Rule[] = [
   {
     id: 'invisible',
-    message: '不可視文字・全角スペースのインデント・改行コードを正規化しました',
+    message: tk('不可視文字・全角スペースのインデント・改行コードを正規化しました'),
     kind: 'normalize',
     apply: (c) =>
       c
@@ -246,7 +247,7 @@ const RULES: Rule[] = [
   },
   {
     id: 'fences',
-    message: 'コードブロック記号（```）や <div class="mermaid"> の混入を取り除きました',
+    message: tk('コードブロック記号（```）や <div class="mermaid"> の混入を取り除きました'),
     kind: 'normalize',
     apply: (c) =>
       c
@@ -256,13 +257,13 @@ const RULES: Rule[] = [
   },
   {
     id: 'quotes',
-    message: '全角の引用符（“ ” ‘ ’）を半角に直しました',
+    message: tk('全角の引用符（“ ” ‘ ’）を半角に直しました'),
     kind: 'normalize',
     apply: (c) => c.replace(/[“”„‟〝〞＂]/g, '"').replace(/[‘’]/g, "'"),
   },
   {
     id: 'header',
-    message: 'ダイアグラム種別の表記（大文字小文字・綴り・向き指定）を補正しました',
+    message: tk('ダイアグラム種別の表記（大文字小文字・綴り・向き指定）を補正しました'),
     kind: 'normalize',
     apply: (c) => {
       const lines = splitLines(c);
@@ -299,7 +300,7 @@ const RULES: Rule[] = [
   },
   {
     id: 'beta',
-    message: 'ダイアグラム種別の -beta 表記をアプリ内の Mermaid に合わせました（バージョンによる表記の違いを吸収）',
+    message: tk('ダイアグラム種別の -beta 表記をアプリ内の Mermaid に合わせました（バージョンによる表記の違いを吸収）'),
     kind: 'trial',
     apply: (c) => {
       const lines = splitLines(c);
@@ -319,14 +320,14 @@ const RULES: Rule[] = [
   },
   {
     id: 'elk',
-    message: 'flowchart-elk / flowchart-v2 を flowchart として表示しました',
+    message: tk('flowchart-elk / flowchart-v2 を flowchart として表示しました'),
     kind: 'trial',
     when: (kw) => kw === 'flowchart-elk' || kw === 'flowchart-v2',
     apply: (c) => c.replace(/^(\s*)flowchart-(elk|v2)\b/im, '$1flowchart'),
   },
   {
     id: 'fullwidth',
-    message: '全角の記号（矢印・括弧・縦線・コロン）を半角に直しました',
+    message: tk('全角の記号（矢印・括弧・縦線・コロン）を半角に直しました'),
     kind: 'normalize',
     apply: (c) => {
       const kw = headerKeyword(c);
@@ -348,7 +349,7 @@ const RULES: Rule[] = [
   },
   {
     id: 'end-node',
-    message: 'ノード名 end（予約語）を End に置き換えました',
+    message: tk('ノード名 end（予約語）を End に置き換えました'),
     kind: 'normalize',
     when: (kw) => isFlowchart(kw),
     apply: (c) =>
@@ -359,7 +360,7 @@ const RULES: Rule[] = [
   },
   {
     id: 'arrows',
-    message: '矢印の書き間違い（-> / => / -->> など）を --> 形式に直しました',
+    message: tk('矢印の書き間違い（-> / => / -->> など）を --> 形式に直しました'),
     kind: 'normalize',
     when: (kw) => isFlowchart(kw),
     apply: (c) =>
@@ -374,14 +375,14 @@ const RULES: Rule[] = [
   },
   {
     id: 'quote-labels',
-    message: 'ラベル内の括弧・記号を "..." で囲みました',
+    message: tk('ラベル内の括弧・記号を "..." で囲みました'),
     kind: 'normalize',
     when: (kw) => isFlowchart(kw),
     apply: (c) => mapBodyLines(c, (line) => quoteNodeLabels(line)),
   },
   {
     id: 'quote-edge-labels',
-    message: '矢印ラベル（|...|）内の記号を "..." で囲みました',
+    message: tk('矢印ラベル（|...|）内の記号を "..." で囲みました'),
     kind: 'normalize',
     when: (kw) => isFlowchart(kw),
     apply: (c) => mapBodyLines(c, (line) => line.replace(/\|([^|"]*[()[\]{}][^|"]*)\|/g, (_m, t: string) => `|"${t.replace(/"/g, '#quot;')}"|`)),
@@ -389,7 +390,7 @@ const RULES: Rule[] = [
   {
     // requirementDiagram の名前・値は英数字しか書けないため、日本語は "..." で囲む（v10 / v11 / 現行で共通）
     id: 'requirement-names',
-    message: 'requirementDiagram の名前・値（日本語など）を "..." で囲みました',
+    message: tk('requirementDiagram の名前・値（日本語など）を "..." で囲みました'),
     kind: 'normalize',
     when: (kw) => kw === 'requirementdiagram',
     apply: (c) => {
@@ -411,7 +412,7 @@ const RULES: Rule[] = [
   {
     // radar の軸・系列の ID は英数字のみ。日本語は ID＋ラベル（a1["使いやすさ"]）の形にする
     id: 'radar-names',
-    message: 'radar の軸・系列名（日本語など）を ID とラベルの形に直しました',
+    message: tk('radar の軸・系列名（日本語など）を ID とラベルの形に直しました'),
     kind: 'normalize',
     when: (kw) => kw === 'radar-beta' || kw === 'radar',
     apply: (c) => {
@@ -432,14 +433,14 @@ const RULES: Rule[] = [
   },
   {
     id: 'gitgraph-names',
-    message: 'gitGraph のブランチ名（日本語など）を "..." で囲みました',
+    message: tk('gitGraph のブランチ名（日本語など）を "..." で囲みました'),
     kind: 'normalize',
     when: (kw) => kw === 'gitgraph',
     apply: (c) => mapBodyLines(c, (l) => l.replace(/^(\s*(?:branch|checkout|switch|merge)\s+)([^\s"]*[^\x00-\x7f][^\s"]*)/, '$1"$2"')),
   },
   {
     id: 'sequence',
-    message: 'シーケンス図のメッセージ（: が無い行・=> 矢印）を補正しました',
+    message: tk('シーケンス図のメッセージ（: が無い行・=> 矢印）を補正しました'),
     kind: 'normalize',
     when: (kw) => kw === 'sequencediagram',
     apply: (c) =>
@@ -451,7 +452,7 @@ const RULES: Rule[] = [
   },
   {
     id: 'directive',
-    message: '解釈できない %%{init: ...}%% ディレクティブを無視しました',
+    message: tk('解釈できない %%{init: ...}%% ディレクティブを無視しました'),
     kind: 'trial',
     apply: (c) => c.replace(/^\s*%%\{[\s\S]*?\}%%\s*$/gm, ''),
   },
@@ -513,7 +514,7 @@ export async function autoFix(code: string, parse: ParseFn, maxCommentOut = 3): 
     const r = commentOut(tmp, n);
     if (!r) break;
     tmp = r.code;
-    tmpSteps.push({ id: 'comment-out', message: `${r.lineNo}行目「${truncate(r.text)}」を表示のため無効化しました（構文エラー）` });
+    tmpSteps.push({ id: 'comment-out', message: tl('{lineNo}行目「{text}」を表示のため無効化しました（構文エラー）', { lineNo: r.lineNo, text: truncate(r.text) }) });
     const e = await parse(tmp);
     if (e === null) return { ok: true, code: tmp, steps: tmpSteps };
     err = e;

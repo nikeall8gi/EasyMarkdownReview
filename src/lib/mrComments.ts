@@ -7,6 +7,7 @@
 import type { ParsedComment } from './importMd';
 import type { GitLabMrThread, GitLabMrNote } from './types';
 import { csvCell } from './gitlabCsv';
+import { tl } from './i18n.svelte';
 
 /** コメントを取得した MR（取り込み元の名前と、同じコメントを二重に入れないための ID に使う） */
 export interface MrSource {
@@ -74,7 +75,7 @@ export function toComments(
       categoryId: '',
       categoryName,
       author: who(first),
-      body: old ? `${first.body}\n\n※ MR の前のコミットに付いたコメントのため、行がずれていることがあります` : first.body,
+      body: old ? tl('{body}\n\n※ MR の前のコミットに付いたコメントのため、行がずれていることがあります', { body: first.body }) : first.body,
       createdAt: first.createdAt,
       status: t.notes.some((n) => n.resolved) ? 'done' : 'open',
       origin: 'text',
@@ -145,22 +146,22 @@ export function mrThreadFiles(rows: MrThreadRow[]): { value: string; label: stri
   for (const r of rows) m.set(r.path, (m.get(r.path) ?? 0) + 1);
   return [...m]
     .sort((a, b) => Number(!!a[0]) - Number(!!b[0]) || a[0].localeCompare(b[0]))
-    .map(([p, count]) => ({ value: p || MR_GENERAL, label: p || 'MR 全体', count }));
+    .map(([p, count]) => ({ value: p || MR_GENERAL, label: p || tl('MR 全体'), count }));
 }
 
-export const mrPlaceLabel = (r: Pick<MrThreadRow, 'path' | 'side' | 'line'>) => (r.path ? `${r.side === 'left' ? '旧' : '新'} L${r.line}` : 'MR 全体');
-export const mrStatusLabel = (r: Pick<MrThreadRow, 'status'>) => (r.status === 'open' ? '未解決' : r.status === 'done' ? '解決済み' : '');
+export const mrPlaceLabel = (r: Pick<MrThreadRow, 'path' | 'side' | 'line'>) => (r.path ? `${r.side === 'left' ? tl('旧') : tl('新')} L${r.line}` : tl('MR 全体'));
+export const mrStatusLabel = (r: Pick<MrThreadRow, 'status'>) => (r.status === 'open' ? tl('未解決') : r.status === 'done' ? tl('解決済み') : '');
 export const noteAuthor = who;
 
 /** 表示中のコメントを CSV にする（Excel でそのまま開けるよう BOM 付きの UTF-8・改行は CRLF） */
 export function mrCommentsCsv(rows: MrThreadRow[], fmt: (iso: string) => string): string {
-  const head = ['No', 'ファイル', '位置', '状態', '記入者', '日時', 'コメント', '返信'];
-  const body = rows.map((r, i) => [i + 1, r.path || 'MR 全体', r.path ? mrPlaceLabel(r) : '', mrStatusLabel(r), who(r.first), fmt(r.first.createdAt), r.first.body, r.replies.map((n) => `${who(n)}：${n.body}`).join('\n')]);
+  const head = ['No', tl('ファイル'), tl('位置'), tl('状態'), tl('記入者'), tl('日時'), tl('コメント'), tl('返信')];
+  const body = rows.map((r, i) => [i + 1, r.path || tl('MR 全体'), r.path ? mrPlaceLabel(r) : '', mrStatusLabel(r), who(r.first), fmt(r.first.createdAt), r.first.body, r.replies.map((n) => `${who(n)}：${n.body}`).join('\n')]);
   return '\uFEFF' + [head, ...body].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
 
 export function mrCommentsCsvFileName(project: string, iid: number, now = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
   const repo = (project.split('/').filter(Boolean).pop() ?? 'gitlab').replace(/[\\/:*?"<>|]/g, '_');
-  return `${repo}_MR${iid}_コメント一覧_${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}.csv`;
+  return tl('{repo}_MR{iid}_コメント一覧_{getFullYear}{p}{p2}.csv', { repo, iid, getFullYear: now.getFullYear(), p: p(now.getMonth() + 1), p2: p(now.getDate()) });
 }

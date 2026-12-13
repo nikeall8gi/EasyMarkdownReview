@@ -2,6 +2,7 @@
   /** 通知（Fluent 2 の Toast）。右下に出し、しばらくすると消える。マウスを載せている間は消えない */
   import { app, type Toast } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let { raised = false }: { raised?: boolean } = $props();
 
@@ -28,7 +29,7 @@
   }
 </script>
 
-<div class="toasts" class:raised role="region" aria-label="通知">
+<div class="toasts" class:raised role="region" aria-label={tl('通知')}>
   {#each app.toasts as t (t.id)}
     {@const p = parts(t.text)}
     <div class="toast {t.kind}" role={t.kind === 'error' || t.kind === 'warning' ? 'alert' : 'status'} use:life={t}>
@@ -44,7 +45,7 @@
         <div class="title">{p.title}</div>
         {#if p.body}<div class="body">{p.body}</div>{/if}
       </div>
-      <button class="x" title="閉じる" aria-label="通知を閉じる" onclick={() => app.dismissToast(t.id)}><Icon name="close" size={14} /></button>
+      <button class="x" title={tl('閉じる')} aria-label={tl('通知を閉じる')} onclick={() => app.dismissToast(t.id)}><Icon name="close" size={14} /></button>
     </div>
   {/each}
 </div>

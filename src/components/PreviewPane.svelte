@@ -41,6 +41,7 @@
   import type { FindQuery, MenuItem, ViewController } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
   import { dragSplitX } from '../lib/splitDrag';
+  import { i18n, tl } from '../lib/i18n.svelte';
 
   interface Props {
     mode: 'single' | 'side' | 'inline';
@@ -201,7 +202,7 @@
         const col = el('div', 'pv-col pv-single');
         const side: Side = single ? 'single' : right ? 'right' : 'left';
         for (const b of r.blocks) col.append(wrap(b, side, 'same'));
-        if (r.blocks.length === 0) col.append(Object.assign(el('p', 'muted'), { textContent: '（空の文書です）' }));
+        if (r.blocks.length === 0) col.append(Object.assign(el('p', 'muted'), { textContent: tl('（空の文書です）') }));
         frag.append(col);
       }
     } else {
@@ -212,7 +213,7 @@
       if (effMode === 'side') {
         const grid = el('div', 'pv-side');
         const head = el('div', 'pv-row pv-head');
-        head.append(Object.assign(el('div', 'pv-cell pv-l'), { textContent: `左（旧）：${displayPath(left!.path)}` }), Object.assign(el('div', 'pv-cell pv-r'), { textContent: `右（新）：${displayPath(right!.path)}` }));
+        head.append(Object.assign(el('div', 'pv-cell pv-l'), { textContent: tl('左（旧）：{displayPath}', { displayPath: displayPath(left!.path) }) }), Object.assign(el('div', 'pv-cell pv-r'), { textContent: tl('右（新）：{displayPath}', { displayPath: displayPath(right!.path) }) }));
         grid.append(head);
         let gap: HTMLElement | null = null;
         let gapN = 0;
@@ -223,7 +224,7 @@
               grid.append(gap);
               gapN = 0;
             }
-            gap.textContent = `⋯ 変更のないブロック ${++gapN} 個 ⋯`;
+            gap.textContent = tl('⋯ 変更のないブロック {p} 個 ⋯', { p: ++gapN });
           } else gap = null;
           const rowEl = el('div', 'pv-row');
           rowEl.dataset.status = row.status;
@@ -253,7 +254,7 @@
               col.append(gap);
               gapN = 0;
             }
-            gap.textContent = `⋯ 変更のないブロック ${++gapN} 個 ⋯`;
+            gap.textContent = tl('⋯ 変更のないブロック {p} 個 ⋯', { p: ++gapN });
           } else gap = null;
           let node: HTMLElement;
           if (row.status === 'same') node = wrap(row.right!, 'right', 'same');
@@ -274,7 +275,7 @@
               setSwapHint(node, false);
             } else if (row.left!.mermaid !== null) {
               const det = el('details', 'pv-old');
-              det.append(Object.assign(el('summary'), { textContent: '変更前の図を表示' }), wrap(row.left!, 'left', 'removed'));
+              det.append(Object.assign(el('summary'), { textContent: tl('変更前の図を表示') }), wrap(row.left!, 'left', 'removed'));
               node.append(det);
             }
           }
@@ -485,12 +486,12 @@
   function notice(r: MermaidRender): HTMLElement {
     const box = el('details', 'mm-notice');
     const sum = el('summary');
-    sum.textContent = `⚠ Mermaid の構文を自動修正して表示しています（${r.steps.length} 件・元ファイルは変更していません）`;
+    sum.textContent = tl('⚠ Mermaid の構文を自動修正して表示しています（{length} 件・元ファイルは変更していません）', { length: r.steps.length });
     const ul = el('ul');
-    for (const st of r.steps) ul.append(Object.assign(el('li'), { textContent: st.message }));
+    for (const st of r.steps) ul.append(Object.assign(el('li'), { textContent: tl(st.message) }));
     const pre = el('pre', 'mm-fixed');
     pre.textContent = r.code;
-    box.append(sum, ul, Object.assign(el('div', 'muted'), { textContent: '表示に使ったコード:' }), pre);
+    box.append(sum, ul, Object.assign(el('div', 'muted'), { textContent: tl('表示に使ったコード:') }), pre);
     return box;
   }
 
@@ -507,14 +508,14 @@
       holder.innerHTML = r.svg;
       const zoom = el('button', 'mm-zoom');
       zoom.setAttribute('type', 'button');
-      zoom.title = '拡大して表示（虫眼鏡）';
-      zoom.innerHTML = `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="${ICONS.zoomIn}"/></svg><span>拡大</span>`;
+      zoom.title = tl('拡大して表示（虫眼鏡）');
+      zoom.innerHTML = tl('<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="{zoomIn}"/></svg><span>拡大</span>', { zoomIn: ICONS.zoomIn });
       block.append(zoom, holder);
       const pair = mmPair.get(block);
       if (pair) await markMermaidDiff(block, holder, src, pair);
     } else {
       const err = el('div', 'mm-error');
-      err.textContent = `Mermaid を表示できません：${r.error ?? '不明なエラー'}`;
+      err.textContent = tl('Mermaid を表示できません：{p}', { p: r.error ?? tl('不明なエラー') });
       const pre = el('pre', 'mm-src-show');
       pre.textContent = src;
       block.append(err, pre);
@@ -536,7 +537,7 @@
       // 相手側の図を描画できない（構文エラーなど）ときは、コードの変更行から推測して印を付ける
       const { added, removed } = pair.side === 'new' ? diffMermaidTerms(pair.other, src) : diffMermaidTerms(src, pair.other);
       highlightSvg(holder, pair.side === 'new' ? added : removed, pair.side === 'new' ? 'emr-mm-add' : 'emr-mm-del');
-      if (pair.side === 'new') block.append(Object.assign(el('div', 'mm-guess'), { textContent: '変更前の図を表示できないため、コードの変わった行から推測して印を付けています' }));
+      if (pair.side === 'new') block.append(Object.assign(el('div', 'mm-guess'), { textContent: tl('変更前の図を表示できないため、コードの変わった行から推測して印を付けています') }));
     }
     const row = block.closest('.pv-row, .pblk') as HTMLElement | null;
     if (row && opts.blinkMode !== 'off') blink(row);
@@ -546,7 +547,7 @@
   function setSwapHint(node: HTMLElement, showOld: boolean) {
     node.classList.toggle('show-old', showOld);
     const hint = node.querySelector(':scope > .pv-swaphint');
-    if (hint) hint.textContent = showOld ? '変更前の図を表示中 ― クリックで変更後に戻す' : '変更後の図 ― クリックで変更前の図を表示';
+    if (hint) hint.textContent = showOld ? tl('変更前の図を表示中 ― クリックで変更後に戻す') : tl('変更後の図 ― クリックで変更前の図を表示');
   }
 
   /** 図の拡大表示を開く（差分の印も含めてそのまま写す） */
@@ -556,7 +557,7 @@
     const blk = block.closest<HTMLElement>('.pblk');
     const st = blk?.dataset.status;
     const side = blk?.dataset.side;
-    const caption = renderedMode === 'single' ? '図の拡大表示' : st === 'same' ? '図（変更なし）' : side === 'left' ? '変更前（旧）の図' : '変更後（新）の図';
+    const caption = renderedMode === 'single' ? tl('図の拡大表示') : st === 'same' ? tl('図（変更なし）') : side === 'left' ? tl('変更前（旧）の図') : tl('変更後（新）の図');
     zoomView = { svg, caption };
   }
 
@@ -639,7 +640,7 @@
     const selText = sel && !sel.isCollapsed && root.contains(sel.anchorNode) ? sel.toString().trim() : '';
     const ls = Number(inner.dataset.ls ?? blk.dataset.ls);
     const le = Number(inner.dataset.le ?? blk.dataset.le);
-    const quote = (selText || (inner.closest('.mermaid-block') ? `[Mermaid 図] ${inner.querySelector('pre.mermaid-src')?.textContent?.split('\n')[0] ?? ''}` : inner.textContent ?? '')).replace(/\s+/g, ' ').trim();
+    const quote = (selText || (inner.closest('.mermaid-block') ? tl('[Mermaid 図] {p}', { p: inner.querySelector('pre.mermaid-src')?.textContent?.split('\n')[0] ?? '' }) : inner.textContent ?? '')).replace(/\s+/g, ' ').trim();
     return { side: (blk.dataset.side as Side) ?? 'single', lineStart: ls, lineEnd: Math.max(ls, le), quote: quote.slice(0, 400), origin: 'preview' };
   }
 
@@ -649,17 +650,17 @@
     const sel = window.getSelection()?.toString() ?? '';
     const items: MenuItem[] = [];
     if (anchor && onAddComment) {
-      const sideLabel = anchor.side === 'left' ? '左' : anchor.side === 'right' ? '右' : '';
-      items.push({ label: `コメントを追加（${sideLabel}${sideLabel ? ' ' : ''}L${anchor.lineStart}${anchor.lineEnd !== anchor.lineStart ? `-${anchor.lineEnd}` : ''}）`, icon: 'commentAdd', shortcut: 'Ctrl+M', action: () => onAddComment!(anchor) });
+      const sideLabel = anchor.side === 'left' ? tl('左') : anchor.side === 'right' ? tl('右') : '';
+      items.push({ label: tl('コメントを追加（{sideLabel}{p}L{lineStart}{p2}）', { sideLabel, p: sideLabel ? ' ' : '', lineStart: anchor.lineStart, p2: anchor.lineEnd !== anchor.lineStart ? `-${anchor.lineEnd}` : '' }), icon: 'commentAdd', shortcut: 'Ctrl+M', action: () => onAddComment!(anchor) });
       items.push({ separator: true });
     }
-    items.push({ label: 'コピー', icon: 'copy', shortcut: 'Ctrl+C', disabled: !sel, action: () => navigator.clipboard.writeText(sel) });
+    items.push({ label: tl('コピー'), icon: 'copy', shortcut: 'Ctrl+C', disabled: !sel, action: () => navigator.clipboard.writeText(sel) });
     if (changeEls.length) {
       items.push({ separator: true });
-      items.push({ label: '次の変更', icon: 'down', shortcut: 'Alt+↓', action: () => show(cur + 1) });
-      items.push({ label: '前の変更', icon: 'up', shortcut: 'Alt+↑', action: () => show(cur - 1) });
+      items.push({ label: tl('次の変更'), icon: 'down', shortcut: 'Alt+↓', action: () => show(cur + 1) });
+      items.push({ label: tl('前の変更'), icon: 'up', shortcut: 'Alt+↑', action: () => show(cur - 1) });
     }
-    if (headings.length) items.push({ separator: true }, { label: '目次を表示', icon: 'toc', action: () => (tocOpen = true) });
+    if (headings.length) items.push({ separator: true }, { label: tl('目次を表示'), icon: 'toc', action: () => (tocOpen = true) });
     onMenu?.(e.clientX, e.clientY, items);
   }
 
@@ -845,6 +846,8 @@
   $effect(() => {
     void [mode, left?.text, right?.text, single?.text, left?.path, right?.path, single?.path, opts.breaks, opts.blinkMode];
     void [opts.mermaid.dark, opts.mermaid.look, opts.mermaid.layout, opts.mermaid.fontFamily, opts.mermaid.autoFix];
+    // 見出し・図の注意書きは描くときに言語を決めるので、言語を変えたら描き直す
+    void i18n.lang;
     untrack(scheduleRender);
   });
 
@@ -871,23 +874,23 @@
 <div class="pv-wrap">
   {#if renderedMode !== 'single'}
     <div class="pv-legend">
-      <span class="lg"><span class="sw ins">追加</span>下線</span>
-      <span class="lg"><span class="sw del">削除</span>取消線</span>
-      <span class="lg"><span class="bar"></span>変更のある段落</span>
+      <span class="lg"><span class="sw ins">{tl('追加')}</span>{tl('下線')}</span>
+      <span class="lg"><span class="sw del">{tl('削除')}</span>{tl('取消線')}</span>
+      <span class="lg"><span class="bar"></span>{tl('変更のある段落')}</span>
       {#if mmChanged}
-        <span class="lg-group" title="Mermaid 図の差分の印。図の中の文字も、追加は下線・削除は取消線で示します">
-          <span class="lg-head">図：</span>
-          <span class="lg"><span class="box add"></span>追加した図形</span>
-          <span class="lg"><span class="box del"></span>削除した図形</span>
-          <span class="lg"><span class="box chg"></span>文字が変わった図形</span>
-          {#if renderedMode === 'inline'}<span class="lg muted">図をクリックで変更前の図</span>{/if}
+        <span class="lg-group" title={tl('Mermaid 図の差分の印。図の中の文字も、追加は下線・削除は取消線で示します')}>
+          <span class="lg-head">{tl('図：')}</span>
+          <span class="lg"><span class="box add"></span>{tl('追加した図形')}</span>
+          <span class="lg"><span class="box del"></span>{tl('削除した図形')}</span>
+          <span class="lg"><span class="box chg"></span>{tl('文字が変わった図形')}</span>
+          {#if renderedMode === 'inline'}<span class="lg muted">{tl('図をクリックで変更前の図')}</span>{/if}
         </span>
       {/if}
-      <span class="muted">変更 {stats.modified} / 追加 {stats.added} / 削除 {stats.removed} ブロック</span>
+      <span class="muted">{tl('変更 {modified} / 追加 {added} / 削除 {removed} ブロック', { modified: stats.modified, added: stats.added, removed: stats.removed })}</span>
     </div>
   {/if}
   {#if headings.length}
-    <button class="btn subtle small toc-btn" class:on={tocOpen} onclick={() => (tocOpen = !tocOpen)} title="目次"><Icon name="toc" size={16} />目次</button>
+    <button class="btn subtle small toc-btn" class:on={tocOpen} onclick={() => (tocOpen = !tocOpen)} title={tl('目次')}><Icon name="toc" size={16} />{tl('目次')}</button>
     {#if tocOpen}
       <nav class="toc card">
         {#each headings as h}
@@ -918,7 +921,7 @@
       class="emr-vsplit"
       class:active={liveSplit !== null}
       style="left:{rootBox.width * curSplit}px;top:{rootBox.top}px"
-      title="ドラッグで左右の幅を変更（ダブルクリックで半分ずつに戻す）"
+      title={tl('ドラッグで左右の幅を変更（ダブルクリックで半分ずつに戻す）')}
       onpointerdown={startSplit}
       ondblclick={() => onSplit?.(0.5)}
     ></div>

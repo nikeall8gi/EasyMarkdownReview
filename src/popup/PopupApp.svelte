@@ -16,6 +16,7 @@
   import { applyLook, isTextInput, zoomDelta } from '../lib/ui';
   import type { CommentAnchor } from '../lib/types';
   import { clampRatio } from '../lib/settings';
+  import { tl } from '../lib/i18n.svelte';
 
   let st = $state<PopupState | null>(null);
   /** メインのウィンドウで画面中央に表示している行（スクロール連動がオンのとき追従する） */
@@ -57,7 +58,7 @@
   $effect(() => {
     if (!st) return;
     applyLook({ ...st.look, uiFont: st.look.uiFont, uiSize: st.look.uiSize });
-    document.title = st.title ? `${st.title} - プレビュー` : 'プレビュー - EasyMarkdownReview';
+    document.title = st.title ? tl('{title} - プレビュー', { title: st.title }) : tl('プレビュー - EasyMarkdownReview');
   });
 
   function onKey(e: KeyboardEvent) {
@@ -137,27 +138,27 @@
 <div class="popup">
   <header>
     <Icon name="popup" size={18} />
-    <span class="ttl" title={st?.title}>{st?.title || 'プレビュー'}</span>
+    <span class="ttl" title={st?.title}>{st?.title || tl('プレビュー')}</span>
     {#if st?.compare}
-      <div class="seg" role="radiogroup" aria-label="表示切替">
-        <button class:on={mode === 'side'} role="radio" aria-checked={mode === 'side'} onclick={() => (localMode = 'side')}><Icon name="columns" size={16} />並列</button>
-        <button class:on={mode === 'inline'} role="radio" aria-checked={mode === 'inline'} onclick={() => (localMode = 'inline')}><Icon name="strike" size={16} />見え消し</button>
+      <div class="seg" role="radiogroup" aria-label={tl('表示切替')}>
+        <button class:on={mode === 'side'} role="radio" aria-checked={mode === 'side'} onclick={() => (localMode = 'side')}><Icon name="columns" size={16} />{tl('並列')}</button>
+        <button class:on={mode === 'inline'} role="radio" aria-checked={mode === 'inline'} onclick={() => (localMode = 'inline')}><Icon name="strike" size={16} />{tl('見え消し')}</button>
       </div>
-      <label class="chk" title="変更のないブロックを畳み、差分のある箇所だけを表示します">
-        <input type="checkbox" bind:checked={diffOnly} />差分箇所のみ
+      <label class="chk" title={tl('変更のないブロックを畳み、差分のある箇所だけを表示します')}>
+        <input type="checkbox" bind:checked={diffOnly} />{tl('差分箇所のみ')}
       </label>
       <div class="nav">
-        <button class="btn subtle icon small" title="前の変更 (Alt+↑)" onclick={() => app.controller()?.prev()}><Icon name="up" size={16} /></button>
-        <span class="cnt">{counts.total ? `${counts.index >= 0 ? counts.index + 1 : '-'} / ${counts.total}` : '変更なし'}</span>
-        <button class="btn subtle icon small" title="次の変更 (Alt+↓)" onclick={() => app.controller()?.next()}><Icon name="down" size={16} /></button>
+        <button class="btn subtle icon small" title={tl('前の変更 (Alt+↑)')} onclick={() => app.controller()?.prev()}><Icon name="up" size={16} /></button>
+        <span class="cnt">{counts.total ? `${counts.index >= 0 ? counts.index + 1 : '-'} / ${counts.total}` : tl('変更なし')}</span>
+        <button class="btn subtle icon small" title={tl('次の変更 (Alt+↓)')} onclick={() => app.controller()?.next()}><Icon name="down" size={16} /></button>
       </div>
     {/if}
     <span class="sp"></span>
-    <label class="chk" title="このウィンドウとアプリ本体の{st?.compare === false ? 'ソース表示' : 'テキスト比較'}を、同じ箇所までスクロールします">
-      <input type="checkbox" bind:checked={syncScroll} />{st?.compare === false ? 'ソースとスクロール連動' : 'テキスト比較とスクロール連動'}
+    <label class="chk" title={tl('このウィンドウとアプリ本体の{p}を、同じ箇所までスクロールします', { p: st?.compare === false ? tl('ソース表示') : tl('テキスト比較') })}>
+      <input type="checkbox" bind:checked={syncScroll} />{st?.compare === false ? tl('ソースとスクロール連動') : tl('テキスト比較とスクロール連動')}
     </label>
-    <button class="btn subtle icon small" title="検索 (Ctrl+F)" onclick={openFind}><Icon name="search" size={16} /></button>
-    <button class="btn subtle small" title="文字サイズを元に戻す (Ctrl+0)" onclick={() => (zoom = 100)}>{zoom}%</button>
+    <button class="btn subtle icon small" title={tl('検索 (Ctrl+F)')} onclick={openFind}><Icon name="search" size={16} /></button>
+    <button class="btn subtle small" title={tl('文字サイズを元に戻す (Ctrl+0)')} onclick={() => (zoom = 100)}>{zoom}%</button>
   </header>
   <main>
     {#if st && opts && (st.single || (st.left && st.right))}
@@ -189,7 +190,7 @@
     {:else}
       <div class="empty">
         <Icon name="popup" size={36} />
-        <p>アプリ本体のウィンドウで比較またはプレビューのタブを選ぶと、ここに表示されます。</p>
+        <p>{tl('アプリ本体のウィンドウで比較またはプレビューのタブを選ぶと、ここに表示されます。')}</p>
       </div>
     {/if}
     {#if findOpen}

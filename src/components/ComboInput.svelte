@@ -9,6 +9,7 @@
    */
   import type { HTMLInputAttributes } from 'svelte/elements';
   import Icon from './Icon.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let {
     value = $bindable(''),
@@ -153,8 +154,8 @@
       class="cb-btn"
       type="button"
       tabindex="-1"
-      title="履歴から選ぶ (↓)"
-      aria-label="履歴から選ぶ"
+      title={tl('履歴から選ぶ (↓)')}
+      aria-label={tl('履歴から選ぶ')}
       disabled={rest.disabled}
       onmousedown={(e) => e.preventDefault()}
       onclick={() => {

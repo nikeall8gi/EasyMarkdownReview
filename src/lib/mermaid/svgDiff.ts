@@ -8,6 +8,7 @@
 
 import { diffSeq, type DiffOp } from '../diff/myers';
 import { tokenize } from '../diff/tokenize';
+import { tl } from '../i18n.svelte';
 
 export type MmKind = 'add' | 'del' | 'chg';
 
@@ -225,7 +226,7 @@ export function diffMermaidSvg(oldRoot: ParentNode, newRoot: ParentNode): MmDiff
       change('add', describe(nb, b), nb.edge);
     } else if (na.label !== nb.label) {
       changed(na, nb);
-      change('chg', nb.edge ? `${describe({ ...nb, label: '' }, b)}（${na.label || 'ラベルなし'} → ${nb.label || 'ラベルなし'}）` : `${na.label} → ${nb.label}`, nb.edge);
+      change('chg', nb.edge ? `${describe({ ...nb, label: '' }, b)}（${na.label || tl('ラベルなし')} → ${nb.label || tl('ラベルなし')}）` : `${na.label} → ${nb.label}`, nb.edge);
     }
   }
   for (const [k, na] of a.keyed) {

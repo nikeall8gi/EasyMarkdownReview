@@ -8,6 +8,7 @@
   import { fmtDate, lineLabel } from '../lib/exportMd';
   import { filterReviewRows, reviewChoices, reviewCsvFileName, reviewTableCsv, sideText, sortReviewRows, statusText, type ReviewRow, type ReviewSortKey } from '../lib/reviewTable';
   import Icon from './Icon.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let { tab }: { tab: ReviewTab } = $props();
 
@@ -30,7 +31,7 @@
     void app.loadReviewTable(tab.id);
   }
   async function pickFolder() {
-    const [dir] = await api.pickPaths(true, false, 'レビュー md（名前_レビュー_日付.md）のあるフォルダを選択');
+    const [dir] = await api.pickPaths(true, false, tl('レビュー md（名前_レビュー_日付.md）のあるフォルダを選択'));
     if (!dir) return;
     tab.folder = dir;
     tab.rows = null;
@@ -42,7 +43,7 @@
   async function exportCsv() {
     try {
       const saved = await api.exportCsv(reviewCsvFileName(), reviewTableCsv(shown));
-      if (saved) app.toast(`書き出しました（${shown.length} 件）：${saved}`, 'success', 5000);
+      if (saved) app.toast(tl('書き出しました（{length} 件）：{saved}', { length: shown.length, saved }), 'success', 5000);
     } catch (e) {
       app.toast(String(e), 'error');
     }
@@ -62,10 +63,10 @@
     e.preventDefault();
     selected = i;
     app.openMenu(e.clientX, e.clientY, [
-      { label: '文書を開いてコメントを選ぶ', icon: 'goTo', shortcut: 'Enter', disabled: !r.open, action: () => app.openReviewRow(r) },
-      { label: 'コメントをコピー', icon: 'copy', action: () => navigator.clipboard.writeText(`[${r.c.categoryName}] ${r.doc} ${lineLabel(r.c)}\n> ${r.c.quote}\n${r.c.body}`) },
+      { label: tl('文書を開いてコメントを選ぶ'), icon: 'goTo', shortcut: 'Enter', disabled: !r.open, action: () => app.openReviewRow(r) },
+      { label: tl('コメントをコピー'), icon: 'copy', action: () => navigator.clipboard.writeText(`[${r.c.categoryName}] ${r.doc} ${lineLabel(r.c)}\n> ${r.c.quote}\n${r.c.body}`) },
       { separator: true },
-      { label: '表示中の一覧を CSV に書き出す…', icon: 'export', disabled: !shown.length, action: exportCsv },
+      { label: tl('表示中の一覧を CSV に書き出す…'), icon: 'export', disabled: !shown.length, action: exportCsv },
     ]);
   }
   const arrow = (k: ReviewSortKey) => (tab.sort.key === k ? (tab.sort.desc ? '▼' : '▲') : '');
@@ -73,7 +74,7 @@
 
 {#snippet head(label: string, key: ReviewSortKey | null)}
   {#if key}
-    <th><button class="sort" title="{label}で並べ替え" onclick={() => sortBy(key)}>{label}<span class="ar">{arrow(key)}</span></button></th>
+    <th><button class="sort" title={tl('{label}で並べ替え', { label })} onclick={() => sortBy(key)}>{label}<span class="ar">{arrow(key)}</span></button></th>
   {:else}
     <th>{label}</th>
   {/if}
@@ -81,53 +82,53 @@
 
 <div class="rv" data-tour="review-table">
   <div class="bar">
-    <div class="seg" role="tablist" aria-label="読み込むコメント">
-      <button class="btn small" class:on={tab.source === 'pc'} role="tab" aria-selected={tab.source === 'pc'} disabled={tab.demo} title="この PC で書いたコメントを、すべての文書から集めます" onclick={() => setSource('pc')}><Icon name="comment" size={16} />この PC のコメント</button>
-      <button class="btn small" class:on={tab.source === 'folder'} role="tab" aria-selected={tab.source === 'folder'} disabled={tab.demo} title="各自が書き出したレビュー md を、フォルダから集めます" onclick={() => setSource('folder')}><Icon name="folder" size={16} />フォルダのレビュー md</button>
+    <div class="seg" role="tablist" aria-label={tl('読み込むコメント')}>
+      <button class="btn small" class:on={tab.source === 'pc'} role="tab" aria-selected={tab.source === 'pc'} disabled={tab.demo} title={tl('この PC で書いたコメントを、すべての文書から集めます')} onclick={() => setSource('pc')}><Icon name="comment" size={16} />{tl('この PC のコメント')}</button>
+      <button class="btn small" class:on={tab.source === 'folder'} role="tab" aria-selected={tab.source === 'folder'} disabled={tab.demo} title={tl('各自が書き出したレビュー md を、フォルダから集めます')} onclick={() => setSource('folder')}><Icon name="folder" size={16} />{tl('フォルダのレビュー md')}</button>
     </div>
     {#if tab.source === 'folder'}
-      <button class="btn small addr" title={tab.folder || 'フォルダを選択'} onclick={pickFolder}><Icon name="folderOpen" size={16} /><span class="path">{tab.folder || 'フォルダを選択…'}</span></button>
+      <button class="btn small addr" title={tab.folder || tl('フォルダを選択')} onclick={pickFolder}><Icon name="folderOpen" size={16} /><span class="path">{tab.folder || tl('フォルダを選択…')}</span></button>
     {/if}
     <span class="sp"></span>
-    <button class="btn small" disabled={!shown.length} title="表示中の一覧を CSV に書き出す（Excel で開けます）" onclick={exportCsv}><Icon name="export" size={14} />CSV 出力…</button>
+    <button class="btn small" disabled={!shown.length} title={tl('表示中の一覧を CSV に書き出す（Excel で開けます）')} onclick={exportCsv}><Icon name="export" size={14} />{tl('CSV 出力…')}</button>
   </div>
 
   <div class="bar filters">
-    <select class="input" aria-label="状態" bind:value={tab.filter.status}>
-      <option value="all">すべての状態</option>
-      <option value="open">未対応</option>
-      <option value="done">対応済み</option>
+    <select class="input" aria-label={tl('状態')} bind:value={tab.filter.status}>
+      <option value="all">{tl('すべての状態')}</option>
+      <option value="open">{tl('未対応')}</option>
+      <option value="done">{tl('対応済み')}</option>
     </select>
-    <select class="input" aria-label="分類" bind:value={tab.filter.category}>
-      <option value="">すべての分類</option>
+    <select class="input" aria-label={tl('分類')} bind:value={tab.filter.category}>
+      <option value="">{tl('すべての分類')}</option>
       {#each cats as o (o.value)}<option value={o.value}>{o.value}（{o.count}）</option>{/each}
     </select>
-    <select class="input" aria-label="記入者" bind:value={tab.filter.author}>
-      <option value="">すべての記入者</option>
+    <select class="input" aria-label={tl('記入者')} bind:value={tab.filter.author}>
+      <option value="">{tl('すべての記入者')}</option>
       {#each authors as o (o.value)}<option value={o.value}>{o.value}（{o.count}）</option>{/each}
     </select>
-    <span class="search"><Icon name="search" size={14} /><input class="input" type="search" spellcheck="false" placeholder="文書名・コメントで絞り込み" aria-label="文書名・コメントで絞り込み" bind:value={tab.filter.text} /></span>
-    {#if filtering}<button class="btn subtle small" onclick={() => (tab.filter = { status: 'all', category: '', author: '', text: '' })}>条件を解除</button>{/if}
-    <span class="sum muted" aria-live="polite">{filtering ? `${shown.length} 件 / ` : ''}全 {all.length} 件・<b class:zero={!openCount}>未対応 {openCount} 件</b></span>
+    <span class="search"><Icon name="search" size={14} /><input class="input" type="search" spellcheck="false" placeholder={tl('文書名・コメントで絞り込み')} aria-label={tl('文書名・コメントで絞り込み')} bind:value={tab.filter.text} /></span>
+    {#if filtering}<button class="btn subtle small" onclick={() => (tab.filter = { status: 'all', category: '', author: '', text: '' })}>{tl('条件を解除')}</button>{/if}
+    <span class="sum muted" aria-live="polite">{tl('{p}全 {length} 件・', { p: filtering ? tl('{length} 件 / ', { length: shown.length }) : '', length: all.length })}<b class:zero={!openCount}>{tl('未対応 {openCount} 件', { openCount })}</b></span>
   </div>
 
   {#if tab.error}<div class="msg err" role="alert"><Icon name="warning" size={16} />{tab.error}</div>{/if}
   {#if tab.note}<div class="msg muted"><Icon name="info" size={16} />{tab.note}</div>{/if}
 
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div class="wrap" tabindex="0" role="grid" aria-label="レビュー結果の一覧" onkeydown={onKey}>
+  <div class="wrap" tabindex="0" role="grid" aria-label={tl('レビュー結果の一覧')} onkeydown={onKey}>
     {#if tab.rows === null || tab.loading}
-      <div class="empty muted"><span class="spin"></span>読み込み中…</div>
+      <div class="empty muted"><span class="spin"></span>{tl('読み込み中…')}</div>
     {:else if !all.length}
       <div class="empty muted">
         {#if tab.source === 'pc'}
           <Icon name="comment" size={28} />
-          <p>コメントはまだありません</p>
-          <p class="small">文書を開き、本文を右クリック →［コメントを追加］で書けます</p>
+          <p>{tl('コメントはまだありません')}</p>
+          <p class="small">{tl('文書を開き、本文を右クリック →［コメントを追加］で書けます')}</p>
         {:else}
           <Icon name="folderOpen" size={28} />
-          <p>{tab.folder ? 'このフォルダに、レビュー md はありません' : 'レビュー md のあるフォルダを選んでください'}</p>
-          <p class="small">コメント一覧の［Markdown で書き出し］で保存した「名前_レビュー_日付.md」を集めます</p>
+          <p>{tab.folder ? tl('このフォルダに、レビュー md はありません') : tl('レビュー md のあるフォルダを選んでください')}</p>
+          <p class="small">{tl('コメント一覧の［Markdown で書き出し］で保存した「名前_レビュー_日付.md」を集めます')}</p>
         {/if}
       </div>
     {:else}
@@ -136,15 +137,15 @@
         <colgroup><col style:width="40px" /><col style:width="14%" /><col style:width="72px" /><col style:width="88px" /><col style:width="16%" /><col style:width="24%" /><col style:width="84px" /><col style:width="88px" /><col style:width="76px" /><col style:width="14%" /></colgroup>
         <thead>
           <tr>
-            {@render head('No', null)}{@render head('文書', 'doc')}{@render head('位置', null)}{@render head('分類', 'category')}{@render head('該当箇所', null)}{@render head('コメント', null)}{@render head('記入者', 'author')}{@render head('日時', 'date')}{@render head('状態', 'status')}{@render head('対応', null)}
+            {@render head('No', null)}{@render head(tl('文書'), 'doc')}{@render head(tl('位置'), null)}{@render head(tl('分類'), 'category')}{@render head(tl('該当箇所'), null)}{@render head(tl('コメント'), null)}{@render head(tl('記入者'), 'author')}{@render head(tl('日時'), 'date')}{@render head(tl('状態'), 'status')}{@render head(tl('対応'), null)}
           </tr>
         </thead>
         <tbody>
           {#each shown as r, i (r.id)}
-            <tr id="rv-row-{i}" class:sel={i === selected} class:done={r.c.status === 'done'} title={r.open ? 'ダブルクリックで文書を開きます' : undefined} onclick={() => (selected = i)} ondblclick={() => app.openReviewRow(r)} oncontextmenu={(e) => menu(e, r, i)}>
+            <tr id="rv-row-{i}" class:sel={i === selected} class:done={r.c.status === 'done'} title={r.open ? tl('ダブルクリックで文書を開きます') : undefined} onclick={() => (selected = i)} ondblclick={() => app.openReviewRow(r)} oncontextmenu={(e) => menu(e, r, i)}>
               <td class="num">{i + 1}</td>
-              <td class="doc" title={r.where || r.doc}>{r.doc}{#if r.from}<span class="from" title="読み込み元：{r.from}">{r.from}</span>{/if}</td>
-              <td class="nowrap" title={sideText(r.c)}>{r.c.side === 'single' ? '' : r.c.side === 'left' ? '旧 ' : '新 '}{lineLabel(r.c)}</td>
+              <td class="doc" title={r.where || r.doc}>{r.doc}{#if r.from}<span class="from" title={tl('読み込み元：{from}', { from: r.from })}>{r.from}</span>{/if}</td>
+              <td class="nowrap" title={sideText(r.c)}>{r.c.side === 'single' ? '' : r.c.side === 'left' ? tl('旧 ') : tl('新 ')}{lineLabel(r.c)}</td>
               <td><span class="cat" style="--c:{color(r)}">{r.c.categoryName}</span></td>
               <td title={r.c.quote}><span class="clip">{r.c.quote}</span></td>
               <td title={r.c.body}><span class="clip">{r.c.body}</span></td>
@@ -154,7 +155,7 @@
               <td title={r.c.response ?? ''}><span class="clip">{r.c.response ?? ''}</span></td>
             </tr>
           {:else}
-            <tr><td colspan="10" class="muted pad">条件に合うコメントはありません</td></tr>
+            <tr><td colspan="10" class="muted pad">{tl('条件に合うコメントはありません')}</td></tr>
           {/each}
         </tbody>
       </table>

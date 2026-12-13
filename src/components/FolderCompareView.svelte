@@ -16,6 +16,7 @@
   import Icon from './Icon.svelte';
   import StatusMark from './StatusMark.svelte';
   import GitLabRefPicker from './GitLabRefPicker.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let { tab }: { tab: FolderTab } = $props();
 
@@ -329,7 +330,7 @@
     return r.entries.filter((e) => oneSidedDir(e) && !done.some((d) => e.relPath === d || e.relPath.startsWith(`${d}/`))).map((e) => e.relPath);
   });
   async function expand(rels: string[]) {
-    if (rels.length > 1 && !(await app.confirm(`${rels.length} フォルダのファイルを取得しますか？`, '左右の片方にしかないフォルダを、1 件ずつ順に取得します（途中で中止できます）', '取得'))) return;
+    if (rels.length > 1 && !(await app.confirm(tl('{length} フォルダのファイルを取得しますか？', { length: rels.length }), tl('左右の片方にしかないフォルダを、1 件ずつ順に取得します（途中で中止できます）'), tl('取得')))) return;
     app.expandGitLabFolders(tab.id, rels);
   }
 
@@ -337,12 +338,12 @@
   async function exportCsv() {
     // フォルダの見出しに足した行は書き出さない。閉じているフォルダの中は書き出す
     const list = buildRows(new Set()).filter((r) => !r.synth).map((r) => r.e);
-    if (list.length === 0) return app.toast('書き出す項目がありません', 'info', 1500);
+    if (list.length === 0) return app.toast(tl('書き出す項目がありません'), 'info', 1500);
     const g = tab.gitlab;
     const name = folderCsvFileName(g && glSha ? { project: g.project, left: glSha.l, right: glSha.r } : null);
     try {
       const saved = await api.exportCsv(name, folderCompareCsv(list));
-      if (saved) app.toast(`書き出しました（${list.length} 件）：${saved}`, 'success', 5000);
+      if (saved) app.toast(tl('書き出しました（{length} 件）：{saved}', { length: list.length, saved }), 'success', 5000);
     } catch (e) {
       app.toast(String(e), 'error');
     }
@@ -363,27 +364,27 @@
   }
 
   function jump(dir: 1 | -1 | 'first' | 'last') {
-    if (diffIdx.length === 0) return app.toast(tab.result?.entries.some((e) => e.status !== 'identical') ? '差異のある項目は非表示です' : '差異はありません', 'info', 1500);
+    if (diffIdx.length === 0) return app.toast(tab.result?.entries.some((e) => e.status !== 'identical') ? tl('差異のある項目は非表示です') : tl('差異はありません'), 'info', 1500);
     let i: number | undefined;
     if (dir === 'first') i = diffIdx[0];
     else if (dir === 'last') i = diffIdx[diffIdx.length - 1];
     else if (dir === 1) i = diffIdx.find((x) => x > tab.selected);
     else i = [...diffIdx].reverse().find((x) => x < tab.selected);
-    if (i === undefined) return app.toast(dir === 1 ? '最後の差異です' : '最初の差異です', 'info', 1200);
+    if (i === undefined) return app.toast(dir === 1 ? tl('最後の差異です') : tl('最初の差異です'), 'info', 1200);
     select(i);
     body?.focus();
   }
 
   async function open(e: FolderEntry | undefined, as?: 'left' | 'right') {
     if (!e || !tab.result) return;
-    if (tab.demo) return app.toast('ツアー用のサンプルです（GitLab とは通信しません）', 'info', 2500);
+    if (tab.demo) return app.toast(tl('ツアー用のサンプルです（GitLab とは通信しません）'), 'info', 2500);
     const l = full(tab.result.leftRoot, e.relPath);
     const r = full(tab.result.rightRoot, e.relPath);
     if (e.isDir) {
       // フォルダは開く・閉じる。中をまだ読んでいないフォルダは、同じタブのまま中へ入る
       const row = rows.find((r) => r.e.isDir && r.e.relPath === e.relPath);
       if (row?.kids) toggleDir(row);
-      else if (tab.result.complete && e.status !== 'identical') app.toast('このフォルダには、比べるファイルがありません', 'info', 2500);
+      else if (tab.result.complete && e.status !== 'identical') app.toast(tl('このフォルダには、比べるファイルがありません'), 'info', 2500);
       else move(e.relPath);
       return;
     }
@@ -406,23 +407,23 @@
       ? []
       : [
           { separator: true },
-          { label: '左側をエクスプローラーで表示', icon: 'external', disabled: !e.left, action: () => api.revealInExplorer(l) },
-          { label: '右側をエクスプローラーで表示', icon: 'external', disabled: !e.right, action: () => api.revealInExplorer(r) },
+          { label: tl('左側をエクスプローラーで表示'), icon: 'external', disabled: !e.left, action: () => api.revealInExplorer(l) },
+          { label: tl('右側をエクスプローラーで表示'), icon: 'external', disabled: !e.right, action: () => api.revealInExplorer(r) },
         ];
     app.openMenu(ev.clientX, ev.clientY, [
       e.isDir && r0.kids
-        ? { label: closed.has(e.relPath) ? 'フォルダを開く' : 'フォルダを閉じる', icon: 'folder', shortcut: 'Enter', action: () => toggleDir(r0) }
-        : { label: e.isDir ? 'フォルダに入る' : both ? '比較を開く' : '開く', icon: e.isDir ? 'folder' : 'compare', shortcut: 'Enter', action: () => open(e) },
-      ...(e.isDir && r0.kids && both ? [{ label: 'このフォルダだけを比較', icon: 'folderCompare', action: () => (tab.demo ? open(e) : move(e.relPath)) } as MenuItem] : []),
-      ...(canUp ? [{ label: '親フォルダへ', icon: 'up', shortcut: 'Backspace', action: () => move(null) } as MenuItem] : []),
-      { label: '左側をプレビュー', icon: 'book', disabled: !e.left || e.isDir, action: () => open(e, 'left') },
-      { label: '右側をプレビュー', icon: 'book', disabled: !e.right || e.isDir, action: () => open(e, 'right') },
+        ? { label: closed.has(e.relPath) ? tl('フォルダを開く') : tl('フォルダを閉じる'), icon: 'folder', shortcut: 'Enter', action: () => toggleDir(r0) }
+        : { label: e.isDir ? tl('フォルダに入る') : both ? tl('比較を開く') : tl('開く'), icon: e.isDir ? 'folder' : 'compare', shortcut: 'Enter', action: () => open(e) },
+      ...(e.isDir && r0.kids && both ? [{ label: tl('このフォルダだけを比較'), icon: 'folderCompare', action: () => (tab.demo ? open(e) : move(e.relPath)) } as MenuItem] : []),
+      ...(canUp ? [{ label: tl('親フォルダへ'), icon: 'up', shortcut: 'Backspace', action: () => move(null) } as MenuItem] : []),
+      { label: tl('左側をプレビュー'), icon: 'book', disabled: !e.left || e.isDir, action: () => open(e, 'left') },
+      { label: tl('右側をプレビュー'), icon: 'book', disabled: !e.right || e.isDir, action: () => open(e, 'right') },
       ...reveal,
-      ...(oneSidedDir(e) ? [{ label: 'フォルダ内のファイルを表示', icon: 'folder', disabled: isExpanded(e) || tab.loading, action: () => expand([e.relPath]) } as MenuItem] : []),
+      ...(oneSidedDir(e) ? [{ label: tl('フォルダ内のファイルを表示'), icon: 'folder', disabled: isExpanded(e) || tab.loading, action: () => expand([e.relPath]) } as MenuItem] : []),
       { separator: true },
-      { label: '相対パスをコピー', icon: 'copy', action: () => navigator.clipboard.writeText(e.relPath) },
-      { label: '表示中の一覧を CSV に書き出す…', icon: 'export', action: exportCsv },
-      ...(tab.gitlab ? [] : [{ label: '表示中のファイルの差分を patch で書き出す…', icon: 'export', action: exportPatch } as MenuItem]),
+      { label: tl('相対パスをコピー'), icon: 'copy', action: () => navigator.clipboard.writeText(e.relPath) },
+      { label: tl('表示中の一覧を CSV に書き出す…'), icon: 'export', action: exportCsv },
+      ...(tab.gitlab ? [] : [{ label: tl('表示中のファイルの差分を patch で書き出す…'), icon: 'export', action: exportPatch } as MenuItem]),
     ]);
   }
 
@@ -491,26 +492,26 @@
   /** メニューバー・ツールバーの［表示］の項目 */
   function viewMenu(): ViewMenuItem[] {
     const n = tab.result?.summary;
-    const show = (k: keyof FolderTab['show'], label: string): ViewMenuItem => ({ label, checked: tab.show[k], shortcut: n ? `${n[k].toLocaleString('ja-JP')} 件` : undefined, action: () => (tab.show[k] = !tab.show[k]) });
+    const show = (k: keyof FolderTab['show'], label: string): ViewMenuItem => ({ label, checked: tab.show[k], shortcut: n ? tl('{toLocaleString} 件', { toLocaleString: n[k].toLocaleString('ja-JP') }) : undefined, action: () => (tab.show[k] = !tab.show[k]) });
     return [
-      { label: 'ツリー表示', checked: view.tree, action: () => setView({ tree: !view.tree }) },
+      { label: tl('ツリー表示'), checked: view.tree, action: () => setView({ tree: !view.tree }) },
       { separator: true },
-      show('different', '差異がある項目'),
-      show('leftOnly', '左のみの項目'),
-      show('rightOnly', '右のみの項目'),
-      show('identical', '同一の項目'),
-      { label: '空フォルダの表示', checked: view.empty, action: () => setView({ empty: !view.empty }) },
+      show('different', tl('差異がある項目')),
+      show('leftOnly', tl('左のみの項目')),
+      show('rightOnly', tl('右のみの項目')),
+      show('identical', tl('同一の項目')),
+      { label: tl('空フォルダの表示'), checked: view.empty, action: () => setView({ empty: !view.empty }) },
       { separator: true },
       {
-        label: 'サブフォルダの展開',
+        label: tl('サブフォルダの展開'),
         disabled: !view.tree,
         children: [
-          { label: 'すべてのサブフォルダ', action: () => fold('all') },
-          { label: '差異があるフォルダ', action: () => fold('different') },
-          { label: '同一のフォルダ', action: () => fold('identical') },
+          { label: tl('すべてのサブフォルダ'), action: () => fold('all') },
+          { label: tl('差異があるフォルダ'), action: () => fold('different') },
+          { label: tl('同一のフォルダ'), action: () => fold('identical') },
         ],
       },
-      { label: 'すべてのサブフォルダを折りたたむ', disabled: !view.tree, action: () => fold('none') },
+      { label: tl('すべてのサブフォルダを折りたたむ'), disabled: !view.tree, action: () => fold('none') },
     ];
   }
 
@@ -534,14 +535,14 @@
   });
 
   /** 列（def：既定の幅、min：最小の幅 px）。幅は見出しの右端のドラッグで変え、設定 colWidths に「folder.列」で保存する */
-  const cols: { k: SortKey; label: string; def: string; min: number }[] = [
-    { k: 'name', label: '名前', def: 'minmax(180px, 2fr)', min: 180 },
-    { k: 'folder', label: 'フォルダ', def: 'minmax(120px, 2fr)', min: 120 },
-    { k: 'status', label: '比較結果', def: 'minmax(130px, 1.3fr)', min: 130 },
-    { k: 'lmod', label: '左の更新日時', def: '150px', min: 150 },
-    { k: 'rmod', label: '右の更新日時', def: '150px', min: 150 },
-    { k: 'ext', label: '拡張子', def: '70px', min: 70 },
-  ];
+  const cols: { k: SortKey; label: string; def: string; min: number }[] = $derived([
+    { k: 'name', label: tl('名前'), def: 'minmax(180px, 2fr)', min: 180 },
+    { k: 'folder', label: tl('フォルダ'), def: 'minmax(120px, 2fr)', min: 120 },
+    { k: 'status', label: tl('比較結果'), def: 'minmax(130px, 1.3fr)', min: 130 },
+    { k: 'lmod', label: tl('左の更新日時'), def: '150px', min: 150 },
+    { k: 'rmod', label: tl('右の更新日時'), def: '150px', min: 150 },
+    { k: 'ext', label: tl('拡張子'), def: '70px', min: 70 },
+  ]);
   const cr = new ColResize(() => app.settings.colWidths, (v) => app.update('colWidths', v));
   const ckey = (k: SortKey) => `folder.${k}`;
   // GitLab の一覧には更新日時が無いので列を出さない
@@ -557,60 +558,60 @@
 </script>
 
 {#snippet upButton()}
-  <button class="btn small" disabled={!canUp || tab.loading} title={canUp ? "親フォルダへ (Backspace)" : glSep ? "左右個別指定で選んだフォルダより上には戻れません" : "ルートフォルダのため、これより上には戻れません"} onclick={() => move(null)}><Icon name="up" size={14} />親フォルダ</button>
+  <button class="btn small" disabled={!canUp || tab.loading} title={canUp ? tl('親フォルダへ (Backspace)') : glSep ? tl('左右個別指定で選んだフォルダより上には戻れません') : tl('ルートフォルダのため、これより上には戻れません')} onclick={() => move(null)}><Icon name="up" size={14} />{tl('親フォルダ')}</button>
 {/snippet}
 
 <div class="fcv" class:gl={!!tab.gitlab} data-tour="folder-compare" style="--cols:{colsTpl};--minw:{minW}px">
   <div class="glbar">
     {#if tab.gitlab}
-      <span class="gproj" title="GitLab のプロジェクト"><Icon name="branch" size={14} />{tab.gitlab.project}</span>
+      <span class="gproj" title={tl('GitLab のプロジェクト')}><Icon name="branch" size={14} />{tab.gitlab.project}</span>
       <span class="gfield">
-        <label for="fc-glleft-{tab.id}" title="左（旧）のブランチ・コミット"><span class="lr">左</span></label>
-        <GitLabRefPicker id="fc-glleft-{tab.id}" project={tab.gitlab.project} value={glLeft} fixed={glFixed} demo={!!tab.demo} label="左（旧）のブランチ・コミット" onpick={(r) => pickSide('l', r)} />
+        <label for="fc-glleft-{tab.id}" title={tl('左（旧）のブランチ・コミット')}><span class="lr">{tl('左')}</span></label>
+        <GitLabRefPicker id="fc-glleft-{tab.id}" project={tab.gitlab.project} value={glLeft} fixed={glFixed} demo={!!tab.demo} label={tl('左（旧）のブランチ・コミット')} onpick={(r) => pickSide('l', r)} />
         {#if glSha?.l && !isSha(glLeft)}<code class="gsha" title={glSha.l}>{glSha.l.slice(0, 8)}</code>{/if}
       </span>
       <span class="gfield">
-        <label for="fc-glright-{tab.id}" title="右（新）のブランチ・コミット"><span class="lr">右</span></label>
-        <GitLabRefPicker id="fc-glright-{tab.id}" project={tab.gitlab.project} value={glRight} fixed={glFixed} demo={!!tab.demo} label="右（新）のブランチ・コミット" onpick={(r) => pickSide('r', r)} />
+        <label for="fc-glright-{tab.id}" title={tl('右（新）のブランチ・コミット')}><span class="lr">{tl('右')}</span></label>
+        <GitLabRefPicker id="fc-glright-{tab.id}" project={tab.gitlab.project} value={glRight} fixed={glFixed} demo={!!tab.demo} label={tl('右（新）のブランチ・コミット')} onpick={(r) => pickSide('r', r)} />
         {#if glSha?.r && !isSha(glRight)}<code class="gsha" title={glSha.r}>{glSha.r.slice(0, 8)}</code>{/if}
       </span>
     {:else}
       {@render upButton()}
     {/if}
     <span class="tools">
-      <label class="vh" for="fc-ext-{tab.id}">拡張子</label>
+      <label class="vh" for="fc-ext-{tab.id}">{tl('拡張子')}</label>
       <select
         id="fc-ext-{tab.id}"
         class="input ext"
-        title="比較するファイルの拡張子：{describeExtFilter(ext)}（変えると比較し直します）"
+        title={tl('比較するファイルの拡張子：{describeExtFilter}（変えると比較し直します）', { describeExtFilter: describeExtFilter(ext) })}
         value={ext.mode}
         onchange={(e) => setExt({ ...ext, mode: (e.currentTarget as HTMLSelectElement).value as ExtMode })}
       >
-        <option value="md">Markdown のみ</option>
-        <option value="all">すべてのファイル</option>
-        <option value="custom">拡張子を指定…</option>
+        <option value="md">{tl('Markdown のみ')}</option>
+        <option value="all">{tl('すべてのファイル')}</option>
+        <option value="custom">{tl('拡張子を指定…')}</option>
       </select>
       {#if ext.mode === 'custom'}
         <input
           class="input exts"
           class:bad={ext.exts.trim() !== '' && parseExts(ext.exts).length === 0}
           spellcheck="false"
-          placeholder="例：md, txt, csv"
-          title="比較する拡張子を「md, txt, csv」のように指定し、Enter で比較し直します。空欄ならすべてのファイルを比較します"
-          aria-label="比較する拡張子"
+          placeholder={tl('例：md, txt, csv')}
+          title={tl('比較する拡張子を「md, txt, csv」のように指定し、Enter で比較し直します。空欄ならすべてのファイルを比較します')}
+          aria-label={tl('比較する拡張子')}
           value={ext.exts}
           onchange={(e) => setExt({ ...ext, exts: (e.currentTarget as HTMLInputElement).value })}
           onkeydown={(e) => e.key === 'Enter' && setExt({ ...ext, exts: (e.currentTarget as HTMLInputElement).value })}
         />
       {/if}
-      <label class="search" title="ファイル名、またはフォルダを含む相対パスの一部で絞り込みます。大文字と小文字は区別しません。* は任意の文字列、? は任意の 1 文字です。空白で区切ると、すべてを含むものに絞ります">
+      <label class="search" title={tl('ファイル名、またはフォルダを含む相対パスの一部で絞り込みます。大文字と小文字は区別しません。* は任意の文字列、? は任意の 1 文字です。空白で区切ると、すべてを含むものに絞ります')}>
         <Icon name="search" size={14} />
         <input
           class="input"
           type="search"
           spellcheck="false"
-          placeholder="名前で絞り込み（* ? も可）"
-          aria-label="名前で絞り込み"
+          placeholder={tl('名前で絞り込み（* ? も可）')}
+          aria-label={tl('名前で絞り込み')}
           value={tab.nameFilter ?? ''}
           oninput={(e) => (tab.nameFilter = (e.currentTarget as HTMLInputElement).value)}
           onkeydown={(e) => {
@@ -622,28 +623,28 @@
         />
       </label>
       {#if unexpanded.length > 0}
-        <button class="btn small" disabled={tab.loading} title="左右の片方にしかないフォルダ内のファイルを、1 件ずつ順に取得して一覧に追加します" onclick={() => expand(unexpanded)}>
-          <Icon name="folder" size={14} class="ic-folder" />すべてのファイルを表示 <span class="n">{unexpanded.length}</span>
+        <button class="btn small" disabled={tab.loading} title={tl('左右の片方にしかないフォルダ内のファイルを、1 件ずつ順に取得して一覧に追加します')} onclick={() => expand(unexpanded)}>
+          <Icon name="folder" size={14} class="ic-folder" />{tl('すべてのファイルを表示')} <span class="n">{unexpanded.length}</span>
         </button>
       {/if}
-      <button class="btn small" disabled={!tab.result} title="表示中の一覧を CSV に書き出す" onclick={exportCsv}><Icon name="export" size={14} />CSV 出力…</button>
+      <button class="btn small" disabled={!tab.result} title={tl('表示中の一覧を CSV に書き出す')} onclick={exportCsv}><Icon name="export" size={14} />{tl('CSV 出力…')}</button>
     </span>
   </div>
   <div class="addr">
     {#if tab.gitlab}{@render upButton()}{/if}
     <div class="roots">
       {#if !tab.gitlab}
-        <span class="root" title={tab.left}><span class="lr">左</span><span class="rpath"><bdi dir="ltr">{tab.left}</bdi></span></span>
-        <span class="root" title={tab.right}><span class="lr">右</span><span class="rpath"><bdi dir="ltr">{tab.right}</bdi></span></span>
+        <span class="root" title={tab.left}><span class="lr">{tl('左')}</span><span class="rpath"><bdi dir="ltr">{tab.left}</bdi></span></span>
+        <span class="root" title={tab.right}><span class="lr">{tl('右')}</span><span class="rpath"><bdi dir="ltr">{tab.right}</bdi></span></span>
       {:else}
         <label class="root">
-          {#if glSep}<span class="lr">左</span>{:else}<Icon name="folder" size={16} class="ic-folder" />{/if}
-          <input id="fc-glpath-{tab.id}" class="input gpath" spellcheck="false" placeholder="空欄ならリポジトリ全体" aria-label={glSep ? '左（旧）のフォルダ' : '比べるフォルダ'} title={glPath || '比べるフォルダ（Enter で比較し直します）'} bind:value={glPath} use:showEnd={glPath} onkeydown={onGlKey} />
+          {#if glSep}<span class="lr">{tl('左')}</span>{:else}<Icon name="folder" size={16} class="ic-folder" />{/if}
+          <input id="fc-glpath-{tab.id}" class="input gpath" spellcheck="false" placeholder={tl('空欄ならリポジトリ全体')} aria-label={glSep ? tl('左（旧）のフォルダ') : tl('比べるフォルダ')} title={glPath || tl('比べるフォルダ（Enter で比較し直します）')} bind:value={glPath} use:showEnd={glPath} onkeydown={onGlKey} />
         </label>
         {#if glSep}
           <label class="root">
-            <span class="lr">右</span>
-            <input id="fc-glrpath-{tab.id}" class="input gpath" spellcheck="false" placeholder="空欄ならリポジトリ全体" aria-label="右（新）のフォルダ" title={glRightPath || '比べるフォルダ（Enter で比較し直します）'} bind:value={glRightPath} use:showEnd={glRightPath} onkeydown={onGlKey} />
+            <span class="lr">{tl('右')}</span>
+            <input id="fc-glrpath-{tab.id}" class="input gpath" spellcheck="false" placeholder={tl('空欄ならリポジトリ全体')} aria-label={tl('右（新）のフォルダ')} title={glRightPath || tl('比べるフォルダ（Enter で比較し直します）')} bind:value={glRightPath} use:showEnd={glRightPath} onkeydown={onGlKey} />
           </label>
         {/if}
       {/if}
@@ -651,7 +652,7 @@
   </div>
 
   {#if tab.loading && !tab.result}
-    <div class="state muted">{tab.gitlab ? 'GitLab からフォルダの一覧を取得しています…' : 'フォルダを比較しています…'}</div>
+    <div class="state muted">{tab.gitlab ? tl('GitLab からフォルダの一覧を取得しています…') : tl('フォルダを比較しています…')}</div>
   {:else if tab.error}
     <div class="state err"><Icon name="warning" /> {tab.error}</div>
   {:else if tab.result}
@@ -660,7 +661,7 @@
         <button class="th c-{c.k}" role="columnheader" onclick={() => sortBy(c.k)} aria-sort={sortKey === c.k ? (sortAsc ? 'ascending' : 'descending') : 'none'}>
           {c.label}{#if sortKey === c.k}<Icon name={sortAsc ? 'chevronDown' : 'up'} size={12} />{/if}
           <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-          <span class="colgrip" class:active={cr.live?.key === ckey(c.k)} title="ドラッグで列の幅を変更（ダブルクリックで元に戻す）" onpointerdown={(e) => startCol(e, c.k)} onclick={(e) => e.stopPropagation()} ondblclick={(e) => (e.stopPropagation(), cr.reset(ckey(c.k)))}></span>
+          <span class="colgrip" class:active={cr.live?.key === ckey(c.k)} title={tl('ドラッグで列の幅を変更（ダブルクリックで元に戻す）')} onpointerdown={(e) => startCol(e, c.k)} onclick={(e) => e.stopPropagation()} ondblclick={(e) => (e.stopPropagation(), cr.reset(ckey(c.k)))}></span>
         </button>
       {/each}
     </div>
@@ -668,7 +669,7 @@
     <div class="tbody" role="grid" tabindex="0" bind:this={body} bind:clientHeight={viewH} onscroll={() => ((scrollTop = body.scrollTop), head && (head.scrollLeft = body.scrollLeft))} onkeydown={onKey}>
       {#if rows.length === 0}
         <div class="state muted">
-          {tab.result.entries.length === 0 ? (ext.mode === 'all' ? 'ファイルがありません' : `比較対象のファイル（${describeExtFilter(ext)}）がありません`) : tab.nameFilter?.trim() ? '名前に一致する項目はありません' : '表示条件に一致する項目はありません（ツールバーの［表示］で選べます）'}
+          {tab.result.entries.length === 0 ? (ext.mode === 'all' ? tl('ファイルがありません') : tl('比較対象のファイル（{describeExtFilter}）がありません', { describeExtFilter: describeExtFilter(ext) })) : tab.nameFilter?.trim() ? tl('名前に一致する項目はありません') : tl('表示条件に一致する項目はありません（ツールバーの［表示］で選べます）')}
         </div>
       {/if}
       <div class="spacer" style="height:{rows.length * ROW_H}px">
@@ -690,7 +691,7 @@
             <span class="td c-name" title={e.relPath} style:padding-left="{10 + row.depth * 18}px">
               {#if view.tree}
                 {#if row.kids}
-                  <button class="tw" aria-label={closed.has(e.relPath) ? '開く' : '閉じる'} onclick={(ev) => { ev.stopPropagation(); toggleDir(row); }} ondblclick={(ev) => ev.stopPropagation()}><Icon name={closed.has(e.relPath) ? 'chevronRight' : 'chevronDown'} size={12} /></button>
+                  <button class="tw" aria-label={closed.has(e.relPath) ? tl('開く') : tl('閉じる')} onclick={(ev) => { ev.stopPropagation(); toggleDir(row); }} ondblclick={(ev) => ev.stopPropagation()}><Icon name={closed.has(e.relPath) ? 'chevronRight' : 'chevronDown'} size={12} /></button>
                 {:else}
                   <span class="tw"></span>
                 {/if}
@@ -699,13 +700,13 @@
               {e.name}
             </span>
             <span class="td c-folder" title={e.folder}>{e.folder}</span>
-            <span class="td c-status" title={row.kids ? 'ダブルクリックで開く・閉じる' : e.message ?? (e.isDir && e.status === 'identical' ? '左右でフォルダ内のファイルがすべて同一（ダブルクリックで中を比べる）' : '')}>
-              {#if row.synth}<span class="muted">{statusLabel(e)}</span>{:else if e.status === 'identical' && emptyDirs.has(e.relPath)}<span class="muted">空フォルダ</span>{:else}{statusLabel(e)}{/if}
-              {#if row.files}<span class="muted xs">{row.files.toLocaleString('ja-JP')} ファイル</span>{/if}
+            <span class="td c-status" title={row.kids ? tl('ダブルクリックで開く・閉じる') : e.message ?? (e.isDir && e.status === 'identical' ? tl('左右でフォルダ内のファイルがすべて同一（ダブルクリックで中を比べる）') : '')}>
+              {#if row.synth}<span class="muted">{statusLabel(e)}</span>{:else if e.status === 'identical' && emptyDirs.has(e.relPath)}<span class="muted">{tl('空フォルダ')}</span>{:else}{statusLabel(e)}{/if}
+              {#if row.files}<span class="muted xs">{tl('{toLocaleString} ファイル', { toLocaleString: row.files.toLocaleString('ja-JP') })}</span>{/if}
               {#if oneSidedDir(e)}
                 <!-- 中身を出したフォルダと、外側のフォルダと一緒に中身が出ているものには出さない -->
                 {#if unexpanded.includes(e.relPath)}
-                  <button class="btn xs" disabled={tab.loading} title="このフォルダ内のファイルを一覧に追加します" onclick={(ev) => { ev.stopPropagation(); expand([e.relPath]); }} ondblclick={(ev) => ev.stopPropagation()}>ファイルを表示</button>
+                  <button class="btn xs" disabled={tab.loading} title={tl('このフォルダ内のファイルを一覧に追加します')} onclick={(ev) => { ev.stopPropagation(); expand([e.relPath]); }} ondblclick={(ev) => ev.stopPropagation()}>{tl('ファイルを表示')}</button>
                 {/if}
               {/if}
             </span>
@@ -845,7 +846,8 @@
   }
   .lr {
     display: inline-block;
-    width: 18px;
+    min-width: 18px;
+    padding: 0 3px;
     margin-right: 6px;
     text-align: center;
     font-weight: 700;

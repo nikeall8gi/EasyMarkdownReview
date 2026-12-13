@@ -30,6 +30,7 @@
   import { closeOnLeave } from '../lib/closeOnLeave';
   import { app, isDocTab, tabDirty } from '../lib/state/app.svelte';
   import { DEFAULT_FONTS } from '../lib/settings';
+  import { i18n, tl } from '../lib/i18n.svelte';
 
   let { actions }: { actions: MenuActions } = $props();
 
@@ -50,7 +51,7 @@
   const canEdit = $derived(app.settings.editMode && (isText || (t?.kind === 'preview' && t.pview !== 'preview')));
 
   async function openFolderInTree() {
-    const a = await api.pickPaths(true, false, 'ツリーに表示するフォルダを選択');
+    const a = await api.pickPaths(true, false, tl('ツリーに表示するフォルダを選択'));
     if (a[0]) {
       app.update('treeRoot', a[0]);
       app.setPane('left', true);
@@ -87,16 +88,16 @@
     const doc = isDocTab(t);
     return [
       {
-        title: 'ファイル',
+        title: tl('ファイル'),
         key: 'F',
         items: [
-          { label: '開く（ファイルまたはフォルダの選択）…', shortcut: 'Ctrl+O', action: () => app.openSelect() },
-          { label: 'プレビューで開く…', action: actions.openPreviewFiles },
-          { label: '3 者比較（元・自分・相手）…', action: () => app.openMerge3() },
-          { label: 'フォルダをツリーに表示…', action: openFolderInTree },
-          { label: 'GitLab から開く…', shortcut: 'Ctrl+Shift+G', action: () => app.openGitLab() },
+          { label: tl('開く（ファイルまたはフォルダの選択）…'), shortcut: 'Ctrl+O', action: () => app.openSelect() },
+          { label: tl('プレビューで開く…'), action: actions.openPreviewFiles },
+          { label: tl('3 者比較（元・自分・相手）…'), action: () => app.openMerge3() },
+          { label: tl('フォルダをツリーに表示…'), action: openFolderInTree },
+          { label: tl('GitLab から開く…'), shortcut: 'Ctrl+Shift+G', action: () => app.openGitLab() },
           {
-            label: '最近使ったファイル',
+            label: tl('最近使ったファイル'),
             disabled: !s.recent.length,
             children: s.recent.slice(0, 10).map((r) => ({
               label: r.paths.map(shortName).join(' ⇔ '),
@@ -104,90 +105,97 @@
             })),
           },
           { separator: true },
-          { label: '保存', shortcut: 'Ctrl+S', disabled: !doc || !app.settings.editMode || !tabDirty(t!), action: () => app.saveActive() },
-          { label: '最新の情報に更新', shortcut: 'F5', disabled: !t || t.kind === 'select', action: () => app.reloadActive() },
+          { label: tl('保存'), shortcut: 'Ctrl+S', disabled: !doc || !app.settings.editMode || !tabDirty(t!), action: () => app.saveActive() },
+          { label: tl('最新の情報に更新'), shortcut: 'F5', disabled: !t || t.kind === 'select', action: () => app.reloadActive() },
           { separator: true },
-          { label: 'コメントを Markdown で出力…', shortcut: 'Ctrl+Shift+E', disabled: !doc, action: () => isDocTab(t) && app.exportComments(t) },
+          { label: tl('コメントを Markdown で出力…'), shortcut: 'Ctrl+Shift+E', disabled: !doc, action: () => isDocTab(t) && app.exportComments(t) },
           {
-            label: '差分を patch で出力…',
+            label: tl('差分を patch で出力…'),
             disabled: !((t?.kind === 'compare' && !!t.left && !!t.right) || (t?.kind === 'folder' && !!t.result && !t.gitlab)),
             action: () => (t?.kind === 'compare' ? app.exportPatch(t) : t?.kind === 'folder' && app.controller()?.exportPatch?.()),
           },
-          { label: 'プレビューを別ウィンドウで開く', shortcut: 'Ctrl+Shift+P', disabled: !doc, action: actions.openPopup },
+          { label: tl('プレビューを別ウィンドウで開く'), shortcut: 'Ctrl+Shift+P', disabled: !doc, action: actions.openPopup },
           { separator: true },
-          { label: '閉じる', shortcut: 'Ctrl+W', disabled: !t, action: () => app.activeId && app.closeTab(app.activeId) },
-          { label: '終了', shortcut: 'Alt+F4', action: exit },
+          { label: tl('閉じる'), shortcut: 'Ctrl+W', disabled: !t, action: () => app.activeId && app.closeTab(app.activeId) },
+          { label: tl('終了'), shortcut: 'Alt+F4', action: exit },
         ],
       },
       {
-        title: '編集',
+        title: tl('編集'),
         key: 'E',
         items: [
-          { label: '元に戻す', shortcut: 'Ctrl+Z', disabled: !canEdit || !c?.undo, action: () => c?.undo?.() },
-          { label: 'やり直し', shortcut: 'Ctrl+Y', disabled: !canEdit || !c?.redo, action: () => c?.redo?.() },
+          { label: tl('元に戻す'), shortcut: 'Ctrl+Z', disabled: !canEdit || !c?.undo, action: () => c?.undo?.() },
+          { label: tl('やり直し'), shortcut: 'Ctrl+Y', disabled: !canEdit || !c?.redo, action: () => c?.redo?.() },
           { separator: true },
-          { label: '切り取り', shortcut: 'Ctrl+X', disabled: !canEdit || !c?.cut, action: () => c?.cut?.() },
-          { label: 'コピー', shortcut: 'Ctrl+C', disabled: !c?.copy, action: () => c?.copy?.() },
-          { label: '貼り付け', shortcut: 'Ctrl+V', disabled: !canEdit || !c?.paste, action: () => c?.paste?.() },
+          { label: tl('切り取り'), shortcut: 'Ctrl+X', disabled: !canEdit || !c?.cut, action: () => c?.cut?.() },
+          { label: tl('コピー'), shortcut: 'Ctrl+C', disabled: !c?.copy, action: () => c?.copy?.() },
+          { label: tl('貼り付け'), shortcut: 'Ctrl+V', disabled: !canEdit || !c?.paste, action: () => c?.paste?.() },
           { separator: true },
-          { label: '行内差異を選択', shortcut: 'F4', disabled: !isText, action: () => c?.selectDiff?.() },
-          { label: 'すべて選択', shortcut: 'Ctrl+A', disabled: !c?.selectAll, action: () => c?.selectAll?.() },
+          { label: tl('行内差異を選択'), shortcut: 'F4', disabled: !isText, action: () => c?.selectDiff?.() },
+          { label: tl('すべて選択'), shortcut: 'Ctrl+A', disabled: !c?.selectAll, action: () => c?.selectAll?.() },
           { separator: true },
-          { label: '検索…', shortcut: 'Ctrl+F', disabled: !doc, action: () => actions.openFind(false) },
-          { label: '置換…', shortcut: 'Ctrl+H', disabled: !doc, action: () => actions.openFind(true) },
-          { label: '次を検索', shortcut: 'F3', disabled: !doc || !app.lastFind, action: () => c?.find?.(app.lastFind!, 1) },
-          { label: '前を検索', shortcut: 'Shift+F3', disabled: !doc || !app.lastFind, action: () => c?.find?.(app.lastFind!, -1) },
-          { label: 'フォルダの中を検索…', shortcut: 'Ctrl+Shift+F', action: () => app.openSearch() },
+          { label: tl('検索…'), shortcut: 'Ctrl+F', disabled: !doc, action: () => actions.openFind(false) },
+          { label: tl('置換…'), shortcut: 'Ctrl+H', disabled: !doc, action: () => actions.openFind(true) },
+          { label: tl('次を検索'), shortcut: 'F3', disabled: !doc || !app.lastFind, action: () => c?.find?.(app.lastFind!, 1) },
+          { label: tl('前を検索'), shortcut: 'Shift+F3', disabled: !doc || !app.lastFind, action: () => c?.find?.(app.lastFind!, -1) },
+          { label: tl('フォルダの中を検索…'), shortcut: 'Ctrl+Shift+F', action: () => app.openSearch() },
           { separator: true },
           {
-            label: 'ブックマーク',
+            label: tl('ブックマーク'),
             disabled: !isText,
             children: [
-              { label: 'ブックマークの設定／解除', shortcut: 'Ctrl+F2', action: () => c?.toggleBookmark?.() },
-              { label: '次のブックマーク', shortcut: 'F2', action: () => c?.nextBookmark?.(1) },
-              { label: '前のブックマーク', shortcut: 'Shift+F2', action: () => c?.nextBookmark?.(-1) },
-              { label: 'すべてのブックマークを解除', shortcut: 'Ctrl+Shift+F2', action: () => c?.clearBookmarks?.() },
+              { label: tl('ブックマークの設定／解除'), shortcut: 'Ctrl+F2', action: () => c?.toggleBookmark?.() },
+              { label: tl('次のブックマーク'), shortcut: 'F2', action: () => c?.nextBookmark?.(1) },
+              { label: tl('前のブックマーク'), shortcut: 'Shift+F2', action: () => c?.nextBookmark?.(-1) },
+              { label: tl('すべてのブックマークを解除'), shortcut: 'Ctrl+Shift+F2', action: () => c?.clearBookmarks?.() },
             ],
           },
-          { label: '移動（行番号を指定）…', shortcut: 'Ctrl+G', disabled: !doc, action: actions.goToLine },
-          { label: 'コメントを追加…', shortcut: 'Ctrl+M', disabled: !doc, action: actions.commentHere },
+          { label: tl('移動（行番号を指定）…'), shortcut: 'Ctrl+G', disabled: !doc, action: actions.goToLine },
+          { label: tl('コメントを追加…'), shortcut: 'Ctrl+M', disabled: !doc, action: actions.commentHere },
           { separator: true },
-          { label: '設定…', shortcut: 'Ctrl+,', action: () => actions.openSettings('general') },
+          { label: tl('設定…'), shortcut: 'Ctrl+,', action: () => actions.openSettings('general') },
         ],
       },
       {
-        title: '表示',
+        title: tl('表示'),
         key: 'V',
         items: [
           // フォルダ比較：表示する項目・サブフォルダの開閉（WinMerge の［表示］と同じ並び）
           ...(t?.kind === 'folder' && c?.viewMenu ? [...c.viewMenu(), { separator: true }] : []),
-          { label: 'フォントの選択…', action: () => actions.openSettings('display') },
-          { label: 'デフォルト フォントを使用', action: resetFonts },
+          { label: tl('フォントの選択…'), action: () => actions.openSettings('display') },
+          { label: tl('デフォルト フォントを使用'), action: resetFonts },
           {
-            label: '拡大／縮小',
+            label: tl('言語（Language）'),
             children: [
-              { label: '拡大', shortcut: 'Ctrl+=', action: () => app.zoom(zoomTarget(), 10) },
-              { label: '縮小', shortcut: 'Ctrl+-', action: () => app.zoom(zoomTarget(), -10) },
-              { label: '元のサイズ', shortcut: 'Ctrl+0', action: () => app.zoom(zoomTarget(), 'reset') },
+              { label: tl('Windows に合わせる'), checked: !s.language, action: () => app.setLanguage('') },
+              ...i18n.packs.map((p) => ({ label: p.name, checked: s.language === p.code, action: () => app.setLanguage(p.code) })),
+            ],
+          },
+          {
+            label: tl('拡大／縮小'),
+            children: [
+              { label: tl('拡大'), shortcut: 'Ctrl+=', action: () => app.zoom(zoomTarget(), 10) },
+              { label: tl('縮小'), shortcut: 'Ctrl+-', action: () => app.zoom(zoomTarget(), -10) },
+              { label: tl('元のサイズ'), shortcut: 'Ctrl+0', action: () => app.zoom(zoomTarget(), 'reset') },
             ],
           },
           // テキスト比較の項目は、フォルダ比較では出さない
           ...(t?.kind === 'folder' ? [] : [
           {
-            label: 'シンタックス ハイライト',
+            label: tl('シンタックス ハイライト'),
             children: [
-              { label: 'なし', checked: !s.syntaxHighlight, action: () => app.update('syntaxHighlight', false) },
+              { label: tl('なし'), checked: !s.syntaxHighlight, action: () => app.update('syntaxHighlight', false) },
               { label: 'Markdown', checked: s.syntaxHighlight, action: () => app.update('syntaxHighlight', true) },
             ],
           },
           { separator: true },
           {
-            label: 'Diff コンテキスト',
+            label: tl('Diff コンテキスト'),
             children: [
-              { label: 'すべて表示', checked: !s.collapseUnchanged, action: () => app.update('collapseUnchanged', false) },
+              { label: tl('すべて表示'), checked: !s.collapseUnchanged, action: () => app.update('collapseUnchanged', false) },
               { separator: true },
               ...[0, 1, 3, 5, 7, 9].map((n) => ({
-                label: `差分の前後 ${n} 行だけ表示`,
+                label: tl('差分の前後 {n} 行だけ表示', { n }),
                 checked: s.collapseUnchanged && s.diffContext === n,
                 action: () => {
                   app.update('diffContext', n);
@@ -197,89 +205,89 @@
             ],
           },
           { separator: true },
-          { label: '空白を表示', checked: s.showWhitespace, action: () => toggle('showWhitespace') },
-          { label: '改行を表示', checked: s.showEol, action: () => toggle('showEol') },
-          { label: '行内差異を表示', checked: s.inlineDiff, action: () => toggle('inlineDiff') },
-          { label: '行番号を表示', checked: s.showLineNumbers, action: () => toggle('showLineNumbers') },
-          { label: '行を右端で折り返す', checked: s.wordWrap, action: () => toggle('wordWrap') },
+          { label: tl('空白を表示'), checked: s.showWhitespace, action: () => toggle('showWhitespace') },
+          { label: tl('改行を表示'), checked: s.showEol, action: () => toggle('showEol') },
+          { label: tl('行内差異を表示'), checked: s.inlineDiff, action: () => toggle('inlineDiff') },
+          { label: tl('行番号を表示'), checked: s.showLineNumbers, action: () => toggle('showLineNumbers') },
+          { label: tl('行を右端で折り返す'), checked: s.wordWrap, action: () => toggle('wordWrap') },
           { separator: true },
-          { label: 'プレビュー差分ペイン（下に表示）', shortcut: 'Ctrl+J', checked: t?.kind === 'compare' && t.view !== 'text', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && app.toggleDiffPane(t) },
-          { label: 'テキスト比較のみ', shortcut: 'Ctrl+1', checked: t?.kind === 'compare' && t.view === 'text', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'text') },
-          { label: 'プレビュー差分ペイン：並列', shortcut: 'Ctrl+2', checked: t?.kind === 'compare' && t.view === 'side', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'side') },
-          { label: 'プレビュー差分ペイン：見え消し', shortcut: 'Ctrl+3', checked: t?.kind === 'compare' && t.view === 'inline', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'inline') },
-          { label: 'プレビュー差分：差分箇所のみ表示', checked: s.diffPaneDiffOnly, action: () => app.update('diffPaneDiffOnly', !s.diffPaneDiffOnly) },
-          { label: 'プレビュー差分：スクロールを連動', checked: s.diffPaneFollow, action: () => app.update('diffPaneFollow', !s.diffPaneFollow) },
-          { label: 'ペインの交換（左右を入れ替え）', disabled: !isCompare, action: () => t?.kind === 'compare' && app.swapSides(t) },
+          { label: tl('プレビュー差分ペイン（下に表示）'), shortcut: 'Ctrl+J', checked: t?.kind === 'compare' && t.view !== 'text', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && app.toggleDiffPane(t) },
+          { label: tl('テキスト比較のみ'), shortcut: 'Ctrl+1', checked: t?.kind === 'compare' && t.view === 'text', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'text') },
+          { label: tl('プレビュー差分ペイン：並列'), shortcut: 'Ctrl+2', checked: t?.kind === 'compare' && t.view === 'side', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'side') },
+          { label: tl('プレビュー差分ペイン：見え消し'), shortcut: 'Ctrl+3', checked: t?.kind === 'compare' && t.view === 'inline', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'inline') },
+          { label: tl('プレビュー差分：差分箇所のみ表示'), checked: s.diffPaneDiffOnly, action: () => app.update('diffPaneDiffOnly', !s.diffPaneDiffOnly) },
+          { label: tl('プレビュー差分：スクロールを連動'), checked: s.diffPaneFollow, action: () => app.update('diffPaneFollow', !s.diffPaneFollow) },
+          { label: tl('ペインの交換（左右を入れ替え）'), disabled: !isCompare, action: () => t?.kind === 'compare' && app.swapSides(t) },
           ]),
           { separator: true },
-          { label: 'メニュー バー', checked: s.showMenuBar, action: () => toggle('showMenuBar') },
-          { label: 'ツール バー', checked: s.showToolbar, action: () => toggle('showToolbar') },
-          { label: 'ステータス バー', checked: s.showStatusBar, action: () => toggle('showStatusBar') },
-          { label: 'タブ バー', checked: s.showTabBar, action: () => toggle('showTabBar') },
-          { label: 'ロケーション ペイン（差分の位置）', checked: s.showLocationPane, action: () => toggle('showLocationPane') },
-          { label: 'フォルダ ツリー', shortcut: 'Ctrl+B', checked: app.panes.left.on, action: () => app.togglePane('left') },
-          { label: 'コメント一覧', shortcut: 'Ctrl+Shift+M', checked: app.panes.right.on, disabled: !doc, action: () => app.togglePane('right') },
+          { label: tl('メニュー バー'), checked: s.showMenuBar, action: () => toggle('showMenuBar') },
+          { label: tl('ツール バー'), checked: s.showToolbar, action: () => toggle('showToolbar') },
+          { label: tl('ステータス バー'), checked: s.showStatusBar, action: () => toggle('showStatusBar') },
+          { label: tl('タブ バー'), checked: s.showTabBar, action: () => toggle('showTabBar') },
+          { label: tl('ロケーション ペイン（差分の位置）'), checked: s.showLocationPane, action: () => toggle('showLocationPane') },
+          { label: tl('フォルダ ツリー'), shortcut: 'Ctrl+B', checked: app.panes.left.on, action: () => app.togglePane('left') },
+          { label: tl('コメント一覧'), shortcut: 'Ctrl+Shift+M', checked: app.panes.right.on, disabled: !doc, action: () => app.togglePane('right') },
           { separator: true },
-          { label: '最新の情報に更新', shortcut: 'F5', disabled: !t || t.kind === 'select', action: () => app.reloadActive() },
+          { label: tl('最新の情報に更新'), shortcut: 'F5', disabled: !t || t.kind === 'select', action: () => app.reloadActive() },
         ],
       },
       {
-        title: 'ツール',
+        title: tl('ツール'),
         key: 'T',
         items: [
-          { label: '設定…', shortcut: 'Ctrl+,', action: () => actions.openSettings('general') },
-          { label: 'レビュー結果の一覧表', action: () => app.openReviewTable() },
-          { label: '表記チェック', disabled: !doc, action: () => app.openNotationCheck() },
-          { label: 'リンク切れの確認', disabled: !doc, action: () => app.openNotationCheck() },
-          { label: '用語集（CSV）を選択…', action: () => app.pickGlossary() },
-          { label: '用語集のテンプレート作成…', action: () => app.makeGlossaryTemplate() },
+          { label: tl('設定…'), shortcut: 'Ctrl+,', action: () => actions.openSettings('general') },
+          { label: tl('レビュー結果の一覧表'), action: () => app.openReviewTable() },
+          { label: tl('表記チェック'), disabled: !doc, action: () => app.openNotationCheck() },
+          { label: tl('リンク切れの確認'), disabled: !doc, action: () => app.openNotationCheck() },
+          { label: tl('用語集（CSV）を選択…'), action: () => app.pickGlossary() },
+          { label: tl('用語集のテンプレート作成…'), action: () => app.makeGlossaryTemplate() },
           { separator: true },
           {
-            label: '空白の扱い',
+            label: tl('空白の扱い'),
             children: [
-              { label: '空白を比較する', checked: s.ignoreWhitespace === 'none', action: () => app.update('ignoreWhitespace', 'none') },
-              { label: '空白の変更を無視', checked: s.ignoreWhitespace === 'change', action: () => app.update('ignoreWhitespace', 'change') },
-              { label: '空白をすべて無視', checked: s.ignoreWhitespace === 'all', action: () => app.update('ignoreWhitespace', 'all') },
+              { label: tl('空白を比較する'), checked: s.ignoreWhitespace === 'none', action: () => app.update('ignoreWhitespace', 'none') },
+              { label: tl('空白の変更を無視'), checked: s.ignoreWhitespace === 'change', action: () => app.update('ignoreWhitespace', 'change') },
+              { label: tl('空白をすべて無視'), checked: s.ignoreWhitespace === 'all', action: () => app.update('ignoreWhitespace', 'all') },
             ],
           },
-          { label: '大文字・小文字を無視', checked: s.ignoreCase, action: () => toggle('ignoreCase') },
-          { label: '空行を無視', checked: s.ignoreBlankLines, action: () => toggle('ignoreBlankLines') },
+          { label: tl('大文字・小文字を無視'), checked: s.ignoreCase, action: () => toggle('ignoreCase') },
+          { label: tl('空行を無視'), checked: s.ignoreBlankLines, action: () => toggle('ignoreBlankLines') },
           { separator: true },
           {
-            label: '変化点の点滅',
+            label: tl('変化点の点滅'),
             children: [
-              { label: '点滅しない', checked: s.blinkMode === 'off', action: () => app.update('blinkMode', 'off') },
-              { label: '数回点滅', checked: s.blinkMode === 'finite', action: () => app.update('blinkMode', 'finite') },
-              { label: '点滅し続ける', checked: s.blinkMode === 'infinite', action: () => app.update('blinkMode', 'infinite') },
+              { label: tl('点滅しない'), checked: s.blinkMode === 'off', action: () => app.update('blinkMode', 'off') },
+              { label: tl('数回点滅'), checked: s.blinkMode === 'finite', action: () => app.update('blinkMode', 'finite') },
+              { label: tl('点滅し続ける'), checked: s.blinkMode === 'infinite', action: () => app.update('blinkMode', 'infinite') },
             ],
           },
-          { label: '追加を緑で表示（削除は赤）', checked: s.diffColors === 'redgreen', action: () => app.update('diffColors', s.diffColors === 'redgreen' ? 'red' : 'redgreen') },
+          { label: tl('追加を緑で表示（削除は赤）'), checked: s.diffColors === 'redgreen', action: () => app.update('diffColors', s.diffColors === 'redgreen' ? 'red' : 'redgreen') },
           {
             label: 'patch',
             children: [
-              { label: '名前の変更を検出（β）', checked: s.patchBeta.renames, action: () => app.update('patchBeta', { ...s.patchBeta, renames: !s.patchBeta.renames }) },
-              { label: 'バイナリの中身も書く（β）', checked: s.patchBeta.binary, action: () => app.update('patchBeta', { ...s.patchBeta, binary: !s.patchBeta.binary }) },
-              { label: '改行コードの違いも書く（β）', checked: s.patchBeta.eol, action: () => app.update('patchBeta', { ...s.patchBeta, eol: !s.patchBeta.eol }) },
+              { label: tl('名前の変更を検出（β）'), checked: s.patchBeta.renames, action: () => app.update('patchBeta', { ...s.patchBeta, renames: !s.patchBeta.renames }) },
+              { label: tl('バイナリの中身も書く（β）'), checked: s.patchBeta.binary, action: () => app.update('patchBeta', { ...s.patchBeta, binary: !s.patchBeta.binary }) },
+              { label: tl('改行コードの違いも書く（β）'), checked: s.patchBeta.eol, action: () => app.update('patchBeta', { ...s.patchBeta, eol: !s.patchBeta.eol }) },
               { separator: true },
-              { label: 'patch の設定…', action: () => actions.openSettings('patch') },
+              { label: tl('patch の設定…'), action: () => actions.openSettings('patch') },
             ],
           },
           { separator: true },
-          { label: '編集モード', checked: s.editMode, action: () => app.update('editMode', !s.editMode) },
-          { label: 'エクスプローラー連携・スタートメニュー…', action: () => actions.openSettings('windows') },
-          { label: 'コメント分類の編集…', action: () => actions.openSettings('categories') },
+          { label: tl('編集モード'), checked: s.editMode, action: () => app.update('editMode', !s.editMode) },
+          { label: tl('エクスプローラー連携・スタートメニュー…'), action: () => actions.openSettings('windows') },
+          { label: tl('コメント分類の編集…'), action: () => actions.openSettings('categories') },
         ],
       },
       {
-        title: 'ヘルプ',
+        title: tl('ヘルプ'),
         key: 'H',
         items: [
-          { label: '使い方', shortcut: 'F1', action: () => actions.openHelp() },
-          { label: '画面ツアー', action: actions.startTour },
-          { label: 'ショートカット一覧', action: () => actions.openHelp('keys') },
+          { label: tl('使い方'), shortcut: 'F1', action: () => actions.openHelp() },
+          { label: tl('画面ツアー'), action: actions.startTour },
+          { label: tl('ショートカット一覧'), action: () => actions.openHelp('keys') },
           { separator: true },
-          { label: 'セキュリティ（外部通信）', action: () => actions.openSettings('security') },
-          { label: 'バージョン情報', action: () => actions.openSettings('about') },
+          { label: tl('セキュリティ（外部通信）'), action: () => actions.openSettings('security') },
+          { label: tl('バージョン情報'), action: () => actions.openSettings('about') },
         ],
       },
     ];
@@ -385,7 +393,7 @@
   <div class="backdrop" onmousedown={close} oncontextmenu={(e) => (e.preventDefault(), close())}></div>
 {/if}
 
-<div class="menubar" role="menubar" tabindex="-1" bind:this={bar} aria-label="メニュー">
+<div class="menubar" role="menubar" tabindex="-1" bind:this={bar} aria-label={tl('メニュー')}>
   {#each menus as m, i}
     <div class="top-wrap">
       <button

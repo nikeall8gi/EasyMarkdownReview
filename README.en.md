@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> The app's screens are **in Japanese only** for now. An [English user guide](release/README.en.md) explains each Japanese label.
+> The app's screens are available **in Japanese and English**. Switch with 表示 (View) → Language, or Settings → General (it follows Windows by default). Other languages can be added with a JSON language pack.
 
 ## Features
 
@@ -34,6 +34,7 @@
 | ⌨️ **WinMerge-style keys** | `Alt`+`↓` / `Alt`+`↑` jump to the next / previous change. Folder compare lists differences at a glance |
 | 🦊 **GitLab integration** | Compare commits and merge requests without cloning. Pick commits from a branch graph |
 | 🔒 **Nothing leaves your PC** | Opened documents are never sent out. The only network access is to the GitLab server you approve |
+| 🌐 **Japanese and English** | Switch the whole screen live. Add other languages with a JSON language pack |
 | 🪶 **Lightweight** | Runs smoothly on an 8 GB office laptop. Diffs 10,000-line documents line by line |
 
 <p align="center">

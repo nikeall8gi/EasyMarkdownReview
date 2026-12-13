@@ -44,7 +44,7 @@ describe('GitLab：［更新］ボタン', () => {
   const view = src('components/GitLabView.svelte');
 
   it('プロジェクトの行に［更新］があり、画面に出ているものを取り直す', () => {
-    expect(view).toMatch(/onclick=\{reloadAll\}[^>]*>\s*<Icon name="refresh"[^>]*\/>更新/);
+    expect(view).toMatch(/onclick=\{reloadAll\}[^>]*>\s*<Icon name="refresh"[^>]*\/>\{tl\('更新'\)\}/);
     const fn = view.slice(view.indexOf('async function reloadAll'), view.indexOf('async function loadBranches'));
     expect(fn).toContain('loadBranches()');
     expect(fn).toContain('loadHistory()');

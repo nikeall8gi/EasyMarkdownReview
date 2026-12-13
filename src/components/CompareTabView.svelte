@@ -9,6 +9,7 @@
   import TextDiffView from './TextDiffView.svelte';
   import PreviewPane from './PreviewPane.svelte';
   import Icon from './Icon.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let { tab, onPopup }: { tab: CompareTab; onPopup?: () => void } = $props();
   let body = $state<HTMLDivElement | null>(null);
@@ -45,11 +46,11 @@
 
   const ready = $derived(!!(tab.left && tab.right));
   async function pick(side: 'left' | 'right') {
-    const p = await api.pickPaths(false, false, side === 'left' ? '左側（旧）のファイルを選択' : '右側（新）のファイルを選択');
+    const p = await api.pickPaths(false, false, side === 'left' ? tl('左側（旧）のファイルを選択') : tl('右側（新）のファイルを選択'));
     if (p[0]) await app.setCompareSide(tab, side, p[0]);
   }
 
-  const eolLabel = (e: string) => (e === 'None' ? '改行なし' : e === 'Mixed' ? '改行混在' : e);
+  const eolLabel = (e: string) => (e === 'None' ? tl('改行なし') : e === 'Mixed' ? tl('改行混在') : e);
   const encLabel = (d: DocState) => `${d.encoding}${d.bom ? ' (BOM)' : ''}`;
 </script>
 
@@ -58,17 +59,17 @@
     {#each ['left', 'right'] as const as side}
       {@const d = tab[side]}
       <div class="head" class:empty={!d} data-drop-side={side}>
-        <span class="lr" class:r={side === 'right'}>{side === 'left' ? '左' : '右'}</span>
+        <span class="lr" class:r={side === 'right'}>{side === 'left' ? tl('左') : tl('右')}</span>
         {#if d}
           <Icon name="fileMd" size={16} />
           <span class="name" title={displayPath(d.path)}>{d.name}{d.dirty ? ' *' : ''}</span>
           <span class="path" title={displayPath(d.path)}>{displayPath(d.path)}</span>
-          <span class="badge" title="文字コード">{encLabel(d)}</span>
-          <span class="badge" title="改行コード">{eolLabel(d.eol)}</span>
-          <button class="btn subtle icon small" title="別のファイルを選ぶ" onclick={() => pick(side)}><Icon name="folderOpen" size={14} /></button>
-          {#if !isVirtualPath(d.path)}<button class="btn subtle icon small" title="エクスプローラーで表示" onclick={() => api.revealInExplorer(d.path)}><Icon name="external" size={14} /></button>{/if}
+          <span class="badge" title={tl('文字コード')}>{encLabel(d)}</span>
+          <span class="badge" title={tl('改行コード')}>{eolLabel(d.eol)}</span>
+          <button class="btn subtle icon small" title={tl('別のファイルを選ぶ')} onclick={() => pick(side)}><Icon name="folderOpen" size={14} /></button>
+          {#if !isVirtualPath(d.path)}<button class="btn subtle icon small" title={tl('エクスプローラーで表示')} onclick={() => api.revealInExplorer(d.path)}><Icon name="external" size={14} /></button>{/if}
         {:else}
-          <span class="muted">{side === 'left' ? '左側（旧）' : '右側（新）'}のファイルが未指定です</span>
+          <span class="muted">{tl('{p}のファイルが未指定です', { p: side === 'left' ? tl('左側（旧）') : tl('右側（新）') })}</span>
         {/if}
       </div>
     {/each}
@@ -80,13 +81,13 @@
       <div class="waiting" data-drop-side={missing}>
         <div class="drop card" data-drop-side={missing}>
           <Icon name="compare" size={40} />
-          <h2>{missing === 'right' ? '右側（新しい方）' : '左側（古い方）'}のファイルを指定してください</h2>
-          <p class="muted">ここへファイルをドラッグ＆ドロップ、またはボタンで選択します。<br />エクスプローラーで別のファイルを右クリック →「比較」でも指定できます。</p>
+          <h2>{tl('{p}のファイルを指定してください', { p: missing === 'right' ? tl('右側（新しい方）') : tl('左側（古い方）') })}</h2>
+          <p class="muted">{tl('ここへファイルをドラッグ＆ドロップ、またはボタンで選択します。')}<br />{tl('エクスプローラーで別のファイルを右クリック →「比較」でも指定できます。')}</p>
           <div class="acts">
-            <button class="btn primary" onclick={() => pick(missing)}><Icon name="folderOpen" size={16} />ファイルを選択</button>
+            <button class="btn primary" onclick={() => pick(missing)}><Icon name="folderOpen" size={16} />{tl('ファイルを選択')}</button>
             {#if app.selectedLeft && app.selectedLeft !== (tab.left ?? tab.right)?.path}
               <button class="btn" onclick={() => app.setCompareSide(tab, missing, app.selectedLeft!)}>
-                <Icon name="left" size={16} />選択済みの「{basename(app.selectedLeft)}」を使う
+                <Icon name="left" size={16} />{tl('選択済みの「{basename}」を使う', { basename: basename(app.selectedLeft) })}
               </button>
             {/if}
           </div>
@@ -100,26 +101,26 @@
       </div>
       {#if showPane}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="hsplit" title="ドラッグで高さを変更" onpointerdown={startResize}></div>
-        <section class="pane" aria-label="プレビュー差分" data-tour="diffpane">
+        <div class="hsplit" title={tl('ドラッグで高さを変更')} onpointerdown={startResize}></div>
+        <section class="pane" aria-label={tl('プレビュー差分')} data-tour="diffpane">
           <div class="pane-head">
             <Icon name="book" size={16} />
-            <strong>プレビュー差分</strong>
-            <div class="seg" role="radiogroup" aria-label="プレビュー差分の表示">
-              <button class:on={tab.view === 'side'} role="radio" aria-checked={tab.view === 'side'} title="左右に並べて比較 (Ctrl+2)" onclick={() => (tab.view = 'side')}><Icon name="columns" size={14} />並列</button>
-              <button class:on={tab.view === 'inline'} role="radio" aria-checked={tab.view === 'inline'} title="削除を取消線・追加を下線で 1 枚に表示 (Ctrl+3)" onclick={() => (tab.view = 'inline')}><Icon name="strike" size={14} />見え消し</button>
+            <strong>{tl('プレビュー差分')}</strong>
+            <div class="seg" role="radiogroup" aria-label={tl('プレビュー差分の表示')}>
+              <button class:on={tab.view === 'side'} role="radio" aria-checked={tab.view === 'side'} title={tl('左右に並べて比較 (Ctrl+2)')} onclick={() => (tab.view = 'side')}><Icon name="columns" size={14} />{tl('並列')}</button>
+              <button class:on={tab.view === 'inline'} role="radio" aria-checked={tab.view === 'inline'} title={tl('削除を取消線・追加を下線で 1 枚に表示 (Ctrl+3)')} onclick={() => (tab.view = 'inline')}><Icon name="strike" size={14} />{tl('見え消し')}</button>
             </div>
-            <label class="chk" title="変更のないブロックを畳み、差分のある箇所だけを表示します">
-              <input type="checkbox" checked={app.settings.diffPaneDiffOnly} onchange={(e) => app.update('diffPaneDiffOnly', e.currentTarget.checked)} />差分箇所のみ
+            <label class="chk" title={tl('変更のないブロックを畳み、差分のある箇所だけを表示します')}>
+              <input type="checkbox" checked={app.settings.diffPaneDiffOnly} onchange={(e) => app.update('diffPaneDiffOnly', e.currentTarget.checked)} />{tl('差分箇所のみ')}
             </label>
-            <label class="chk" title="テキスト比較のスクロール・差分移動にプレビューを合わせます（逆方向も連動）">
-              <input type="checkbox" checked={app.settings.diffPaneFollow} onchange={(e) => app.update('diffPaneFollow', e.currentTarget.checked)} />スクロールを連動
+            <label class="chk" title={tl('テキスト比較のスクロール・差分移動にプレビューを合わせます（逆方向も連動）')}>
+              <input type="checkbox" checked={app.settings.diffPaneFollow} onchange={(e) => app.update('diffPaneFollow', e.currentTarget.checked)} />{tl('スクロールを連動')}
             </label>
             <span class="sp"></span>
             {#if onPopup}
-              <button class="btn subtle small" title="プレビュー差分を別ウィンドウで開く (Ctrl+Shift+P)" onclick={onPopup}><Icon name="popup" size={14} />別ウィンドウ</button>
+              <button class="btn subtle small" title={tl('プレビュー差分を別ウィンドウで開く (Ctrl+Shift+P)')} onclick={onPopup}><Icon name="popup" size={14} />{tl('別ウィンドウ')}</button>
             {/if}
-            <button class="btn subtle icon small" title="プレビュー差分を閉じる (Ctrl+1)" onclick={() => (tab.view = 'text')}><Icon name="close" size={14} /></button>
+            <button class="btn subtle icon small" title={tl('プレビュー差分を閉じる (Ctrl+1)')} onclick={() => (tab.view = 'text')}><Icon name="close" size={14} /></button>
           </div>
           <div class="pane-body">
       <PreviewPane
@@ -144,8 +145,8 @@
       {:else if inPopup}
         <div class="pane-away">
           <Icon name="popup" size={14} />
-          <span>プレビュー差分は別ウィンドウで表示中です</span>
-          <button class="btn subtle small" title="別ウィンドウを閉じて、この画面の下に表示します" onclick={() => api.closePopupPreview().finally(() => (app.popupOpen = false))}>ここに戻す</button>
+          <span>{tl('プレビュー差分は別ウィンドウで表示中です')}</span>
+          <button class="btn subtle small" title={tl('別ウィンドウを閉じて、この画面の下に表示します')} onclick={() => api.closePopupPreview().finally(() => (app.popupOpen = false))}>{tl('ここに戻す')}</button>
         </div>
       {/if}
     {/if}
@@ -182,7 +183,8 @@
   }
   .lr {
     flex: none;
-    width: 20px;
+    min-width: 20px;
+    padding: 0 4px;
     height: 20px;
     display: grid;
     place-items: center;

@@ -19,6 +19,7 @@
   import type { CommentAnchor, ReviewComment } from '../lib/types';
   import Icon from './Icon.svelte';
   import ComboInput from './ComboInput.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   interface Props {
     anchor: CommentAnchor;
@@ -83,27 +84,27 @@
       }
     }
   }
-  const sideLabel = $derived(anchor.side === 'left' ? '左（旧）' : anchor.side === 'right' ? '右（新）' : '本文');
+  const sideLabel = $derived(anchor.side === 'left' ? tl('左（旧）') : anchor.side === 'right' ? tl('右（新）') : tl('本文'));
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="scrim" onmousedown={(e) => e.target === e.currentTarget && onClose()}>
-  <div class="dlg card" role="dialog" aria-modal="true" aria-label="コメント" tabindex="-1" onkeydown={onKey}>
+  <div class="dlg card" role="dialog" aria-modal="true" aria-label={tl('コメント')} tabindex="-1" onkeydown={onKey}>
     <header>
       <Icon name={editing ? 'edit' : 'commentAdd'} />
-      <h2>{editing ? 'コメントを編集' : 'コメントを追加'}</h2>
-      <button class="btn subtle icon" title="閉じる (Esc)" onclick={onClose}><Icon name="close" /></button>
+      <h2>{editing ? tl('コメントを編集') : tl('コメントを追加')}</h2>
+      <button class="btn subtle icon" title={tl('閉じる (Esc)')} onclick={onClose}><Icon name="close" /></button>
     </header>
     <div class="loc">
       <span class="badge">{sideLabel}</span>
       <span class="badge">L{anchor.lineStart}{anchor.lineEnd !== anchor.lineStart ? `-${anchor.lineEnd}` : ''}</span>
-      <span class="badge">{anchor.origin === 'preview' ? 'プレビューから' : 'テキストから'}</span>
+      <span class="badge">{anchor.origin === 'preview' ? tl('プレビューから') : tl('テキストから')}</span>
       <span class="file" title={fileLabel}>{fileLabel}</span>
     </div>
     {#if anchor.quote}
       <blockquote class="quote">{anchor.quote}</blockquote>
     {/if}
-    <div class="cats" role="radiogroup" aria-label="分類（クイック選択）">
+    <div class="cats" role="radiogroup" aria-label={tl('分類（クイック選択）')}>
       {#each categories as c, i}
         <button class="cat" class:on={category.trim() === c.name} style="--c:{c.color}" role="radio" aria-checked={category.trim() === c.name} title="Alt+{i + 1}" onclick={() => (category = c.name)}>
           <span class="dot"></span>{c.name}
@@ -112,33 +113,33 @@
     </div>
     <div class="meta">
       <label class="fld">
-        <span>分類</span>
-        <span class="combo"><span class="dot" style="--c:{colorOf(category)}"></span><ComboInput id="cd-cat" items={catNames} bind:value={category} placeholder="選択または入力" /></span>
+        <span>{tl('分類')}</span>
+        <span class="combo"><span class="dot" style="--c:{colorOf(category)}"></span><ComboInput id="cd-cat" items={catNames} bind:value={category} placeholder={tl('選択または入力')} /></span>
       </label>
       <label class="fld">
-        <span>記入者（発言者）</span>
-        <span class="combo"><Icon name="user" size={14} /><ComboInput id="cd-author" items={authorList} bind:value={who} placeholder="選択または入力" /></span>
+        <span>{tl('記入者（発言者）')}</span>
+        <span class="combo"><Icon name="user" size={14} /><ComboInput id="cd-author" items={authorList} bind:value={who} placeholder={tl('選択または入力')} /></span>
       </label>
     </div>
-    <textarea class="textarea" rows="6" placeholder="コメントを入力（Markdown 可）" bind:value={body} bind:this={area}></textarea>
+    <textarea class="textarea" rows="6" placeholder={tl('コメントを入力（Markdown 可）')} bind:value={body} bind:this={area}></textarea>
     {#if editing}
       <div class="resp">
         <div class="rhead">
-          <span>対応</span>
-          <div class="seg" role="radiogroup" aria-label="対応状況">
-            <button class:on={status === 'open'} role="radio" aria-checked={status === 'open'} onclick={() => (status = 'open')}>未対応</button>
-            <button class:on={status === 'done'} role="radio" aria-checked={status === 'done'} onclick={() => (status = 'done')}><Icon name="check" size={14} />対応済み</button>
+          <span>{tl('対応')}</span>
+          <div class="seg" role="radiogroup" aria-label={tl('対応状況')}>
+            <button class:on={status === 'open'} role="radio" aria-checked={status === 'open'} onclick={() => (status = 'open')}>{tl('未対応')}</button>
+            <button class:on={status === 'done'} role="radio" aria-checked={status === 'done'} onclick={() => (status = 'done')}><Icon name="check" size={14} />{tl('対応済み')}</button>
           </div>
         </div>
-        <textarea class="textarea small" rows="3" placeholder="対応内容（どう直したか・回答など・任意）" bind:value={response} aria-label="対応内容"></textarea>
+        <textarea class="textarea small" rows="3" placeholder={tl('対応内容（どう直したか・回答など・任意）')} bind:value={response} aria-label={tl('対応内容')}></textarea>
       </div>
     {/if}
     <footer>
-      <span class="muted hint">分類・記入者は一覧から選ぶか、直接入力できます</span>
+      <span class="muted hint">{tl('分類・記入者は一覧から選ぶか、直接入力できます')}</span>
       <span class="spacer"></span>
-      <span class="muted hint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> で保存</span>
-      <button class="btn" onclick={onClose}>キャンセル</button>
-      <button class="btn primary" onclick={save} disabled={!valid}>保存</button>
+      <span class="muted hint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> {tl('で保存')}</span>
+      <button class="btn" onclick={onClose}>{tl('キャンセル')}</button>
+      <button class="btn primary" onclick={save} disabled={!valid}>{tl('保存')}</button>
     </footer>
   </div>
 </div>

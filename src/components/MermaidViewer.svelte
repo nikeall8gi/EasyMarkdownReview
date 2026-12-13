@@ -6,6 +6,7 @@
    */
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let { svg, caption = '', onClose }: { svg: string; caption?: string; onClose: () => void } = $props();
 
@@ -110,19 +111,19 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="mm-viewer" role="dialog" aria-label="図の拡大表示" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onClose()}>
+<div class="mm-viewer" role="dialog" aria-label={tl('図の拡大表示')} tabindex="-1" onclick={(e) => e.target === e.currentTarget && onClose()}>
   <div class="mv-box">
     <div class="mv-bar">
       <Icon name="zoomIn" size={16} />
-      <span class="mv-title">{caption || '図の拡大表示'}</span>
-      <span class="mv-hint">ホイールで拡大・縮小／ドラッグで移動</span>
+      <span class="mv-title">{caption || tl('図の拡大表示')}</span>
+      <span class="mv-hint">{tl('ホイールで拡大・縮小／ドラッグで移動')}</span>
       <span class="sp"></span>
-      <button class="btn subtle small" title="縮小（-）" onclick={() => zoomAt(scale / 1.25)}><Icon name="zoomOut" size={16} /></button>
+      <button class="btn subtle small" title={tl('縮小（-）')} onclick={() => zoomAt(scale / 1.25)}><Icon name="zoomOut" size={16} /></button>
       <span class="mv-pct">{Math.round(scale * 100)}%</span>
-      <button class="btn subtle small" title="拡大（+）" onclick={() => zoomAt(scale * 1.25)}><Icon name="zoomIn" size={16} /></button>
-      <button class="btn subtle small" title="全体が収まる大きさ（0）" onclick={fit}>全体を表示</button>
-      <button class="btn subtle small" title="本来の大きさ（1）" onclick={actual}>100%</button>
-      <button class="btn small" title="閉じる（Esc）" onclick={onClose}><Icon name="close" size={16} />閉じる</button>
+      <button class="btn subtle small" title={tl('拡大（+）')} onclick={() => zoomAt(scale * 1.25)}><Icon name="zoomIn" size={16} /></button>
+      <button class="btn subtle small" title={tl('全体が収まる大きさ（0）')} onclick={fit}>{tl('全体を表示')}</button>
+      <button class="btn subtle small" title={tl('本来の大きさ（1）')} onclick={actual}>100%</button>
+      <button class="btn small" title={tl('閉じる（Esc）')} onclick={onClose}><Icon name="close" size={16} />{tl('閉じる')}</button>
     </div>
     <div
       class="mv-stage"

@@ -9,6 +9,7 @@
   import { app, type CompareView, type SelectTab } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
   import ComboInput from './ComboInput.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let { tab, onHelp, onSettings }: { tab: SelectTab; onHelp: () => void; onSettings: () => void } = $props();
 
@@ -40,14 +41,14 @@
     const r = tab.right.trim().replace(/^"|"$/g, '');
     const [kl, kr] = await Promise.all([l ? api.pathKind(l) : Promise.resolve('' as const), r ? api.pathKind(r) : Promise.resolve('' as const)]);
     kinds = { left: kl, right: kr };
-    if (!l) message = '比較するファイルまたはフォルダを指定してください（ドラッグ＆ドロップもできます）';
-    else if (kl === 'none') message = '左側（1 番目）のパスが無効です';
-    else if (kr === 'none') message = '右側（2 番目）のパスが無効です';
-    else if (kr && kl !== kr) message = 'ファイルとフォルダは比較できません';
-    else if (kl === 'dir' && !kr) message = '右側（2 番目）のフォルダを指定してください';
-    else if (kl === 'dir') message = '2 つのフォルダを比較します';
-    else if (!kr) message = '1 つのファイルをプレビュー（閲覧モード）で開きます。比較するには右側も指定してください';
-    else message = '2 つのファイルを比較します';
+    if (!l) message = tl('比較するファイルまたはフォルダを指定してください（ドラッグ＆ドロップもできます）');
+    else if (kl === 'none') message = tl('左側（1 番目）のパスが無効です');
+    else if (kr === 'none') message = tl('右側（2 番目）のパスが無効です');
+    else if (kr && kl !== kr) message = tl('ファイルとフォルダは比較できません');
+    else if (kl === 'dir' && !kr) message = tl('右側（2 番目）のフォルダを指定してください');
+    else if (kl === 'dir') message = tl('2 つのフォルダを比較します');
+    else if (!kr) message = tl('1 つのファイルをプレビュー（閲覧モード）で開きます。比較するには右側も指定してください');
+    else message = tl('2 つのファイルを比較します');
   }
   function schedule() {
     clearTimeout(timer);
@@ -72,13 +73,13 @@
     if (!btn) return;
     const r = btn.getBoundingClientRect();
     const pick = async (folder: boolean) => {
-      const label = side === 'left' ? '左側（1 番目）' : '右側（2 番目）';
-      const p = await api.pickPaths(folder, false, `${label}の${folder ? 'フォルダ' : 'ファイル'}を選択`);
+      const label = side === 'left' ? tl('左側（1 番目）') : tl('右側（2 番目）');
+      const p = await api.pickPaths(folder, false, tl('{label}の{p}を選択', { label, p: folder ? tl('フォルダ') : tl('ファイル') }));
       if (p[0]) tab[side] = p[0];
     };
     app.openMenu(r.left, r.bottom + 2, [
-      { label: 'ファイルを選択…', icon: 'fileMd', action: () => pick(false) },
-      { label: 'フォルダを選択…', icon: 'folderOpen', action: () => pick(true) },
+      { label: tl('ファイルを選択…'), icon: 'fileMd', action: () => pick(false) },
+      { label: tl('フォルダを選択…'), icon: 'folderOpen', action: () => pick(true) },
     ], btn);
   }
 
@@ -102,9 +103,9 @@
     const btn = e.currentTarget as HTMLElement;
     const r = btn.getBoundingClientRect();
     app.openMenu(r.left, r.bottom + 2, [
-      { label: 'テキスト比較で開く', icon: 'code', action: () => ((view = 'text'), compare('text')) },
-      { label: 'プレビューを並べて開く', icon: 'columns', action: () => ((view = 'side'), compare('side')) },
-      { label: '見え消しで開く', icon: 'strike', action: () => ((view = 'inline'), compare('inline')) },
+      { label: tl('テキスト比較で開く'), icon: 'code', action: () => ((view = 'text'), compare('text')) },
+      { label: tl('プレビューを並べて開く'), icon: 'columns', action: () => ((view = 'side'), compare('side')) },
+      { label: tl('見え消しで開く'), icon: 'strike', action: () => ((view = 'inline'), compare('inline')) },
     ], btn);
   }
 
@@ -143,41 +144,41 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="select-view" onkeydown={onKey}>
-  <div class="dlg card" role="form" aria-label="ファイルまたはフォルダの選択">
+  <div class="dlg card" role="form" aria-label={tl('ファイルまたはフォルダの選択')}>
     <header>
       <div class="brand">
         <img src="/app-icon.svg" alt="" width="40" height="40" />
         <div>
           <div class="name">EasyMarkdownReview</div>
-          <div class="sub">ファイルまたはフォルダの選択</div>
+          <div class="sub">{tl('ファイルまたはフォルダの選択')}</div>
         </div>
       </div>
       <div class="hbtns">
-        <button class="btn small" onclick={onHelp}><Icon name="help" size={16} />ヘルプ</button>
-        <button class="btn small" title="Alt+O" onclick={onSettings}><Icon name="settings" size={16} />設定…</button>
+        <button class="btn small" onclick={onHelp}><Icon name="help" size={16} />{tl('ヘルプ')}</button>
+        <button class="btn small" title="Alt+O" onclick={onSettings}><Icon name="settings" size={16} />{tl('設定…')}</button>
       </div>
     </header>
 
-    {#each [{ side: 'left', n: 1, label: '左・旧', key: 'a', bkey: 'b' }, { side: 'right', n: 2, label: '右・新', key: 'd', bkey: 'r' }] as const as row}
+    {#each [{ side: 'left', n: 1, label: tl('左・旧'), key: 'a', bkey: 'b' }, { side: 'right', n: 2, label: tl('右・新'), key: 'd', bkey: 'r' }] as const as row}
       <fieldset class="path" data-drop-side={row.side}>
-        <legend>{row.n} 番目のファイルまたはフォルダ（{row.label}）</legend>
+        <legend>{tl('{n} 番目のファイルまたはフォルダ（{label}）', { n: row.n, label: row.label })}</legend>
         <div class="line">
           <span class="kind" class:bad={kinds[row.side] === 'none'}><Icon name={kindIcon(kinds[row.side])} size={16} /></span>
           {#if row.side === 'left'}
-            <ComboInput kind="path" items={history.left} bind:input={leftInput} bind:value={tab.left} placeholder="パスを入力、参照、またはここへドラッグ＆ドロップ" />
+            <ComboInput kind="path" items={history.left} bind:input={leftInput} bind:value={tab.left} placeholder={tl('パスを入力、参照、またはここへドラッグ＆ドロップ')} />
           {:else}
-            <ComboInput kind="path" items={history.right} bind:value={tab.right} placeholder="パスを入力、参照、またはここへドラッグ＆ドロップ（省略するとプレビュー）" />
+            <ComboInput kind="path" items={history.right} bind:value={tab.right} placeholder={tl('パスを入力、参照、またはここへドラッグ＆ドロップ（省略するとプレビュー）')} />
           {/if}
-          <button class="btn small" bind:this={browseBtn[row.side]} title="Alt+{row.bkey.toUpperCase()}" onclick={() => browse(row.side)}>参照…</button>
+          <button class="btn small" bind:this={browseBtn[row.side]} title="Alt+{row.bkey.toUpperCase()}" onclick={() => browse(row.side)}>{tl('参照…')}</button>
         </div>
         <div class="line opts">
           {#if row.side === 'left'}
-            <label class="ck" title="Alt+A"><input type="checkbox" bind:checked={tab.leftReadonly} />読み取り専用</label>
+            <label class="ck" title="Alt+A"><input type="checkbox" bind:checked={tab.leftReadonly} />{tl('読み取り専用')}</label>
           {:else}
-            <label class="ck" title="Alt+D"><input type="checkbox" bind:checked={tab.rightReadonly} />読み取り専用</label>
+            <label class="ck" title="Alt+D"><input type="checkbox" bind:checked={tab.rightReadonly} />{tl('読み取り専用')}</label>
           {/if}
           {#if row.side === 'left'}
-            <button class="btn subtle small" onclick={swap} title="1 番目と 2 番目を入れ替えます"><Icon name="swap" size={16} />1 番目と 2 番目を交換</button>
+            <button class="btn subtle small" onclick={swap} title={tl('1 番目と 2 番目を入れ替えます')}><Icon name="swap" size={16} />{tl('1 番目と 2 番目を交換')}</button>
           {/if}
         </div>
       </fieldset>
@@ -185,35 +186,35 @@
 
     <div class="groups">
       <fieldset class:dim={!bothDirs}>
-        <legend>フォルダ：フィルター</legend>
+        <legend>{tl('フォルダ：フィルター')}</legend>
         <div class="line">
           <select class="select" bind:value={tab.filter}>
-            <option value="md">*.md;*.markdown（Markdown のみ）</option>
-            <option value="all">*.*（すべてのファイル）</option>
+            <option value="md">{tl('*.md;*.markdown（Markdown のみ）')}</option>
+            <option value="all">{tl('*.*（すべてのファイル）')}</option>
           </select>
         </div>
-        <label class="ck" title="Alt+I"><input type="checkbox" bind:checked={tab.recursive} />サブフォルダを含める</label>
+        <label class="ck" title="Alt+I"><input type="checkbox" bind:checked={tab.recursive} />{tl('サブフォルダを含める')}</label>
       </fieldset>
       <fieldset class:dim={bothDirs}>
-        <legend>ファイル：比較方法</legend>
+        <legend>{tl('ファイル：比較方法')}</legend>
         <div class="line">
           <select class="select" bind:value={view}>
-            <option value="text">テキスト比較</option>
-            <option value="side">プレビューを並べて比較</option>
-            <option value="inline">見え消し（1 枚に表示）</option>
+            <option value="text">{tl('テキスト比較')}</option>
+            <option value="side">{tl('プレビューを並べて比較')}</option>
+            <option value="inline">{tl('見え消し（1 枚に表示）')}</option>
           </select>
         </div>
-        <span class="muted hint">比較を開いた後も Ctrl+1 / 2 / 3 で切り替えられます</span>
+        <span class="muted hint">{tl('比較を開いた後も Ctrl+1 / 2 / 3 で切り替えられます')}</span>
       </fieldset>
     </div>
 
     <footer>
       <div class="msg" class:bad={/無効|できません/.test(message)} role="status">{message}</div>
       <div class="split">
-        <button class="btn primary" title="Alt+M / Enter" disabled={!canCompare} onclick={() => compare()}>比較</button>
-        <button class="btn primary drop" disabled={!canCompare} title="比較方法を選んで開く" aria-label="比較方法を選んで開く" onclick={compareMenu}><Icon name="chevronDown" size={14} /></button>
+        <button class="btn primary" title="Alt+M / Enter" disabled={!canCompare} onclick={() => compare()}>{tl('比較')}</button>
+        <button class="btn primary drop" disabled={!canCompare} title={tl('比較方法を選んで開く')} aria-label={tl('比較方法を選んで開く')} onclick={compareMenu}><Icon name="chevronDown" size={14} /></button>
       </div>
-      <button class="btn" onclick={() => app.closeTab(tab.id)}>キャンセル</button>
+      <button class="btn" onclick={() => app.closeTab(tab.id)}>{tl('キャンセル')}</button>
     </footer>
   </div>
 </div>

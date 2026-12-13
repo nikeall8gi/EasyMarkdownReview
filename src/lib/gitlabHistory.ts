@@ -5,6 +5,7 @@
  * 要求は 1 回のままで、全部を取ってから捨てるのではない。
  */
 import type { GitLabCommit } from './types';
+import { tl } from './i18n.svelte';
 
 /** 絞り込みに使う基準のブランチ。絞り込まない（オフ・基準が無い・基準そのものを見ている）なら null */
 export function historyBase(only: boolean, ref: string, base: string | undefined): string | null {
@@ -58,7 +59,7 @@ export function defaultSides(commits: GitLabCommit[], base: string | null, ref: 
 
 /** ［このブランチのみ］で 1 件も無いときの案内 */
 export function noOwnCommits(base: string): string {
-  return `${base} に入っていない変更はありません。［このブランチのみ］を外すと、すべての履歴が出ます`;
+  return tl('{base} に入っていない変更はありません。［このブランチのみ］を外すと、すべての履歴が出ます', { base });
 }
 
 export interface HistoryList {

@@ -1,6 +1,7 @@
 <script lang="ts">
   /** 確認のダイアログ（Fluent 2 の Dialog）。Enter で実行、Esc で取りやめ */
   import type { Ask } from '../lib/state/app.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let { ask, onanswer }: { ask: Ask; onanswer: (ok: boolean) => void } = $props();
   const show = (el: HTMLDialogElement) => el.showModal();
@@ -21,7 +22,7 @@
   <div class="acts">
     <!-- svelte-ignore a11y_autofocus -->
     <button class="btn primary" autofocus onclick={() => onanswer(true)}>{ask.ok}</button>
-    <button class="btn" onclick={() => onanswer(false)}>キャンセル</button>
+    <button class="btn" onclick={() => onanswer(false)}>{tl('キャンセル')}</button>
   </div>
 </dialog>
 

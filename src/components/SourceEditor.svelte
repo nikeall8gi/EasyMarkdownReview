@@ -11,6 +11,7 @@
   import { app, type PreviewTab, type FindQuery, type ViewController } from '../lib/state/app.svelte';
   import { mdLanguage, mdHighlight } from '../lib/editor/mdmode';
   import type { CommentAnchor, ReviewComment } from '../lib/types';
+  import { tl } from '../lib/i18n.svelte';
 
   let { tab, register }: { tab: PreviewTab; register: boolean } = $props();
 
@@ -71,15 +72,15 @@
               const a = anchorOf(v);
               const s = v.state.selection.main;
               app.openMenu(e.clientX, e.clientY, [
-                { label: `コメントを追加（L${a.lineStart}${a.lineEnd !== a.lineStart ? `-${a.lineEnd}` : ''}）`, icon: 'commentAdd', shortcut: 'Ctrl+M', action: () => app.openCommentDialog(tab.id, a) },
+                { label: tl('コメントを追加（L{lineStart}{p}）', { lineStart: a.lineStart, p: a.lineEnd !== a.lineStart ? `-${a.lineEnd}` : '' }), icon: 'commentAdd', shortcut: 'Ctrl+M', action: () => app.openCommentDialog(tab.id, a) },
                 { separator: true },
-                { label: 'コピー', icon: 'copy', shortcut: 'Ctrl+C', disabled: s.empty, action: () => navigator.clipboard.writeText(v.state.sliceDoc(s.from, s.to)) },
-                { label: 'すべて選択', shortcut: 'Ctrl+A', action: () => v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } }) },
+                { label: tl('コピー'), icon: 'copy', shortcut: 'Ctrl+C', disabled: s.empty, action: () => navigator.clipboard.writeText(v.state.sliceDoc(s.from, s.to)) },
+                { label: tl('すべて選択'), shortcut: 'Ctrl+A', action: () => v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } }) },
               ]);
               return true;
             },
           }),
-          EditorView.contentAttributes.of({ spellcheck: 'false', 'aria-label': 'Markdown ソース' }),
+          EditorView.contentAttributes.of({ spellcheck: 'false', 'aria-label': tl('Markdown ソース') }),
         ],
       }),
     });
@@ -142,7 +143,7 @@
   }
 
   let ctl: ViewController | null = null;
-  const noop = () => app.toast('ソース表示に差分はありません', 'info', 1200);
+  const noop = () => app.toast(tl('ソース表示に差分はありません'), 'info', 1200);
 
   onMount(() => {
     build();
@@ -165,7 +166,7 @@
       replace(q, replacement, all) {
         if (!view) return 0;
         if (!app.settings.editMode) {
-          app.toast('閲覧専用のため置換できません（設定 → 編集モード）', 'warning');
+          app.toast(tl('閲覧専用のため置換できません（設定 → 編集モード）'), 'warning');
           return 0;
         }
         const query = makeQuery(q, replacement);
@@ -219,7 +220,7 @@
         navigator.clipboard
           .readText()
           .then((t) => v.dispatch(v.state.replaceSelection(t), { userEvent: 'input.paste' }))
-          .catch(() => app.toast('クリップボードを読み取れませんでした。本文をクリックして Ctrl+V を押してください', 'warning'));
+          .catch(() => app.toast(tl('クリップボードを読み取れませんでした。本文をクリックして Ctrl+V を押してください'), 'warning'));
       },
     };
   });

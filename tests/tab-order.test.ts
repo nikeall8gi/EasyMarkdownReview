@@ -47,8 +47,8 @@ describe('タブバー', () => {
     expect(bar).toContain(".closest('.close')");
   });
   it('右クリックで左右へ移動できる', () => {
-    expect(bar).toContain("label: '左へ移動'");
-    expect(bar).toContain("label: '右へ移動'");
+    expect(bar).toContain("label: tl('左へ移動')");
+    expect(bar).toContain("label: tl('右へ移動')");
   });
   it('ツアー・使い方で案内する', () => {
     expect(src('components/Tour.svelte')).toContain('[data-tour="tabs"]');

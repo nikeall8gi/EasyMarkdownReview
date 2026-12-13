@@ -1,6 +1,7 @@
 /** Git（GitLab の大きなフォルダ比較を速くするために使う。無くても動く） */
 import { api } from './api';
 import { app } from './state/app.svelte';
+import { tl } from './i18n.svelte';
 
 /** Git の配布元。開く前に、Windows の確認の画面が出る */
 export const GIT_URL = 'https://git-scm.com/download/win';
@@ -17,9 +18,9 @@ export async function suggestGit() {
   app.update('gitAsked', true);
   if (g.usable) return;
   const ok = await app.confirm(
-    g.installed ? 'Git を新しくしますか？' : 'Git をダウンロードしますか？',
-    'GitLab の大きなフォルダ比較が速くなります（無くても使えます）',
-    'ダウンロード ページを開く',
+    g.installed ? tl('Git を新しくしますか？') : tl('Git をダウンロードしますか？'),
+    tl('GitLab の大きなフォルダ比較が速くなります（無くても使えます）'),
+    tl('ダウンロード ページを開く'),
   );
   if (ok) await openGitPage();
 }

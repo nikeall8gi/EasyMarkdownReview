@@ -8,6 +8,7 @@
   import { untrack } from 'svelte';
   import { app, type TourNeed } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   type Need = TourNeed;
   interface Step {
@@ -22,46 +23,46 @@
   }
 
   // 初めての人が読み切れるよう、1 つの説明は 1〜2 行に収める（詳しくは「使い方」へ）
-  const steps: Step[] = [
-    { ch: '開く', sel: '[data-tour="open"]', title: 'ファイルを開く', text: '比較・プレビュー・フォルダ比較・GitLab はここから。ドラッグ＆ドロップでも開けます。' },
-    { sel: '[data-tour="tree"]', pane: 'left', title: 'フォルダツリー', text: 'ダブルクリックでプレビュー。右クリックの「左側として選択」と「比較」で 2 つを比べます。' },
-    { sel: '[data-tour="tree-filter"]', pane: 'left', title: 'ファイルの絞り込み', text: '拡張子や「仕様*.md」のような名前で絞り込めます。GitLab・フォルダ比較の一覧も同じです。' },
-    { sel: '[data-tour="search"]', pane: 'left', title: 'フォルダの中を検索', text: 'Ctrl+Shift+F でフォルダの md を文字で探します。押すとその場所が開きます。' },
-    { ch: '比べる', sel: '[data-tour="tabs"]', title: 'タブ', text: 'ドラッグで並べ替えられます。右クリックで左右へ移動・閉じるもできます。', need: 'compare' },
-    { sel: '[data-tour="bottompane"]', title: '下のプレビュー差分', text: '見た目のままの差分を下に表示します。Ctrl+J で開いたり閉じたりできます。', need: 'compare' },
-    { sel: '[data-tour="diffpane"]', title: 'プレビュー差分', text: '並列と見え消しを切り替えます。左右の境目をドラッグすると幅が変わり、図は［拡大］で大きくなります。', need: 'compare' },
-    { sel: '[data-tour="nav"]', title: '差分へ移動', text: 'Alt+↓ で次、Alt+↑ で前の差分へ移動します。', need: 'compare' },
-    { sel: '[data-tour="bookmark"]', title: 'ブックマーク', text: '行番号の左をクリックするか Ctrl+F2 で、気になる行に印を付けます。F2 で次の印へ移動します。', need: 'compare' },
-    { sel: '[data-tour="popup"]', title: 'ポップアップ', text: 'プレビュー差分を別ウィンドウに出します。閉じると下に戻ります。', need: 'compare' },
-    { sel: '.cmdbar [data-tour="views"]', title: '表示の切り替え', text: 'プレビュー・ソース・分割を Ctrl+1/2/3 で切り替えます。分割ではスクロールが連動します。', need: 'preview' },
-    { sel: '[data-tour="patch"]', title: '差分を patch で出力', text: '左から右への差分を git diff と同じ形で保存。▾ で β の機能を切り替えます。', need: 'compare' },
-    { sel: '[data-tour="merge3"]', title: '3 者比較', text: '元・自分・相手を並べ、誰が何を変えたかを色で示します。衝突は使う側を選んで保存。', need: 'merge3' },
-    { ch: 'コメント', sel: '[data-tour="comment"]', title: 'コメントを追加', text: '本文を右クリック →「コメントを追加」でも書けます。', need: 'compare' },
-    { sel: '[data-tour="comments"]', pane: 'right', title: 'コメント一覧', text: 'ダブルクリックで対応状況と対応内容を記入します。下のボタンで md に書き出せます。', need: 'compare' },
-    { sel: '[data-tour="comment-import"]', pane: 'right', title: '過去の指摘を取り込む', text: '書き出した md を読み戻して、前回の指摘を旧か新に付けます。直っていたら対応済みにします。', need: 'compare' },
-    { sel: '[data-tour="notation"]', pane: 'right', title: '表記チェック', text: '表記ゆれ・文体・長い文・リンク切れを見つけます。押すとその文字へ、まとめてコメントにも。', need: 'compare' },
-    { sel: '[data-tour="review-table"]', title: 'レビュー結果の一覧表', text: 'すべての文書のコメントを 1 つの表に。絞り込んで CSV に出力、ダブルクリックで文書へ。', need: 'reviews' },
-    { ch: 'GitLab', sel: '[data-tour="gitlab-projlist"]', title: 'GitLab：プロジェクトを選ぶ', text: '［一覧］を押すと、参加しているプロジェクトから選べます。', need: 'gitlab-file' },
-    { sel: '[data-tour="gitlab-file-area"]', title: 'GitLab：ファイル比較', text: 'Ctrl+Shift+G で開き、ファイルとコミットを選んで［比較］。新しいコミットは［更新］で取得。', need: 'gitlab-file' },
-    { sel: '[data-tour="gitlab-history"]', title: 'GitLab：履歴とブランチの流れ', text: '● は選択中のファイルの変更。履歴は自分のブランチの分だけ、［このブランチのみ］を外すと全部。', need: 'gitlab-file' },
-    { sel: '[data-tour="gitlab-free-area"]', title: 'GitLab：左右個別指定', text: '左右それぞれ ブランチ → ファイル → コミットを選択。［右へ］［左へ］で反対側にコピー。', need: 'gitlab-free' },
-    { sel: '[data-tour="gitlab-free-own"]', title: 'GitLab：自分の変更だけを見る', text: '［基準］のブランチに無いコミットだけが並びます。基準は左右で別々に選べます。', need: 'gitlab-free' },
-    { sel: '[data-tour="gitlab-mr-area"]', title: 'GitLab：マージリクエスト', text: '選ぶと変更ファイルが並び、ダブルクリックで比較。タイトルを押すと GitLab の画面が開きます。', need: 'gitlab-mr' },
-    { sel: '[data-tour="gitlab-mr-comments"]', title: 'GitLab：MR のコメント', text: '件数は一覧に出ます。押すと読み取り、比較の行に付けます。GitLab へは送りません。', need: 'gitlab-mr' },
-    { sel: '[data-tour="gitlab-mr-comment-list"]', title: 'GitLab：コメントを並べて読む', text: '未解決やファイルで絞り込み。ファイル名を押すと比較のその行へ。CSV にも出力。', need: 'gitlab-mr-notes' },
-    { sel: '[data-tour="folder-compare"]', title: 'GitLab：フォルダ比較', text: 'フォルダはダブルクリックで開閉。ツール バーの目のアイコン［表示］で、出す項目を選択。', need: 'gitlab-folder' },
-    { sel: '[data-tour="status"]', title: '進み具合と中止', text: '時間のかかる取得は、ここに進み具合と［中止］が出ます。' },
-    { ch: '設定', sel: '[data-tour="editmode"]', title: '閲覧専用と編集モード', text: '［閲覧専用］を押すと編集モードになり、差分のコピーや保存ができます。' },
-    { sel: '[data-tour="settings"]', title: '設定', text: '名前や文字の大きさを変えます。GitLab へ同時に送る要求の数と、受け取ったデータの削除もここです。' },
-    { sel: '[data-tour="help"]', title: '使い方', text: '困ったときは F1 またはこのボタンで、図入りの使い方を開けます。' },
-  ];
+  const steps: Step[] = $derived([
+    { ch: tl('開く'), sel: '[data-tour="open"]', title: tl('ファイルを開く'), text: tl('比較・プレビュー・フォルダ比較・GitLab はここから。ドラッグ＆ドロップでも開けます。') },
+    { sel: '[data-tour="tree"]', pane: 'left', title: tl('フォルダツリー'), text: tl('ダブルクリックでプレビュー。右クリックの「左側として選択」と「比較」で 2 つを比べます。') },
+    { sel: '[data-tour="tree-filter"]', pane: 'left', title: tl('ファイルの絞り込み'), text: tl('拡張子や「仕様*.md」のような名前で絞り込めます。GitLab・フォルダ比較の一覧も同じです。') },
+    { sel: '[data-tour="search"]', pane: 'left', title: tl('フォルダの中を検索'), text: tl('Ctrl+Shift+F でフォルダの md を文字で探します。押すとその場所が開きます。') },
+    { ch: tl('比べる'), sel: '[data-tour="tabs"]', title: tl('タブ'), text: tl('ドラッグで並べ替えられます。右クリックで左右へ移動・閉じるもできます。'), need: 'compare' },
+    { sel: '[data-tour="bottompane"]', title: tl('下のプレビュー差分'), text: tl('見た目のままの差分を下に表示します。Ctrl+J で開いたり閉じたりできます。'), need: 'compare' },
+    { sel: '[data-tour="diffpane"]', title: tl('プレビュー差分'), text: tl('並列と見え消しを切り替えます。左右の境目をドラッグすると幅が変わり、図は［拡大］で大きくなります。'), need: 'compare' },
+    { sel: '[data-tour="nav"]', title: tl('差分へ移動'), text: tl('Alt+↓ で次、Alt+↑ で前の差分へ移動します。'), need: 'compare' },
+    { sel: '[data-tour="bookmark"]', title: tl('ブックマーク'), text: tl('行番号の左をクリックするか Ctrl+F2 で、気になる行に印を付けます。F2 で次の印へ移動します。'), need: 'compare' },
+    { sel: '[data-tour="popup"]', title: tl('ポップアップ'), text: tl('プレビュー差分を別ウィンドウに出します。閉じると下に戻ります。'), need: 'compare' },
+    { sel: '.cmdbar [data-tour="views"]', title: tl('表示の切り替え'), text: tl('プレビュー・ソース・分割を Ctrl+1/2/3 で切り替えます。分割ではスクロールが連動します。'), need: 'preview' },
+    { sel: '[data-tour="patch"]', title: tl('差分を patch で出力'), text: tl('左から右への差分を git diff と同じ形で保存。▾ で β の機能を切り替えます。'), need: 'compare' },
+    { sel: '[data-tour="merge3"]', title: tl('3 者比較'), text: tl('元・自分・相手を並べ、誰が何を変えたかを色で示します。衝突は使う側を選んで保存。'), need: 'merge3' },
+    { ch: tl('コメント'), sel: '[data-tour="comment"]', title: tl('コメントを追加'), text: tl('本文を右クリック →「コメントを追加」でも書けます。'), need: 'compare' },
+    { sel: '[data-tour="comments"]', pane: 'right', title: tl('コメント一覧'), text: tl('ダブルクリックで対応状況と対応内容を記入します。下のボタンで md に書き出せます。'), need: 'compare' },
+    { sel: '[data-tour="comment-import"]', pane: 'right', title: tl('過去の指摘を取り込む'), text: tl('書き出した md を読み戻して、前回の指摘を旧か新に付けます。直っていたら対応済みにします。'), need: 'compare' },
+    { sel: '[data-tour="notation"]', pane: 'right', title: tl('表記チェック'), text: tl('表記ゆれ・文体・長い文・リンク切れを見つけます。押すとその文字へ、まとめてコメントにも。'), need: 'compare' },
+    { sel: '[data-tour="review-table"]', title: tl('レビュー結果の一覧表'), text: tl('すべての文書のコメントを 1 つの表に。絞り込んで CSV に出力、ダブルクリックで文書へ。'), need: 'reviews' },
+    { ch: 'GitLab', sel: '[data-tour="gitlab-projlist"]', title: tl('GitLab：プロジェクトを選ぶ'), text: tl('［一覧］を押すと、参加しているプロジェクトから選べます。'), need: 'gitlab-file' },
+    { sel: '[data-tour="gitlab-file-area"]', title: tl('GitLab：ファイル比較'), text: tl('Ctrl+Shift+G で開き、ファイルとコミットを選んで［比較］。新しいコミットは［更新］で取得。'), need: 'gitlab-file' },
+    { sel: '[data-tour="gitlab-history"]', title: tl('GitLab：履歴とブランチの流れ'), text: tl('● は選択中のファイルの変更。履歴は自分のブランチの分だけ、［このブランチのみ］を外すと全部。'), need: 'gitlab-file' },
+    { sel: '[data-tour="gitlab-free-area"]', title: tl('GitLab：左右個別指定'), text: tl('左右それぞれ ブランチ → ファイル → コミットを選択。［右へ］［左へ］で反対側にコピー。'), need: 'gitlab-free' },
+    { sel: '[data-tour="gitlab-free-own"]', title: tl('GitLab：自分の変更だけを見る'), text: tl('［基準］のブランチに無いコミットだけが並びます。基準は左右で別々に選べます。'), need: 'gitlab-free' },
+    { sel: '[data-tour="gitlab-mr-area"]', title: tl('GitLab：マージリクエスト'), text: tl('選ぶと変更ファイルが並び、ダブルクリックで比較。タイトルを押すと GitLab の画面が開きます。'), need: 'gitlab-mr' },
+    { sel: '[data-tour="gitlab-mr-comments"]', title: tl('GitLab：MR のコメント'), text: tl('件数は一覧に出ます。押すと読み取り、比較の行に付けます。GitLab へは送りません。'), need: 'gitlab-mr' },
+    { sel: '[data-tour="gitlab-mr-comment-list"]', title: tl('GitLab：コメントを並べて読む'), text: tl('未解決やファイルで絞り込み。ファイル名を押すと比較のその行へ。CSV にも出力。'), need: 'gitlab-mr-notes' },
+    { sel: '[data-tour="folder-compare"]', title: tl('GitLab：フォルダ比較'), text: tl('フォルダはダブルクリックで開閉。ツール バーの目のアイコン［表示］で、出す項目を選択。'), need: 'gitlab-folder' },
+    { sel: '[data-tour="status"]', title: tl('進み具合と中止'), text: tl('時間のかかる取得は、ここに進み具合と［中止］が出ます。') },
+    { ch: tl('設定'), sel: '[data-tour="editmode"]', title: tl('閲覧専用と編集モード'), text: tl('［閲覧専用］を押すと編集モードになり、差分のコピーや保存ができます。') },
+    { sel: '[data-tour="settings"]', title: tl('設定'), text: tl('名前・文字の大きさ・言語を変えます。GitLab へ同時に送る要求の数とデータの削除もここです。') },
+    { sel: '[data-tour="help"]', title: tl('使い方'), text: tl('困ったときは F1 またはこのボタンで、図入りの使い方を開けます。') },
+  ]);
 
   let rect = $state<{ x: number; y: number; w: number; h: number } | null>(null);
   /** サンプル資料（または GitLab 画面）をツアーのために開いて表示しているか */
   let sample = $state<Need | null>(null);
   const step = $derived(steps[app.tourStep]);
   /** 章と、始まりの番号 */
-  const chapters = steps.flatMap((s, i) => (s.ch ? [{ name: s.ch, from: i }] : []));
+  const chapters = $derived(steps.flatMap((s, i) => (s.ch ? [{ name: s.ch, from: i }] : [])));
   const chapter = $derived(chapters.findLast((c) => c.from <= app.tourStep));
   let seq = 0;
 
@@ -153,7 +154,7 @@
 <svelte:window onkeydowncapture={onKey} />
 
 {#if app.tourStep >= 0 && step}
-  <div class="tour" role="dialog" aria-modal="true" aria-label="画面ツアー">
+  <div class="tour" role="dialog" aria-modal="true" aria-label={tl('画面ツアー')}>
     {#if rect}
       <div class="hole" style="left:{rect.x}px;top:{rect.y}px;width:{rect.w}px;height:{rect.h}px"></div>
     {:else}
@@ -166,17 +167,17 @@
         <span class="muted">{app.tourStep + 1} / {steps.length}</span>
       </div>
       <p>{step.text}</p>
-      <div class="chs" role="group" aria-label="章">
+      <div class="chs" role="group" aria-label={tl('章')}>
         {#each chapters as c}
           <button class="ch" class:on={c === chapter} aria-pressed={c === chapter} onclick={() => (app.tourStep = c.from)}>{c.name}</button>
         {/each}
       </div>
-      {#if sample}<p class="muted small note">{sample.startsWith('gitlab') ? '※ サンプル画面です（GitLab とは通信しません）' : '※ サンプル資料で表示中（終了すると閉じます）'}</p>{/if}
+      {#if sample}<p class="muted small note">{sample.startsWith('gitlab') ? tl('※ サンプル画面です（GitLab とは通信しません）') : tl('※ サンプル資料で表示中（終了すると閉じます）')}</p>{/if}
       <div class="ft">
-        <button class="btn subtle small" onclick={finish}>終了</button>
+        <button class="btn subtle small" onclick={finish}>{tl('終了')}</button>
         <span class="sp"></span>
-        <button class="btn small" disabled={app.tourStep === 0} onclick={() => go(-1)}>戻る</button>
-        <button class="btn primary small" onclick={() => go(1)}>{app.tourStep === steps.length - 1 ? '完了' : '次へ'}</button>
+        <button class="btn small" disabled={app.tourStep === 0} onclick={() => go(-1)}>{tl('戻る')}</button>
+        <button class="btn primary small" onclick={() => go(1)}>{app.tourStep === steps.length - 1 ? tl('完了') : tl('次へ')}</button>
       </div>
     </div>
   </div>

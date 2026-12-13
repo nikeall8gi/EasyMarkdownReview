@@ -1,3 +1,4 @@
+import { tk, tl } from './i18n.svelte';
 /**
  * 表記チェック：文書の中の表記ゆれ・全角英数字・半角カナ・句読点のゆれ・辞書と用語集の言い換え・
  * 文体（です・ます／だ・である）の混在・読みにくい文（長い文・読点の多い文・二重否定）を見つける。
@@ -490,7 +491,7 @@ function checkStyle(doc: Doc, list: Sentence[], out: NotationIssue[]) {
     if (!found.desu.length || !found.dearu.length) continue;
     const major = found.desu.length >= found.dearu.length ? 'desu' : 'dearu';
     const minor = major === 'desu' ? 'dearu' : 'desu';
-    const where = inList ? '箇条書き' : '本文';
+    const where = inList ? tl('箇条書き') : tl('本文');
     out.push({
       key: `style:${inList ? 'list' : 'body'}`,
       kind: 'style',
@@ -518,9 +519,9 @@ function checkReadability(doc: Doc, list: Sentence[], opt: NotationOptions, out:
     const nl = body.indexOf('\n');
     const len1 = nl < 0 ? body.length : nl;
     const chars = body.replace(/\s/g, '').length;
-    if (chars > opt.sentenceLength) long.push({ ...doc.hit(s.at, len1), note: `${chars} 字` });
+    if (chars > opt.sentenceLength) long.push({ ...doc.hit(s.at, len1), note: tl('{chars} 字', { chars }) });
     const n = (body.match(/[、，]/g) ?? []).length;
-    if (n >= opt.commaLimit) commas.push({ ...doc.hit(s.at, len1), note: `読点 ${n} 個` });
+    if (n >= opt.commaLimit) commas.push({ ...doc.hit(s.at, len1), note: tl('読点 {n} 個', { n }) });
   }
   const neg = new Map<string, NotationIssue>();
   DOUBLE_NEGATIVE.lastIndex = 0;
@@ -531,8 +532,8 @@ function checkReadability(doc: Doc, list: Sentence[], opt: NotationOptions, out:
     g.hits.push(doc.hit(m.index, m[0].length));
   }
   out.push(...neg.values());
-  if (long.length) out.push({ key: 'long', kind: 'long', text: `${opt.sentenceLength} 字より長い文`, suggestion: '', hits: long });
-  if (commas.length) out.push({ key: 'commas', kind: 'commas', text: `読点が ${opt.commaLimit} 個以上の文`, suggestion: '', hits: commas });
+  if (long.length) out.push({ key: 'long', kind: 'long', text: tl('{sentenceLength} 字より長い文', { sentenceLength: opt.sentenceLength }), suggestion: '', hits: long });
+  if (commas.length) out.push({ key: 'commas', kind: 'commas', text: tl('読点が {commaLimit} 個以上の文', { commaLimit: opt.commaLimit }), suggestion: '', hits: commas });
 }
 
 const toHalf = (s: string) => s.replace(/[Ａ-Ｚａ-ｚ０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
@@ -553,7 +554,7 @@ export function toFullKana(s: string): string {
     } else if (n === 'ﾟ' && HANDAKU[c]) {
       r += HANDAKU[c];
       i++;
-    } else r += HALF_KANA[c] ?? (c === 'ﾞ' ? '゛' : c === 'ﾟ' ? '゜' : c === '｡' ? '。' : c === '､' ? '、' : c === '｢' ? '「' : c === '｣' ? '」' : c === '･' ? '・' : c);
+    } else r += HALF_KANA[c] ?? (c === 'ﾞ' ? '゛' : c === 'ﾟ' ? '゜' : c === '｡' ? '。' : c === '､' ? '、' : c === '｢' ? '「' : c === '｣' ? '」' : c === '･' ? tl('・') : c);
   }
   return r;
 }
@@ -639,17 +640,17 @@ export function checkNotation(text: string, opt: NotationOptions, glossary: Term
 }
 
 export const KIND_LABEL: Record<NotationKind, string> = {
-  dictionary: '辞書',
-  glossary: '用語集',
-  variant: '表記ゆれ',
-  punct: '句読点',
-  fullwidth: '全角英数字',
-  halfkana: '半角カナ',
-  link: 'リンク切れ',
-  style: '文体',
-  negative: '二重否定',
-  long: '長い文',
-  commas: '読点',
+  dictionary: tk('辞書'),
+  glossary: tk('用語集'),
+  variant: tk('表記ゆれ'),
+  punct: tk('句読点'),
+  fullwidth: tk('全角英数字'),
+  halfkana: tk('半角カナ'),
+  link: tk('リンク切れ'),
+  style: tk('文体'),
+  negative: tk('二重否定'),
+  long: tk('長い文'),
+  commas: tk('読点'),
 };
 
 /** 文の書き方の指摘（直す語が決まっていないもの） */
@@ -657,17 +658,17 @@ export const isSentenceKind = (k: NotationKind) => k === 'long' || k === 'commas
 
 /** コメントの本文。長い文・読点は、その文の字数・読点の数（h.note）を入れる */
 export function notationCommentBody(i: Pick<NotationIssue, 'kind' | 'text' | 'suggestion' | 'majorityCount' | 'note'>, h?: Pick<NotationHit, 'note'>): string {
-  if (i.kind === 'link') return `リンク先「${i.text}」：${i.note ?? '見つかりません'}`;
-  if (i.kind === 'long') return `長い文です${h?.note ? `（${h.note}）` : ''}：2 つ以上に分けると読みやすくなります`;
-  if (i.kind === 'commas') return `読点の多い文です${h?.note ? `（${h.note}）` : ''}：文を分けるか、読点を減らしてください`;
-  if (i.kind === 'negative') return `二重否定「${i.text}」：言い切る形にすると伝わりやすくなります`;
-  if (i.kind === 'style') return `文体を「${i.suggestion}」に揃えてください（この文書の${i.note ?? '本文'}は「${i.suggestion}」が ${i.majorityCount} 文）`;
+  if (i.kind === 'link') return tl('リンク先「{text}」：{p}', { text: i.text, p: i.note ? tl(i.note) : tl('見つかりません') });
+  if (i.kind === 'long') return tl('長い文です{p}：2 つ以上に分けると読みやすくなります', { p: h?.note ? `（${h.note}）` : '' });
+  if (i.kind === 'commas') return tl('読点の多い文です{p}：文を分けるか、読点を減らしてください', { p: h?.note ? `（${h.note}）` : '' });
+  if (i.kind === 'negative') return tl('二重否定「{text}」：言い切る形にすると伝わりやすくなります', { text: i.text });
+  if (i.kind === 'style') return tl('文体を「{suggestion}」に揃えてください（この文書の{p}は「{suggestion}」が {majorityCount} 文）', { suggestion: i.suggestion, p: i.note ?? tl('本文'), majorityCount: i.majorityCount });
   const base = `「${i.text}」→「${i.suggestion}」`;
-  if (i.kind === 'variant' || i.kind === 'punct') return `${base}：表記を揃えてください（この文書では「${i.suggestion}」が ${i.majorityCount} か所）`;
-  if (i.kind === 'dictionary') return `${base}：辞書の表記に揃えてください`;
-  if (i.kind === 'glossary') return `${base}：用語集の表記に揃えてください${i.note ? `（${i.note}）` : ''}`;
-  if (i.kind === 'fullwidth') return `${base}：英数字は半角にしてください`;
-  return `${base}：カタカナは全角にしてください`;
+  if (i.kind === 'variant' || i.kind === 'punct') return tl('{base}：表記を揃えてください（この文書では「{suggestion}」が {majorityCount} か所）', { base, suggestion: i.suggestion, majorityCount: i.majorityCount });
+  if (i.kind === 'dictionary') return tl('{base}：辞書の表記に揃えてください', { base });
+  if (i.kind === 'glossary') return tl('{base}：用語集の表記に揃えてください{p}', { base, p: i.note ? `（${i.note}）` : '' });
+  if (i.kind === 'fullwidth') return tl('{base}：英数字は半角にしてください', { base });
+  return tl('{base}：カタカナは全角にしてください', { base });
 }
 
 /** 当たった所を目立たせて見せる、行の抜き出し（前後を少し） */

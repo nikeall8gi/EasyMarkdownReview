@@ -22,6 +22,7 @@
   import { app, type FindQuery } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
   import ComboInput from './ComboInput.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let { replaceMode, canReplace, onClose }: { replaceMode: boolean; canReplace: boolean; onClose: () => void } = $props();
 
@@ -46,7 +47,7 @@
       new RegExp(text);
       return '';
     } catch {
-      return '正規表現が正しくありません';
+      return tl('正規表現が正しくありません');
     }
   });
 
@@ -74,18 +75,18 @@
     remember(findHistory, text);
     if (r.total === 0) {
       result = r;
-      message = `「${text}」は見つかりません`;
+      message = tl('「{text}」は見つかりません', { text });
       return false;
     }
     // 「最後まで検索した後ループしない」：折り返したら元に戻して知らせる
     const wrapped = before > 0 && ((dir > 0 && r.index <= before) || (dir < 0 && r.index >= before));
     if (noWrap && wrapped) {
       result = c.find(q(), dir > 0 ? -1 : 1);
-      message = dir > 0 ? '文書の末尾まで検索しました' : '文書の先頭まで検索しました';
+      message = dir > 0 ? tl('文書の末尾まで検索しました') : tl('文書の先頭まで検索しました');
       return false;
     }
     result = r;
-    if (wrapped) message = dir > 0 ? '末尾まで検索したので先頭から検索しました' : '先頭まで検索したので末尾から検索しました';
+    if (wrapped) message = dir > 0 ? tl('末尾まで検索したので先頭から検索しました') : tl('先頭まで検索したので末尾から検索しました');
     return true;
   }
 
@@ -101,7 +102,7 @@
     remember(replaceHistory, replacement);
     const n = c.replace(q(), replacement, all);
     if (all) {
-      message = `${n} 件置換しました`;
+      message = tl('{n} 件置換しました', { n });
       app.toast(message, 'success', 2000);
     }
     find(1);
@@ -181,62 +182,62 @@
 <div
   class="find-dlg card"
   role="dialog"
-  aria-label={replaceMode ? '置換' : '検索'}
+  aria-label={replaceMode ? tl('置換') : tl('検索')}
   tabindex="-1"
   bind:this={dlg}
   style="left:{Math.max(0, pos.x)}px;top:{pos.y}px"
   onkeydown={onKey}
 >
   <div class="title" onpointerdown={startDrag}>
-    <span>{replaceMode ? '置換' : '検索'}</span>
-    <button class="btn subtle small icon" title="閉じる (Esc)" onclick={() => close()}><Icon name="close" size={14} /></button>
+    <span>{replaceMode ? tl('置換') : tl('検索')}</span>
+    <button class="btn subtle small icon" title={tl('閉じる (Esc)')} onclick={() => close()}><Icon name="close" size={14} /></button>
   </div>
   <div class="body">
     <div class="fields">
       <label class="field">
-        <span title="Alt+N">検索する文字列</span>
+        <span title="Alt+N">{tl('検索する文字列')}</span>
         <ComboInput items={findHistory} bind:input bind:value={text} oninput={() => ((result = null), (message = ''))} />
       </label>
       {#if replaceMode}
         <label class="field">
-          <span title="Alt+P">置換後の文字列</span>
+          <span title="Alt+P">{tl('置換後の文字列')}</span>
           <ComboInput items={replaceHistory} bind:input={replaceInput} bind:value={replacement} disabled={!canReplace} />
         </label>
       {/if}
 
       <div class="checks">
-        <label title="Alt+W"><input type="checkbox" bind:checked={wholeWord} />単語単位で探す</label>
-        <label title="Alt+C"><input type="checkbox" bind:checked={caseSensitive} />大文字と小文字を区別する</label>
-        <label title="Alt+E"><input type="checkbox" bind:checked={regexp} />正規表現</label>
-        <label title="Alt+O"><input type="checkbox" bind:checked={noWrap} />最後まで検索したら止める</label>
+        <label title="Alt+W"><input type="checkbox" bind:checked={wholeWord} />{tl('単語単位で探す')}</label>
+        <label title="Alt+C"><input type="checkbox" bind:checked={caseSensitive} />{tl('大文字と小文字を区別する')}</label>
+        <label title="Alt+E"><input type="checkbox" bind:checked={regexp} />{tl('正規表現')}</label>
+        <label title="Alt+O"><input type="checkbox" bind:checked={noWrap} />{tl('最後まで検索したら止める')}</label>
         {#if !replaceMode}
-          <label title="Alt+D"><input type="checkbox" bind:checked={keepOpen} />検索後もこの画面を閉じない</label>
+          <label title="Alt+D"><input type="checkbox" bind:checked={keepOpen} />{tl('検索後もこの画面を閉じない')}</label>
         {/if}
       </div>
       {#if replaceMode && !canReplace}
-        <p class="note">置換は 設定 → 一般 →「編集モード」をオンにすると使えます</p>
+        <p class="note">{tl('置換は 設定 → 一般 →「編集モード」をオンにすると使えます')}</p>
       {/if}
     </div>
     <div class="buttons">
-      <button class="btn primary" disabled={!text || !!regexError} title="Enter / Alt+F" onclick={() => findAndMaybeClose(1)}>次を検索</button>
+      <button class="btn primary" disabled={!text || !!regexError} title="Enter / Alt+F" onclick={() => findAndMaybeClose(1)}>{tl('次を検索')}</button>
       {#if replaceMode}
-        <button class="btn" disabled={!text || !canReplace || !!regexError} title="Alt+R" onclick={() => doReplace(false)}>置換</button>
-        <button class="btn" disabled={!text || !canReplace || !!regexError} title="Alt+A" onclick={() => doReplace(true)}>すべて置換</button>
+        <button class="btn" disabled={!text || !canReplace || !!regexError} title="Alt+R" onclick={() => doReplace(false)}>{tl('置換')}</button>
+        <button class="btn" disabled={!text || !canReplace || !!regexError} title="Alt+A" onclick={() => doReplace(true)}>{tl('すべて置換')}</button>
       {:else}
-        <button class="btn" disabled={!text || !!regexError} title="Alt+P" onclick={() => findAndMaybeClose(-1)}>前を検索</button>
+        <button class="btn" disabled={!text || !!regexError} title="Alt+P" onclick={() => findAndMaybeClose(-1)}>{tl('前を検索')}</button>
       {/if}
-      <button class="btn" onclick={() => close()}>キャンセル</button>
+      <button class="btn" onclick={() => close()}>{tl('キャンセル')}</button>
     </div>
   </div>
   <div class="status" class:bad={!!regexError || /見つかりません/.test(message)} role="status">
     {#if regexError}
       {regexError}
     {:else if message}
-      {message}{result && result.total ? `（${result.index} / ${result.total} 件）` : ''}
+      {message}{result && result.total ? tl('（{index} / {total} 件）', { index: result.index, total: result.total }) : ''}
     {:else if result}
-      {result.total ? `${result.index} / ${result.total} 件` : '見つかりません'}
+      {result.total ? tl('{index} / {total} 件', { index: result.index, total: result.total }) : tl('見つかりません')}
     {:else}
-      Enter：次を検索　Shift+Enter：前を検索　F3 / Shift+F3：閉じた後も続けて検索
+      {tl('Enter：次を検索 Shift+Enter：前を検索 F3 / Shift+F3：閉じた後も続けて検索')}
     {/if}
   </div>
 </div>

@@ -8,6 +8,7 @@
 <script lang="ts">
   /** 参加しているプロジェクトを一覧から選ぶボタン。一覧は、押したときに 1 回だけ取る */
   import Icon from './Icon.svelte';
+  import { tl } from '../lib/i18n.svelte';
 
   let {
     owner,
@@ -100,26 +101,26 @@
 </script>
 
 <div class="pp">
-  <button id="gl-proj-list" class="btn small" {disabled} title="参加しているプロジェクトの一覧から選びます" aria-haspopup="listbox" aria-expanded={open} onclick={toggle} data-tour="gitlab-projlist"><Icon name="chevronDown" size={14} />一覧</button>
+  <button id="gl-proj-list" class="btn small" {disabled} title={tl('参加しているプロジェクトの一覧から選びます')} aria-haspopup="listbox" aria-expanded={open} onclick={toggle} data-tour="gitlab-projlist"><Icon name="chevronDown" size={14} />{tl('一覧')}</button>
   {#if open}
     <!-- 一覧の外を押したら閉じる -->
     <div class="shade" role="presentation" onmousedown={() => (open = false)}></div>
     <div class="list card" use:fit>
-      <input class="input" type="search" spellcheck="false" autocomplete="off" placeholder="名前で絞り込み" aria-label="プロジェクトを名前で絞り込み" aria-controls="gl-proj-opts" use:focusNow bind:value={query} oninput={() => (focus = 0)} onkeydown={onKey} />
+      <input class="input" type="search" spellcheck="false" autocomplete="off" placeholder={tl('名前で絞り込み')} aria-label={tl('プロジェクトを名前で絞り込み')} aria-controls="gl-proj-opts" use:focusNow bind:value={query} oninput={() => (focus = 0)} onkeydown={onKey} />
       <div class="head muted">
-        <span>{all ? `${options.length} 件${all.hasMore && !q ? '（最近動きのあったもの）' : ''}` : ''}</span>
-        <button class="btn subtle small" disabled={busy} title="GitLab から一覧を取り直す" onclick={() => load(true)}><Icon name="refresh" size={12} />更新</button>
+        <span>{all ? tl('{length} 件{p}', { length: options.length, p: all.hasMore && !q ? tl('（最近動きのあったもの）') : '' }) : ''}</span>
+        <button class="btn subtle small" disabled={busy} title={tl('GitLab から一覧を取り直す')} onclick={() => load(true)}><Icon name="refresh" size={12} />{tl('更新')}</button>
       </div>
-      <div id="gl-proj-opts" class="opts" role="listbox" aria-label="プロジェクト">
+      <div id="gl-proj-opts" class="opts" role="listbox" aria-label={tl('プロジェクト')}>
         {#each options.slice(0, SHOW_MAX) as p, i (p.id)}
           <button id="gl-proj-opt-{i}" class="opt" class:focus={i === focus} role="option" aria-selected={i === focus} disabled={busy} title={p.pathWithNamespace} onclick={() => pick(p)}>
             <span class="ns">{p.pathWithNamespace.slice(0, -p.pathWithNamespace.split('/').pop()!.length)}</span><b>{p.pathWithNamespace.split('/').pop()}</b>
           </button>
         {:else}
-          <div class="muted empty">{busy ? '読み込み中…' : all ? '一致するプロジェクトはありません' : '一覧を読み込めていません（更新を押してください）'}</div>
+          <div class="muted empty">{busy ? tl('読み込み中…') : all ? tl('一致するプロジェクトはありません') : tl('一覧を読み込めていません（更新を押してください）')}</div>
         {/each}
-        {#if options.length > SHOW_MAX}<div class="muted empty">ほか {options.length - SHOW_MAX} 件</div>{/if}
-        {#if canSearch}<button class="btn small srch" disabled={busy} onclick={search}><Icon name="search" size={14} />「{query.trim()}」を GitLab で検索</button>{/if}
+        {#if options.length > SHOW_MAX}<div class="muted empty">{tl('ほか {p} 件', { p: options.length - SHOW_MAX })}</div>{/if}
+        {#if canSearch}<button class="btn small srch" disabled={busy} onclick={search}><Icon name="search" size={14} />{tl('「{trim}」を GitLab で検索', { trim: query.trim() })}</button>{/if}
       </div>
     </div>
   {/if}

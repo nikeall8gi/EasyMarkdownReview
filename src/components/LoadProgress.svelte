@@ -5,6 +5,7 @@
    * compact：ステータスバーに 1 行で出す形（画面の中の一覧をずらさない）。
    */
   import { EtaEstimator, formatCount, formatRemaining, ratioOf, type LoadProgress } from '../lib/progress';
+  import { tl, trMessage } from '../lib/i18n.svelte';
 
   let { progress, label, oncancel, compact = false }: { progress: LoadProgress | null; label: string; oncancel?: () => void; compact?: boolean } = $props();
 
@@ -18,16 +19,16 @@
 
 <div class="lp" class:compact role="status" aria-live="polite">
   <div class="row">
-    <span class="stage" title={progress?.stage ?? label}>{progress?.stage ?? label}</span>
+    <span class="stage" title={progress ? trMessage(progress.stage) : label}>{progress ? trMessage(progress.stage) : label}</span>
     {#if progress}<span class="count">{formatCount(progress)}</span>{/if}
-    {#if remaining !== null}<span class="eta">・{formatRemaining(remaining)}</span>{/if}
+    {#if remaining !== null}<span class="eta">{tl('・{formatRemaining}', { formatRemaining: formatRemaining(remaining) })}</span>{/if}
     {#if !compact}<span class="sp"></span>{/if}
-    {#if oncancel && !compact}<button class="btn subtle small" onclick={oncancel}>中止</button>{/if}
+    {#if oncancel && !compact}<button class="btn subtle small" onclick={oncancel}>{tl('中止')}</button>{/if}
   </div>
   <div
     class="track"
     role="progressbar"
-    aria-label={progress?.stage ?? label}
+    aria-label={progress ? trMessage(progress.stage) : label}
     aria-valuemin={0}
     aria-valuemax={100}
     aria-valuenow={ratio === null ? undefined : Math.floor(ratio * 100)}
@@ -38,7 +39,7 @@
       <div class="bar" style="width:{(ratio * 100).toFixed(1)}%"></div>
     {/if}
   </div>
-  {#if oncancel && compact}<button class="cancel" title="取得を中止します" onclick={oncancel}>中止</button>{/if}
+  {#if oncancel && compact}<button class="cancel" title={tl('取得を中止します')} onclick={oncancel}>{tl('中止')}</button>{/if}
 </div>
 
 <style>
