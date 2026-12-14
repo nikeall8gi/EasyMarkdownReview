@@ -672,29 +672,61 @@ pub fn remote_refs(q: &Request, tags: bool) -> Result<Vec<(String, String)>, Git
 /// コミット sha のファイル path の中身（その版に無ければ None）。中身は、このファイルの分だけ受け取る。
 /// max バイトを超えるときは too_big を返す
 pub fn blob(q: &Request, sha: &str, path: &str, max: u64, too_big: &str) -> Result<Option<Vec<u8>>, GitError> {
-    with_repo(q, &[sha], |c| {
-        let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
-        let found = Trees::open(c.git, c.dir, q.cancelled)?.dir(sha, dir)?;
-        let Some(id) = found.and_then(|v| v.into_iter().find(|i| i.kind == "blob" && i.name == name)).map(|i| i.id) else {
-            return Ok(None);
+    Ok(blobs(q, &[(sha.to_string(), path.to_string())], max, too_big)?.pop().flatten())
+}
+
+/// 複数のファイル（コミット sha のファイル path）の中身。その版に無いファイルは None。
+/// コミットの一覧も中身も、まとめて 1 回ずつ受け取る（比較の左右を順番に受け取るより、GitLab への要求が少なく速い）。
+/// どれかが max バイトを超えるときは too_big を返す
+pub fn blobs(q: &Request, items: &[(String, String)], max: u64, too_big: &str) -> Result<Vec<Option<Vec<u8>>>, GitError> {
+    let mut shas: Vec<&str> = items.iter().map(|i| i.0.as_str()).collect();
+    shas.sort_unstable();
+    shas.dedup();
+    with_repo(q, &shas, |c| {
+        let ids: Vec<Option<String>> = {
+            let mut trees = Trees::open(c.git, c.dir, q.cancelled)?;
+            let mut ids = Vec::with_capacity(items.len());
+            for (sha, path) in items {
+                let (dir, name) = path.rsplit_once('/').unwrap_or(("", path.as_str()));
+                let found = trees.dir(sha, dir)?;
+                ids.push(found.and_then(|v| v.into_iter().find(|i| i.kind == "blob" && i.name == name)).map(|i| i.id));
+            }
+            ids
         };
-        let have = || local(c.git, c.dir, &["cat-file", "-e", &id]).is_ok();
-        if !have() {
+        let have = |id: &str| local(c.git, c.dir, &["cat-file", "-e", id]).is_ok();
+        let lacking = || {
+            let mut v: Vec<String> = ids.iter().flatten().filter(|id| !have(id)).cloned().collect();
+            v.sort_unstable();
+            v.dedup();
+            v
+        };
+        if !lacking().is_empty() {
             let _w = c.write(q.cancelled)?;
-            if !have() {
+            let missing = lacking();
+            if !missing.is_empty() {
                 // ID を指定して、その中身だけを受け取る（Git が足りない中身を取りに行くときと同じ方法）
-                fetch(c.git, c.dir, q, &[("fetch.negotiationAlgorithm".into(), "noop".into())], &["--filter=blob:none".into(), "origin".into(), id.clone()])?;
+                let mut args: Vec<String> = vec!["--filter=blob:none".into(), "origin".into()];
+                args.extend(missing);
+                fetch(c.git, c.dir, q, &[("fetch.negotiationAlgorithm".into(), "noop".into())], &args)?;
             }
         }
         let broken = |e: String| {
             crate::applog::error("Git でのファイルの読み込み", &e);
             unusable("Git でファイルを読めない")
         };
-        let size = local(c.git, c.dir, &["cat-file", "-s", &id]).map_err(broken)?;
-        if String::from_utf8_lossy(&size).trim().parse::<u64>().unwrap_or(u64::MAX) > max {
-            return Err(GitError::Failed(too_big.to_string()));
+        let mut out = Vec::with_capacity(ids.len());
+        for id in &ids {
+            let Some(id) = id else {
+                out.push(None);
+                continue;
+            };
+            let size = local(c.git, c.dir, &["cat-file", "-s", id]).map_err(broken)?;
+            if String::from_utf8_lossy(&size).trim().parse::<u64>().unwrap_or(u64::MAX) > max {
+                return Err(GitError::Failed(too_big.to_string()));
+            }
+            out.push(Some(local(c.git, c.dir, &["cat-file", "blob", id]).map_err(broken)?));
         }
-        local(c.git, c.dir, &["cat-file", "blob", &id]).map(Some).map_err(broken)
+        Ok(out)
     })
 }
 

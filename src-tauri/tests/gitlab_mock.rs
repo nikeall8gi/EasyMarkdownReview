@@ -459,6 +459,79 @@ fn fi_put(st: &mut Vec<u8>, path: &str, content: &str) {
     st.push(b'\n');
 }
 
+/// 大きなプロジェクトの code/ に置く、Markdown 以外のファイル（言語ごとの色分けの確認用）。
+/// (パス, 変更前, 変更後)。すべて変更されたファイルとして MR !5 に並ぶ
+fn big_code() -> Vec<(&'static str, &'static str, &'static str)> {
+    vec![
+        (
+            "code/python/report.py",
+            "#!/usr/bin/env python3\n\"\"\"経費の集計\"\"\"\nimport csv\n\n\ndef total(rows):\n    s = 0\n    for r in rows:\n        s += int(r[\"amount\"])\n    return s\n\n\nif __name__ == \"__main__\":\n    with open(\"expense.csv\", encoding=\"utf-8\") as f:\n        print(total(csv.DictReader(f)))\n",
+            "#!/usr/bin/env python3\n\"\"\"経費の集計（部門ごと）\"\"\"\nimport csv\nfrom collections import defaultdict\n\n\ndef total(rows, by=\"dept\"):\n    s = defaultdict(int)\n    for r in rows:\n        s[r[by]] += int(r[\"amount\"])  # 部門ごとに足す\n    return dict(s)\n\n\nclass Report:\n    def __init__(self, path: str) -> None:\n        self.path = path\n\n\nif __name__ == \"__main__\":\n    with open(\"expense.csv\", encoding=\"utf-8\") as f:\n        print(total(csv.DictReader(f)))\n",
+        ),
+        (
+            "code/cpp/calc.h",
+            "#pragma once\n#include <vector>\n\nint total(const std::vector<int>& v);\n",
+            "#pragma once\n#include <vector>\n#include <string>\n\nnamespace keihi {\nint total(const std::vector<int>& v);\nstd::string format(int yen);\n}  // namespace keihi\n",
+        ),
+        (
+            "code/cpp/calc.cpp",
+            "#include \"calc.h\"\n\nint total(const std::vector<int>& v) {\n    int s = 0;\n    for (int x : v) s += x;\n    return s;\n}\n",
+            "#include \"calc.h\"\n#include <numeric>\n\nnamespace keihi {\nint total(const std::vector<int>& v) {\n    // 合計（空なら 0）\n    return std::accumulate(v.begin(), v.end(), 0);\n}\n\nstd::string format(int yen) {\n    return std::to_string(yen) + \" 円\";\n}\n}  // namespace keihi\n",
+        ),
+        (
+            "code/scripts/build.sh",
+            "#!/bin/sh\nset -e\ncd \"$(dirname \"$0\")/..\"\nmake all\necho done\n",
+            "#!/bin/bash\nset -euo pipefail\ncd \"$(dirname \"$0\")/..\"\nfor t in all test; do\n  make \"$t\"  # 順に作る\ndone\necho \"done: $(date +%F)\"\n",
+        ),
+        (
+            "code/scripts/deploy.ps1",
+            "param([string]$Target = 'staging')\nWrite-Host \"Deploy to $Target\"\nCopy-Item .\\dist\\* \\\\server\\share\\$Target -Recurse\n",
+            "param(\n    [ValidateSet('staging', 'production')]\n    [string]$Target = 'staging'\n)\n$ErrorActionPreference = 'Stop'\n# 配置先へコピー\nWrite-Host \"Deploy to $Target\"\nGet-ChildItem .\\dist | ForEach-Object { Copy-Item $_.FullName \"\\\\server\\share\\$Target\" -Recurse -Force }\n",
+        ),
+        (
+            "code/scripts/setup.bat",
+            "@echo off\nset APP=keihi\necho Setup %APP%\ncall npm install\n",
+            "@echo off\nsetlocal\nrem 初期設定\nset APP=keihi\nif not exist node_modules (\n  call npm install\n)\necho Setup %APP% done\nendlocal\n",
+        ),
+        (
+            "code/config/app.yaml",
+            "app:\n  name: keihi\n  port: 8080\n",
+            "app:\n  name: keihi\n  port: 8443\n  tls: true  # 社内証明書\n",
+        ),
+        (
+            "code/config/settings.toml",
+            "[approval]\ndays = 3\n",
+            "[approval]\ndays = 5\nnotify = [\"manager\", \"accounting\"]\n",
+        ),
+        (
+            "code/config/app.ini",
+            "[db]\nhost=localhost\nport=5432\n",
+            "; 本番は環境変数で上書き\n[db]\nhost=db.internal\nport=5432\n",
+        ),
+        ("code/web/app.js", "function total(a) {\n  return a.reduce((s, x) => s + x, 0);\n}\n", "export function total(a) {\n  // 空なら 0\n  return a.reduce((s, x) => s + x, 0);\n}\nconst yen = (n) => `${n} 円`;\n"),
+        ("code/web/api.ts", "export interface Item { id: number }\n", "export interface Item {\n  id: number;\n  name?: string;\n}\nexport type Status = 'draft' | 'done';\n"),
+        ("code/web/index.html", "<!DOCTYPE html>\n<html>\n<body>\n<h1>経費</h1>\n</body>\n</html>\n", "<!DOCTYPE html>\n<html lang=\"ja\">\n<body>\n<h1 class=\"title\">経費精算</h1>\n<script src=\"app.js\"></script>\n</body>\n</html>\n"),
+        ("code/web/style.css", "h1 { color: black; }\n", "h1.title {\n  color: #0050a0;\n  font-weight: bold;\n}\n"),
+        ("code/java/Report.java", "public class Report {\n    int total;\n}\n", "package keihi;\n\npublic class Report {\n    private int total;\n    public int getTotal() { return total; }\n}\n"),
+        ("code/csharp/Report.cs", "class Report { }\n", "namespace Keihi;\n\npublic sealed class Report\n{\n    public int Total { get; init; }\n}\n"),
+        ("code/go/main.go", "package main\n\nfunc main() {}\n", "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"経費\")\n}\n"),
+        ("code/rust/lib.rs", "pub fn total(v: &[i32]) -> i32 { v.iter().sum() }\n", "/// 合計\npub fn total(v: &[i32]) -> i64 {\n    v.iter().map(|&x| x as i64).sum()\n}\n"),
+        ("code/c/util.c", "#include <stdio.h>\nint main(void) { return 0; }\n", "#include <stdio.h>\n/* 表示 */\nint main(void) {\n    printf(\"%d\\n\", 42);\n    return 0;\n}\n"),
+        ("code/vb/Module1.vb", "Module Module1\nEnd Module\n", "Module Module1\n    ' 起動\n    Sub Main()\n        Console.WriteLine(\"経費\")\n    End Sub\nEnd Module\n"),
+        ("code/sql/schema.sql", "CREATE TABLE expense (id INT);\n", "-- 経費\nCREATE TABLE expense (\n  id INT PRIMARY KEY,\n  amount INT NOT NULL\n);\nSELECT dept, SUM(amount) FROM expense GROUP BY dept;\n"),
+        ("code/data/sample.json", "{\"name\": \"keihi\"}\n", "{\n  \"name\": \"keihi\",\n  \"version\": 2,\n  \"tags\": [\"a\", \"b\"]\n}\n"),
+        ("code/data/layout.xml", "<root/>\n", "<?xml version=\"1.0\"?>\n<root>\n  <item id=\"1\">経費</item>\n</root>\n"),
+        ("code/build/Makefile", "all:\n\tcc util.c\n", "CC ?= cc\nall: util\nutil: util.c\n\t$(CC) -O2 -o $@ $<\n"),
+        ("code/build/Dockerfile", "FROM alpine\n", "FROM alpine:3.20\nRUN apk add --no-cache git\nCMD [\"sh\"]\n"),
+        ("code/build/CMakeLists.txt", "project(keihi)\n", "cmake_minimum_required(VERSION 3.20)\nproject(keihi CXX)\nadd_executable(calc cpp/calc.cpp)\n"),
+        ("code/scripts/tool.pl", "print \"hi\\n\";\n", "use strict;\n# 表示\nmy $n = 42;\nprint \"n=$n\\n\";\n"),
+        ("code/scripts/task.rb", "puts 'hi'\n", "# 表示\ndef total(a) = a.sum\nputs total([1, 2])\n"),
+        ("code/scripts/run.lua", "print('hi')\n", "-- 表示\nlocal n = 42\nprint('n=' .. n)\n"),
+        ("code/patch/fix.diff", "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n", "--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-a\n+b\n c\n"),
+        ("code/notes/readme.txt", "経費のメモ\n", "経費のメモ（第2版）\n承認は 5 日以内\n"),
+    ]
+}
+
 fn big() -> &'static Big {
     static B: OnceLock<Big> = OnceLock::new();
     git_env();
@@ -478,7 +551,13 @@ fn big() -> &'static Big {
             fi_put(&mut st, &format!("archive/a{:02}/x{:05}.md", i / 1000, i), &format!("# 保管 {}
 ", i));
         }
+        for (path, before, _) in big_code() {
+            fi_put(&mut st, path, before);
+        }
         st.extend_from_slice(b"\ncommit refs/heads/main\ncommitter Tester <tester@example.invalid> 1700000100 +0900\ndata 4\nhead\n");
+        for (path, _, after) in big_code() {
+            fi_put(&mut st, path, after);
+        }
         for i in 0..BIG_MODIFIED {
             fi_put(&mut st, &big_path(i), &format!("# 資料 {}\n\n第2版（変更）\n", i));
         }
@@ -1205,7 +1284,7 @@ fn manual_server() {
     let srv = start_on(18080, false);
     println!("偽 GitLab: http://127.0.0.1:{} プロジェクト {} MR !1（base {} / head {}）", srv.port, PROJECT, &r.base[..8], &r.head[..8]);
     let b = big();
-    println!("大きなプロジェクト {} MR !5：変更ファイル {} 件（base {} / head {}）", BIG_PROJECT, BIG_MODIFIED + BIG_DELETED + BIG_RENAMED + BIG_ADDED, &b.base[..8], &b.head[..8]);
+    println!("大きなプロジェクト {} MR !5：変更ファイル {} 件（base {} / head {}）", BIG_PROJECT, BIG_MODIFIED + big_code().len() + BIG_DELETED + BIG_RENAMED + BIG_ADDED, &b.base[..8], &b.head[..8]);
     TREE_DELAY_MS.store(std::env::var("EMR_MOCK_DELAY_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(0), Ordering::Relaxed);
     let secs: u64 = std::env::var("EMR_MOCK_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(600);
     let mut last = 0;
@@ -1250,12 +1329,12 @@ fn over_ten_thousand_changes() {
     println!("変更ファイル {} 件を {:.1} 秒で取得（フォルダの要求 {} 回）", d.changes.len(), elapsed.as_secs_f64(), trees.len());
 
     // すべての変更ファイル（1000 件で止まらない）。フォルダごと消えた docs/d22・増えた moved/ new/ の中のファイルもすべて入る
-    assert_eq!(d.changes.len(), BIG_MODIFIED + BIG_DELETED + BIG_RENAMED + BIG_ADDED);
+    assert_eq!(d.changes.len(), BIG_MODIFIED + big_code().len() + BIG_DELETED + BIG_RENAMED + BIG_ADDED);
     let count = |f: &dyn Fn(&api::MrChange) -> bool| d.changes.iter().filter(|c| f(c)).count();
     assert_eq!(count(&|c| c.new_file), BIG_ADDED, "追加");
     assert_eq!(count(&|c| c.deleted_file), BIG_DELETED, "削除");
     assert_eq!(count(&|c| c.renamed_file), BIG_RENAMED, "名前変更");
-    assert_eq!(count(&|c| !c.new_file && !c.deleted_file && !c.renamed_file), BIG_MODIFIED, "変更");
+    assert_eq!(count(&|c| !c.new_file && !c.deleted_file && !c.renamed_file), BIG_MODIFIED + big_code().len(), "変更");
     assert!(d.changes.iter().any(|c| c.renamed_file && c.old_path == big_path(11_300) && c.new_path == "moved/f11300.md"));
     assert!(d.changes.iter().any(|c| c.new_path == big_path(10_999) && !c.new_file), "1000 件目より後の変更も入る");
     assert!(d.changes.iter().all(|c| !c.new_path.starts_with("archive/")), "変わらないファイルは入らない");
@@ -1302,6 +1381,7 @@ fn over_ten_thousand_changes() {
     assert!(all.entries.iter().any(|e| e.rel_path == "new" && e.is_dir && e.status == EntryStatus::RightOnly));
     assert!(all.entries.iter().any(|e| e.rel_path == "moved" && e.is_dir && e.status == EntryStatus::RightOnly));
     assert_eq!(all.summary.different, BIG_MODIFIED);
+    // code/（Markdown 以外の見本）は、既定の絞り込み（Markdown のみ）では数えない
     let seen = srv2.seen.lock().unwrap();
     let trees: Vec<_> = seen.iter().filter(|s| s.target.contains("repository/tree")).collect();
     assert!(trees.iter().all(|s| !s.target.contains("recursive=true") && !s.target.contains("archive")), "読まなくてよいフォルダを読んだ");
@@ -1410,7 +1490,7 @@ fn over_ten_thousand_changes_on_old_gitlab() {
     let srv = start(false, 0);
     let c = client(srv.port);
     let d = c.merge_request(BIG_OLD_PROJECT, 5).unwrap();
-    assert_eq!(d.changes.len(), BIG_MODIFIED + BIG_DELETED + BIG_RENAMED + BIG_ADDED);
+    assert_eq!(d.changes.len(), BIG_MODIFIED + big_code().len() + BIG_DELETED + BIG_RENAMED + BIG_ADDED);
     assert_eq!(d.changes.iter().filter(|c| c.renamed_file).count(), BIG_RENAMED);
     let reqs = srv.seen.lock().unwrap().clone();
     assert!(reqs.iter().any(|s| s.target.contains("repository/tree") && s.target.contains("&page=2")), "ページ番号に切り替えていない");

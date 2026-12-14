@@ -4,11 +4,32 @@
   --md-heading: #0f548c;
   --md-list: #8a3707;
   --md-code: #6b2c91;
+  /* コードの色分け（テキスト比較・MR のコード表示）。キーワードは青 */
+  --syn-keyword: #0033cc;
+  --syn-type: #00788a;
+  --syn-string: #a31515;
+  --syn-comment: #2e7d32;
+  --syn-number: #098658;
+  --syn-func: #b35c00;
+  --syn-var: #8a3fa0;
+  --syn-meta: #6e6e6e;
+  --syn-tag: #800000;
+  --syn-attr: #c50f1f;
 }
 :root[data-theme="dark"] {
   --md-heading: #82c7ff;
   --md-list: #faa06b;
   --md-code: #d59dff;
+  --syn-keyword: #6cb6ff;
+  --syn-type: #4ec9b0;
+  --syn-string: #ce9178;
+  --syn-comment: #6a9955;
+  --syn-number: #b5cea8;
+  --syn-func: #dcdcaa;
+  --syn-var: #c586c0;
+  --syn-meta: #9a9a9a;
+  --syn-tag: #569cd6;
+  --syn-attr: #9cdcfe;
 }
 
 .pv-root {
@@ -168,6 +189,7 @@
 .pv-side .emr-del {
   opacity: 0.95;
 }
+
 
 /* Markdown 本文 */
 .pv-root h1,

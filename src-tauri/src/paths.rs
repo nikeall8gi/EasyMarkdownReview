@@ -28,6 +28,12 @@ pub fn reviews_dir() -> PathBuf {
     dir
 }
 
+/// あとから足す、色分け（シンタックス ハイライト）の言語の定義（*.json）を置くフォルダ。
+/// 表示言語の言語パック（langpack.rs の languages）とは別。作らない（開くときに作る）
+pub fn syntax_dir() -> PathBuf {
+    data_dir().join("syntax")
+}
+
 /// 「左側として選択」で記憶したパス
 pub fn select_left_file() -> PathBuf {
     data_dir().join("select_left.txt")

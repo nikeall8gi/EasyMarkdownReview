@@ -1,0 +1,144 @@
+<script lang="ts">
+  /**
+   * 読み取り専用の、軽いテキスト（コード）差分。左右に並べ、変わらない所は畳む。
+   * GitLab のマージリクエストの変更ファイルのプレビューで使う。
+   */
+  import { onDestroy, onMount, untrack } from 'svelte';
+  import { MergeView, goToNextChunk, goToPreviousChunk } from '@codemirror/merge';
+  import { Compartment, EditorState, type Extension } from '@codemirror/state';
+  import { EditorView, lineNumbers } from '@codemirror/view';
+  import { highlightFor, initialLanguage, languageFor } from '../lib/editor/langFor';
+  import { app, type ViewController } from '../lib/state/app.svelte';
+
+  interface Doc {
+    text: string;
+    path: string;
+  }
+  /** whole：変わっていない行も畳まずに全体を出す */
+  /** register：差分の移動（Alt+↓ など）を受け付ける操作を親へ渡す */
+  let { left, right, whole = false, register }: { left: Doc; right: Doc; whole?: boolean; register?: (c: ViewController | null) => void } = $props();
+
+  /** 新しい側（右）で、次・前の差分へカーソルを移して画面に出す */
+  function jump(dir: 1 | -1, from?: 'start' | 'end') {
+    const v = mv?.b;
+    if (!v) return;
+    if (from) v.dispatch({ selection: { anchor: from === 'start' ? 0 : v.state.doc.length } });
+    (dir > 0 ? goToNextChunk : goToPreviousChunk)({ state: v.state, dispatch: (tr) => v.dispatch(tr) });
+  }
+  onMount(() =>
+    register?.({
+      next: () => jump(1),
+      prev: () => jump(-1),
+      first: () => jump(1, 'start'),
+      last: () => jump(-1, 'end'),
+      current: () => mv?.b.dispatch({ effects: EditorView.scrollIntoView(mv.b.state.selection.main.head, { y: 'center' }) }),
+    }),
+  );
+
+  let host: HTMLDivElement;
+  let mv: MergeView | null = null;
+
+  const langComp = new Compartment();
+  const hlComp = new Compartment();
+
+  function exts(path: string) {
+    const lang = initialLanguage(path, app.settings.syntaxMap);
+    return [
+      lineNumbers(),
+      EditorState.readOnly.of(true),
+      EditorView.editable.of(false),
+      app.settings.wordWrap ? EditorView.lineWrapping : [],
+      langComp.of(lang),
+      hlComp.of(highlightFor(app.settings.syntaxHighlight, lang)),
+    ];
+  }
+
+  function setLang(view: EditorView, lang: Extension) {
+    view.dispatch({ effects: [langComp.reconfigure(lang), hlComp.reconfigure(highlightFor(app.settings.syntaxHighlight, lang))] });
+  }
+
+  function build() {
+    mv?.destroy();
+    mv = new MergeView({
+      a: { doc: left.text, extensions: exts(left.path) },
+      b: { doc: right.text, extensions: exts(right.path) },
+      parent: host,
+      highlightChanges: app.settings.inlineDiff,
+      gutter: true,
+      collapseUnchanged: whole ? undefined : { margin: 3, minSize: 8 },
+    });
+    const built = mv;
+    void languageFor(left.path, app.settings.syntaxMap).then((l) => mv === built && setLang(built.a, l));
+    void languageFor(right.path, app.settings.syntaxMap).then((l) => mv === built && setLang(built.b, l));
+  }
+
+  $effect(() => {
+    void left;
+    void right;
+    void app.settings.wordWrap;
+    void app.settings.syntaxHighlight;
+    void app.settings.inlineDiff;
+    void app.settings.syntaxMap;
+    void whole;
+    if (host) untrack(build);
+  });
+
+  onDestroy(() => {
+    register?.(null);
+    mv?.destroy();
+    mv = null;
+  });
+</script>
+
+<div class="cdv" bind:this={host} style="--code-size: {(app.settings.codeFontSize * app.codeZoom) / 100}px"></div>
+
+<style>
+  .cdv {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: var(--bg1);
+  }
+  .cdv :global(.cm-mergeView) {
+    height: 100%;
+    overflow-y: auto;
+  }
+  .cdv :global(.cm-editor) {
+    font-size: var(--code-size);
+    background: var(--bg1);
+    color: var(--fg1);
+  }
+  .cdv :global(.cm-scroller) {
+    font-family: var(--code-font);
+    line-height: 1.55;
+  }
+  .cdv :global(.cm-gutters) {
+    background: var(--bg2);
+    color: var(--fg4);
+    border-right: 1px solid var(--stroke2);
+  }
+  .cdv :global(.cm-merge-a) {
+    border-right: 2px solid var(--stroke1);
+  }
+  /* テキスト比較と同じ配色：差分=黄 */
+  .cdv :global(.cm-changedLine) {
+    background: var(--diff-line) !important;
+  }
+  .cdv :global(.cm-changedText) {
+    background: var(--diff-text) !important;
+    border-radius: 2px;
+  }
+  .cdv :global(.cm-mergeSpacer) {
+    background: var(--diff-empty) !important;
+  }
+  .cdv :global(.cm-changedLineGutter) {
+    background: #e8b400 !important;
+  }
+  .cdv :global(.cm-deletedLineGutter) {
+    background: var(--chg) !important;
+  }
+  .cdv :global(.cm-collapsedLines) {
+    background: var(--bg3);
+    color: var(--fg3);
+  }
+</style>

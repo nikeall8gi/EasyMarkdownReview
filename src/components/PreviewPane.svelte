@@ -44,7 +44,8 @@
   import { i18n, tl } from '../lib/i18n.svelte';
 
   interface Props {
-    mode: 'single' | 'side' | 'inline';
+    /** new：新のみ（新しい文書だけを表示し、変わった字句に印を付ける。消えた文字は出さない） */
+    mode: 'single' | 'side' | 'inline' | 'new';
     left?: DocInput | null;
     right?: DocInput | null;
     single?: DocInput | null;
@@ -99,7 +100,7 @@
   let rendered = false;
   let headings = $state<Heading[]>([]);
   let tocOpen = $state(false);
-  let renderedMode = $state<'single' | 'side' | 'inline'>('single');
+  let renderedMode = $state<'single' | 'side' | 'inline' | 'new'>('single');
 
   // ---------------------------------------------------------------- 並列表示の左右の幅（境界をドラッグで変更）
   let liveSplit = $state<number | null>(null);
@@ -244,10 +245,16 @@
         }
         frag.append(grid);
       } else {
+        // new：新のみ（削除は出さず、新しい文書の変わった字句に印を付ける）
+        const newOnly = effMode === 'new';
         const col = el('div', 'pv-col pv-inline');
         let gap: HTMLElement | null = null;
         let gapN = 0;
         for (const row of rows) {
+          if (newOnly && row.status === 'removed') {
+            s.removed++;
+            continue;
+          }
           if (row.status === 'same') {
             if (!gap) {
               gap = el('div', 'pv-gap');
@@ -260,7 +267,10 @@
           if (row.status === 'same') node = wrap(row.right!, 'right', 'same');
           else if (row.status === 'added') node = wrap(row.right!, 'right', 'added');
           else if (row.status === 'removed') node = wrap(row.left!, 'left', 'removed');
-          else {
+          else if (newOnly) {
+            markRow(row, 'side');
+            node = wrap(row.right!, 'right', 'modified');
+          } else {
             markRow(row, 'inline');
             node = wrap(row.right!, 'right', 'modified');
             if (row.left!.mermaid !== null && row.right!.mermaid !== null) {
@@ -876,7 +886,7 @@
   {#if renderedMode !== 'single'}
     <div class="pv-legend">
       <span class="lg"><span class="sw ins">{tl('追加')}</span>{tl('下線')}</span>
-      <span class="lg"><span class="sw del">{tl('削除')}</span>{tl('取消線')}</span>
+      {#if renderedMode !== 'new'}<span class="lg"><span class="sw del">{tl('削除')}</span>{tl('取消線')}</span>{/if}
       <span class="lg"><span class="bar"></span>{tl('変更のある段落')}</span>
       {#if mmChanged}
         <span class="lg-group" title={tl('Mermaid 図の差分の印。図の中の文字も、追加は下線・削除は取消線で示します')}>

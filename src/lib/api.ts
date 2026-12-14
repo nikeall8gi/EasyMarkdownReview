@@ -101,6 +101,10 @@ export const api = {
   openExternal: (url: string) => invoke<boolean>('open_external', { url }),
   networkStatus: () => invoke<NetworkStatus>('network_status'),
   revealInExplorer: (path: string) => invoke<void>('reveal_in_explorer', { path }),
+  /** あとから足した言語の定義（言語の定義フォルダの *.json） */
+  userLanguages: () => invoke<{ file: string; text: string }[]>('user_languages'),
+  /** 色分けの言語の定義フォルダを作って開く。フォルダのパスを返す */
+  openSyntaxDir: () => invoke<string>('open_syntax_dir'),
   integrationStatus: () => invoke<IntegrationStatus>('integration_status'),
   setContextMenu: (enabled: boolean) => invoke<IntegrationStatus>('set_context_menu', { enabled }),
   setStartMenu: (enabled: boolean) => invoke<IntegrationStatus>('set_start_menu', { enabled }),
@@ -141,6 +145,8 @@ export const api = {
   gitlabAllCommits: (project: string, page: number) =>
     invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_all_commits', { project, page }),
   gitlabReadFile: (project: string, sha: string, path: string) => invoke<TextDoc>('gitlab_read_file', { project, sha, path }),
+  /** 複数のファイル（比較の左右など）をまとめて取得する。Git ならまとめて 1〜2 回の受け取りで済む */
+  gitlabReadFiles: (project: string, items: [sha: string, path: string][]) => invoke<TextDoc[]>('gitlab_read_files', { project, items }),
   gitlabMergeRequests: (project: string, state: string, search: string) =>
     invoke<GitLabMergeRequest[]>('gitlab_merge_requests', { project, state, search }),
   /** op：中止に使う取得の番号（gitlabJob.ts の newOp） */

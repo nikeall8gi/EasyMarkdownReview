@@ -5,7 +5,7 @@
 import { basename, parseGitlabDocPath } from './api';
 import { isMarkdownName } from './fileFilter';
 
-type View = 'text' | 'side' | 'inline';
+type View = 'text' | 'side' | 'inline' | 'new';
 
 /** Markdown の文書か（GitLab のファイルはリポジトリ内のパスで判定。無い側は Markdown とみなす） */
 export function isMarkdownDoc(d: { path: string } | null): boolean {
@@ -13,7 +13,7 @@ export function isMarkdownDoc(d: { path: string } | null): boolean {
   return isMarkdownName(basename(parseGitlabDocPath(d.path)?.filePath ?? d.path));
 }
 
-export function initialCompareView(want: View, left: { path: string } | null, right: { path: string } | null): { view: View; lastPane?: 'side' | 'inline' } {
+export function initialCompareView(want: View, left: { path: string } | null, right: { path: string } | null): { view: View; lastPane?: 'side' | 'inline' | 'new' } {
   if (isMarkdownDoc(left) && isMarkdownDoc(right)) return { view: want };
   return want === 'text' ? { view: 'text' } : { view: 'text', lastPane: want };
 }

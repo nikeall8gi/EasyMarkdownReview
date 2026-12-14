@@ -247,6 +247,13 @@ pub fn resolve_compare(paths: &[String], selected_left: Option<String>) -> (Vec<
     }
 }
 
+/// この起動要求を、起動中のウィンドウへ渡さず新しいウィンドウで開くか。
+/// ファイル・フォルダを渡されたとき（右クリックの「プレビュー」「比較」など）だけ、設定に従う。
+/// 何も渡されない起動と右側待ちは、起動中のウィンドウへ渡す（右側待ちは続けて選ぶファイルと組にするため）
+pub fn opens_new_window(req: &LaunchRequest, new_window_setting: bool) -> bool {
+    new_window_setting && !matches!(req.kind, LaunchKind::None | LaunchKind::WaitRight)
+}
+
 /// Tauri 起動前の処理
 pub fn pre_launch(args: &[String]) -> PreAction {
     let cwd = std::env::current_dir().unwrap_or_default();
@@ -294,6 +301,18 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn new_window_only_for_files_and_when_enabled() {
+        let req = |kind| LaunchRequest { kind, paths: vec!["a.md".into()] };
+        for k in [LaunchKind::Preview, LaunchKind::Compare, LaunchKind::FolderCompare, LaunchKind::OpenFolder] {
+            assert!(opens_new_window(&req(k.clone()), true), "{k:?}");
+            assert!(!opens_new_window(&req(k), false));
+        }
+        // 何も渡されない起動・右側待ちは、起動中のウィンドウへ
+        assert!(!opens_new_window(&LaunchRequest::default(), true));
+        assert!(!opens_new_window(&req(LaunchKind::WaitRight), true));
     }
 
     #[test]

@@ -42,6 +42,15 @@ export function extOf(name: string): string {
   return i > 0 ? base.slice(i + 1).toLowerCase() : '';
 }
 
+/**
+ * パスからファイル名だけを取る。GitLab の文書名に付く版の印（「util.c@4ade4434」の @ 以降・「（なし）」）は外す。
+ * 印が残ると拡張子を「c@4ade4434」と読んでしまう
+ */
+export function docFileName(path: string): string {
+  const name = path.split(/[\\/:]/).pop() ?? path;
+  return name.replace(/@[0-9a-f]{6,40}$/i, '').replace(/（なし）$/, '');
+}
+
 export const isMarkdownName = (name: string) => MARKDOWN_EXTS.includes(extOf(name));
 
 /** 拡張子の条件に合うファイルか */

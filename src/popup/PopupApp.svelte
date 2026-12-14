@@ -21,7 +21,7 @@
   let st = $state<PopupState | null>(null);
   /** メインのウィンドウで画面中央に表示している行（スクロール連動がオンのとき追従する） */
   let follow = $state<FollowLines | null>(null);
-  let localMode = $state<'side' | 'inline' | null>(null);
+  let localMode = $state<'side' | 'inline' | 'new' | null>(null);
   let zoom = $state(100);
   let selected = $state<string | null>(null);
   let dialog = $state<CommentAnchor | null>(null);
@@ -86,7 +86,7 @@
     const l = k.toLowerCase();
     if (l === 'f') return (done(), openFind());
     if (l === 'm') return (done(), commentHere());
-    if (st?.compare && (l === '2' || l === '3')) return (done(), (localMode = l === '2' ? 'side' : 'inline'));
+    if (st?.compare && (l === '2' || l === '3' || l === '4')) return (done(), (localMode = l === '2' ? 'side' : l === '3' ? 'inline' : 'new'));
   }
 
   function openFind() {
@@ -143,6 +143,7 @@
       <div class="seg" role="radiogroup" aria-label={tl('表示切替')}>
         <button class:on={mode === 'side'} role="radio" aria-checked={mode === 'side'} onclick={() => (localMode = 'side')}><Icon name="columns" size={16} />{tl('並列')}</button>
         <button class:on={mode === 'inline'} role="radio" aria-checked={mode === 'inline'} onclick={() => (localMode = 'inline')}><Icon name="strike" size={16} />{tl('見え消し')}</button>
+        <button class:on={mode === 'new'} role="radio" aria-checked={mode === 'new'} onclick={() => (localMode = 'new')}><Icon name="fileMd" size={16} />{tl('新のみ')}</button>
       </div>
       <label class="chk" title={tl('変更のないブロックを畳み、差分のある箇所だけを表示します')}>
         <input type="checkbox" bind:checked={diffOnly} />{tl('差分箇所のみ')}

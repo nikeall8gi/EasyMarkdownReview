@@ -341,6 +341,22 @@ fn folder_compare_by_git_listing() {
     let lists = git::stored().into_iter().find(|x| x.project == PROJECT).unwrap();
     let objects = run(&tmp, &["--git-dir", tmp.join("git").join(&lists.id).to_str().unwrap(), "cat-file", "--batch-all-objects", "--batch-check"]);
     assert_eq!(objects.matches(" blob ").count(), 1, "開いたファイルの中身だけ");
+    // 比較の左右をまとめて受け取る。追加されたファイルの反対側（NULL_SHA）は空。2 回目は通信しない
+    let items = vec![(left.clone(), "同じ/a.md".to_string()), (right.clone(), "同じ/a.md".to_string()), (api::NULL_SHA.to_string(), "増えた/c.md".to_string()), (right.clone(), "増えた/c.md".to_string())];
+    let docs = client().read_files(PROJECT, &items).unwrap();
+    assert_eq!(docs.iter().map(|d| d.text.as_str()).collect::<Vec<_>>(), vec!["same", "same", "", "new"]);
+    assert!(take().iter().all(|x| x.0.contains(".git/")));
+    assert_eq!(client().read_files(PROJECT, &items).unwrap().len(), 4);
+    assert!(take().is_empty());
+    // 中身の違う 2 つのファイル：まとめれば Git の受け取りは 1 回（1 つずつなら 2 回）
+    let pair = vec![(left.clone(), "資料/章001/節 0.md".to_string()), (right.clone(), "資料/章001/節 0.md".to_string())];
+    assert_eq!(client().read_files(PROJECT, &pair).unwrap().iter().map(|d| d.text.as_str()).collect::<Vec<_>>(), vec!["本文 1-0", "変更後"]);
+    let batch = take();
+    client().read_file(PROJECT, &left, "資料/章002/節 0.md").unwrap();
+    client().read_file(PROJECT, &left, "資料/章003/節 0.md").unwrap();
+    let singles = take();
+    assert_eq!(batch.len() * 2, singles.len(), "{batch:?} / {singles:?}");
+    assert_eq!(client().read_files(PROJECT, &[(right.clone(), "増えた/無い.md".to_string())]).unwrap_err().status, Some(404));
     // ブランチの流れ：コミットだけを、別の保存先に受け取る
     let g = client().all_commits(PROJECT, 1).unwrap();
     assert_eq!(g.commits.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec![copied.as_str(), right.as_str(), left.as_str()]);

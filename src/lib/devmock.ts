@@ -154,8 +154,16 @@ function glStatus() {
   const url = String(settings.gitlabUrl ?? '').trim();
   return { url, configured: !!url, approved: glApproved, tokenSaved: glToken, loggedIn: !!glLogin, loginUser: glLogin, error: url ? '' : 'GitLab の URL を設定してください' };
 }
+/** MR の変更ファイルにある、Markdown 以外のコード（色分けの確認用）。[変更前, 変更後] */
+const GL_CODE: Record<string, [string, string]> = {
+  'tools/report.py': ['import csv\n\n\ndef total(rows):\n    s = 0\n    for r in rows:\n        s += int(r["amount"])\n    return s\n', 'import csv\nfrom collections import defaultdict\n\n\ndef total(rows, by="dept"):\n    s = defaultdict(int)  # 部門ごと\n    for r in rows:\n        s[r[by]] += int(r["amount"])\n    return dict(s)\n'],
+  'tools/setup.bat': ['@echo off\nset APP=keihi\necho Setup %APP%\n', '@echo off\nsetlocal\nrem 初期設定\nset APP=keihi\nif not exist node_modules (\n  call npm install\n)\necho Setup %APP% done\n'],
+};
+const isGlCode = (p: string) => p in GL_CODE;
+
 function glText(sha: string, path: string): string {
   if (sha.startsWith('0000000')) return '';
+  if (isGlCode(path)) return GL_CODE[path][sha === SHA.v3 ? 1 : 0];
   if (!path.endsWith('.md')) return 'binary';
   if (sha === SHA.v1) return OLD;
   if (sha === SHA.v2) return NEW;
@@ -202,6 +210,9 @@ function glCount(cmd: string, a: Record<string, unknown>): number {
       return full(a.gitRef) ? once(`tree|${a.gitRef}|${a.path}`) : 1;
     case 'gitlab_read_file':
       return once(`file|${a.sha}|${a.path}`);
+    case 'gitlab_read_files':
+      // Git でまとめて受け取る：まだ受け取っていないファイルがあっても 1 回
+      return Math.min(1, (a.items as [string, string][]).reduce((n, [sha, path]) => n + once(`file|${sha}|${path}`), 0));
     case 'gitlab_merge_request':
       return 2;
     case 'gitlab_open_mr':
@@ -243,7 +254,7 @@ function manyChanges(n: number) {
   });
 }
 async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
-  const net = ['gitlab_check', 'gitlab_projects', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_open_mr', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
+  const net = ['gitlab_check', 'gitlab_projects', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_read_files', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_open_mr', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
   if (net.includes(cmd)) {
     if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
     if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
@@ -251,7 +262,7 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       if (!window.confirm(`GitLab への接続の確認（開発用の模擬）\n${glStatus().url}`)) throw new Error('GitLab への接続を許可しなかったため、取得しませんでした');
       glApproved = true;
     }
-    await glRequests(glCount(cmd, a));
+    if (!a.counted) await glRequests(glCount(cmd, a));
   }
   const commits = [
     { id: SHA.v3, shortId: '33333333', title: '承認期間を2営業日に変更', authorName: '佐藤 花子', committedDate: '2026-12-03T10:00:00+09:00', parentIds: [SHA.v2] },
@@ -316,12 +327,14 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       return { commits, hasMore: false };
     case 'gitlab_all_commits':
       return { commits, hasMore: false };
+    case 'gitlab_read_files':
+      return Promise.all((a.items as [string, string][]).map(([sha, path]) => mockGitLab('gitlab_read_file', { project: a.project, sha, path, counted: true })));
     case 'gitlab_read_file': {
       const path = String(a.path);
       const sha = String(a.sha);
       const text = glText(sha, path);
       const name = path.split('/').pop()!;
-      return { path: `gitlab:${sha}:${a.project}:${path}`, name: sha.startsWith('0000000') ? `${name}（なし）` : `${name}@${sha.slice(0, 8)}`, text, encoding: 'UTF-8', bom: false, eol: 'LF', size: text.length, modified: 0, readonly: true, binary: !path.endsWith('.md') };
+      return { path: `gitlab:${sha}:${a.project}:${path}`, name: sha.startsWith('0000000') ? `${name}（なし）` : `${name}@${sha.slice(0, 8)}`, text, encoding: 'UTF-8', bom: false, eol: 'LF', size: text.length, modified: 0, readonly: true, binary: !path.endsWith('.md') && !isGlCode(path) };
     }
     case 'gitlab_merge_requests':
       // 本物と同じく、状態（opened・merged・all）で絞る
@@ -372,6 +385,8 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
           { oldPath: 'docs/旧資料.md', newPath: 'docs/旧資料.md', newFile: false, renamedFile: false, deletedFile: true },
           { oldPath: 'docs/設計/設計.md', newPath: 'docs/設計/基本設計書.md', newFile: false, renamedFile: true, deletedFile: false },
           { oldPath: 'docs/img.png', newPath: 'docs/img.png', newFile: false, renamedFile: false, deletedFile: false },
+          { oldPath: 'tools/report.py', newPath: 'tools/report.py', newFile: false, renamedFile: false, deletedFile: false },
+          { oldPath: 'tools/setup.bat', newPath: 'tools/setup.bat', newFile: false, renamedFile: false, deletedFile: false },
         ],
       };
     case 'gitlab_open_mr':
@@ -621,6 +636,10 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
       return 'C:\\Docs\\language.json';
     case 'set_ui_language':
     case 'open_languages_dir':
+    case 'user_languages':
+      return [];
+    case 'open_syntax_dir':
+      return 'C:\\Users\\demo\\AppData\\Local\\EasyMarkdownReview\\syntax';
     case 'reveal_in_explorer':
     case 'write_log':
     case 'open_log':

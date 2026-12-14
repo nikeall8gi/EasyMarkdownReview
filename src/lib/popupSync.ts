@@ -13,7 +13,7 @@ export interface PopupState {
   title: string;
   /** 比較タブなら true（並列／見え消しを切り替えられる） */
   compare: boolean;
-  mode: 'single' | 'side' | 'inline';
+  mode: 'single' | 'side' | 'inline' | 'new';
   left: DocInput | null;
   right: DocInput | null;
   single: DocInput | null;

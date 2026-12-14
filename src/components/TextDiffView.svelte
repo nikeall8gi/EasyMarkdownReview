@@ -36,9 +36,10 @@
     closeSearchPanel,
     searchPanelOpen,
   } from '@codemirror/search';
-  import { app, dictItem, type CompareTab, type FindQuery, type ViewController } from '../lib/state/app.svelte';
+  import { app, dictItem, type CompareTab, type DocState, type FindQuery, type ViewController } from '../lib/state/app.svelte';
   import { chooseDiffConfig } from '../lib/diff/lineDiff';
-  import { mdLanguage, mdHighlight } from '../lib/editor/mdmode';
+  import { highlightFor, initialLanguage, languageFor } from '../lib/editor/langFor';
+  import { indentExtensions } from '../lib/editor/indent';
   import type { CommentAnchor, ReviewComment } from '../lib/types';
   import Icon from './Icon.svelte';
   import { dragSplitX } from '../lib/splitDrag';
@@ -102,6 +103,18 @@
   let viewport = $state({ top: 0, h: 100 });
   let rafId = 0;
   let syncTimer: Record<string, ReturnType<typeof setTimeout>> = {};
+  /** 各エディタを作ったときの文書。左右入れ替え・再読み込みの後も、編集内容は元の文書へ戻す */
+  let builtDocs: { left: DocState | null; right: DocState | null } = { left: null, right: null };
+
+  /** エディタの内容を、そのエディタを作った文書へ反映する（変わっていなければ何もしない） */
+  function flushSide(side: 'left' | 'right', view: EditorView) {
+    const d = builtDocs[side];
+    if (!d || !app.settings.editMode) return;
+    const s = view.state.doc.toString();
+    if (s === d.text) return;
+    d.text = s;
+    d.dirty = s !== d.saved;
+  }
 
   const roComp = new Compartment();
   const wrapComp = new Compartment();
@@ -109,6 +122,28 @@
   const eolComp = new Compartment();
   const lnComp = new Compartment();
   const hlComp = new Compartment();
+  const langComp = new Compartment();
+  /** 左右の今の言語（色分けの見た目を選ぶのに使う） */
+  let curLang: { left: Extension; right: Extension } = { left: [], right: [] };
+
+  function docName(side: 'left' | 'right'): string {
+    const d = tab[side];
+    return d?.name || d?.path || '';
+  }
+
+  /** 拡張子に合う言語を読み込み、左右に入れる（作り直したあとに届いた古い結果は捨てる） */
+  function applyLanguages() {
+    const built = mv;
+    if (!built) return;
+    const map = app.settings.syntaxMap;
+    for (const [v, side] of [[built.a, 'left'], [built.b, 'right']] as const) {
+      void languageFor(docName(side), map).then((lang) => {
+        if (mv !== built || lang === curLang[side]) return;
+        curLang[side] = lang;
+        v.dispatch({ effects: [langComp.reconfigure(lang), hlComp.reconfigure(highlightFor(app.settings.syntaxHighlight, lang))] });
+      });
+    }
+  }
 
   // ---------------------------------------------------------------- 改行の表示（表示 → 改行を表示）
   class EolWidget extends WidgetType {
@@ -391,19 +426,20 @@
       wrapComp.of(app.settings.wordWrap ? EditorView.lineWrapping : []),
       wsComp.of(app.settings.showWhitespace ? highlightWhitespace() : []),
       eolComp.of(eolExt(side)),
-      mdLanguage,
-      hlComp.of(app.settings.syntaxHighlight ? mdHighlight : []),
+      langComp.of(curLang[side]),
+      hlComp.of(highlightFor(app.settings.syntaxHighlight, curLang[side])),
       search({ top: true, createPanel: hiddenPanel }),
       currentField,
       commentField,
       commentLineDeco,
+      indentExtensions(),
       keymap.of([...historyKeymap, ...defaultKeymap.filter((k) => !/^(Alt|Shift-Alt|Mod-Alt)-/.test(k.key ?? ''))]),
       EditorView.updateListener.of((u) => {
         if (u.focusChanged && u.view.hasFocus) lastFocused = u.view;
         if (u.docChanged) {
           const view = u.view;
           clearTimeout(syncTimer[side]);
-          syncTimer[side] = setTimeout(() => app.setDocText(tab.id, side, view.state.doc.toString()), 250);
+          syncTimer[side] = setTimeout(() => flushSide(side, view), 250);
         }
         if (u.selectionSet && u.view.hasFocus && !u.docChanged) {
           syncCurrentFromCursor(u.view);
@@ -438,11 +474,12 @@
     // 編集中の内容を失わないよう、作り直す前に状態へ反映
     if (mv && app.settings.editMode) {
       for (const k of Object.keys(syncTimer)) clearTimeout(syncTimer[k]);
-      app.setDocText(tab.id, 'left', mv.a.state.doc.toString());
-      app.setDocText(tab.id, 'right', mv.b.state.doc.toString());
+      flushSide('left', mv.a);
+      flushSide('right', mv.b);
     }
     mv?.destroy();
     mv = null;
+    builtDocs = { left: null, right: null };
     current = -1;
     builtWidth = host?.clientWidth ?? 0;
     if (!tab.left || !tab.right) return;
@@ -451,6 +488,8 @@
       builtWidth = 0;
       return;
     }
+    builtDocs = { left: tab.left, right: tab.right };
+    curLang = { left: initialLanguage(docName('left'), app.settings.syntaxMap), right: initialLanguage(docName('right'), app.settings.syntaxMap) };
     mv = new MergeView({
       a: { doc: tab.left.text, extensions: extensions('left') },
       b: { doc: tab.right.text, extensions: extensions('right') },
@@ -460,6 +499,7 @@
       collapseUnchanged: app.settings.collapseUnchanged ? { margin: app.settings.diffContext, minSize: Math.max(4, app.settings.diffContext * 2 + 1) } : undefined,
       diffConfig: diffConfig(),
     });
+    applyLanguages();
     mv.a.dom.dataset.dropSide = 'left';
     mv.b.dom.dataset.dropSide = 'right';
     mv.dom.addEventListener('scroll', scheduleMeasure, { passive: true });
@@ -871,8 +911,8 @@
     for (const k of Object.keys(syncTimer)) clearTimeout(syncTimer[k]);
     // 編集中の内容を確実に状態へ反映
     if (mv && app.settings.editMode) {
-      app.setDocText(tab.id, 'left', mv.a.state.doc.toString());
-      app.setDocText(tab.id, 'right', mv.b.state.doc.toString());
+      flushSide('left', mv.a);
+      flushSide('right', mv.b);
     }
     mv?.destroy();
     mv = null;
@@ -912,13 +952,19 @@
           effects: [
             wsComp.reconfigure(ws ? highlightWhitespace() : []),
             lnComp.reconfigure(ln ? lineNumbers() : []),
-            hlComp.reconfigure(hl ? mdHighlight : []),
+            hlComp.reconfigure(highlightFor(hl, curLang[side])),
             eolComp.reconfigure(eolExt(side)),
           ],
         });
       }
       scheduleMeasure();
     });
+  });
+
+  // 拡張子の割り当てを変えたら、言語を選び直す
+  $effect(() => {
+    void app.settings.syntaxMap;
+    untrack(applyLanguages);
   });
 
   $effect(() => {

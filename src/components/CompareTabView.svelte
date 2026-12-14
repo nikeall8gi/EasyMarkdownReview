@@ -109,6 +109,7 @@
             <div class="seg" role="radiogroup" aria-label={tl('プレビュー差分の表示')}>
               <button class:on={tab.view === 'side'} role="radio" aria-checked={tab.view === 'side'} title={tl('左右に並べて比較 (Ctrl+2)')} onclick={() => (tab.view = 'side')}><Icon name="columns" size={14} />{tl('並列')}</button>
               <button class:on={tab.view === 'inline'} role="radio" aria-checked={tab.view === 'inline'} title={tl('削除を取消線・追加を下線で 1 枚に表示 (Ctrl+3)')} onclick={() => (tab.view = 'inline')}><Icon name="strike" size={14} />{tl('見え消し')}</button>
+              <button class:on={tab.view === 'new'} role="radio" aria-checked={tab.view === 'new'} title={tl('新しい文書だけを表示し、変わった字句に印を付ける (Ctrl+4)')} onclick={() => (tab.view = 'new')}><Icon name="fileMd" size={14} />{tl('新のみ')}</button>
             </div>
             <label class="chk" title={tl('変更のないブロックを畳み、差分のある箇所だけを表示します')}>
               <input type="checkbox" checked={app.settings.diffPaneDiffOnly} onchange={(e) => app.update('diffPaneDiffOnly', e.currentTarget.checked)} /><span>{tl('差分箇所のみ')}</span>
@@ -124,7 +125,7 @@
           </div>
           <div class="pane-body">
       <PreviewPane
-        mode={tab.view === "inline" ? "inline" : "side"}
+        mode={tab.view === 'inline' || tab.view === 'new' ? tab.view : 'side'}
         split={app.settings.previewSplitRatio}
         onSplit={(r) => app.update('previewSplitRatio', r)}
         left={tab.left}

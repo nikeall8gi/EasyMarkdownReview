@@ -1,0 +1,20 @@
+{
+  "_説明": "名前を「○○.json」に変えると、次に開いた比較から色分けに使われます。_ で始まる項目は読みません",
+  "name": "見本の言語",
+  "extensions": ["sample", "smp"],
+  "filenames": ["SAMPLEFILE"],
+  "ignoreCase": false,
+  "keywords": ["if", "else", "for", "while", "return", "function"],
+  "types": ["int", "string", "bool"],
+  "builtins": ["print", "len"],
+  "constants": ["true", "false", "null"],
+  "lineComment": ["//", "#"],
+  "blockComment": [["/*", "*/"]],
+  "strings": ["\"", "'"],
+  "escape": "\\",
+  "numbers": true,
+  "patterns": [
+    { "_説明": "正規表現で色を付ける。token は keyword・type・builtin・atom・string・comment・number・variable・meta・operator・tag・attribute のどれか", "match": "\\$[A-Za-z_]\\w*", "token": "variable" },
+    { "match": "@\\w+", "token": "meta" }
+  ]
+}
