@@ -55,6 +55,9 @@
     [
       ['Ctrl + M', tl('コメントを追加（カーソル位置）')],
       ['Ctrl + Shift + E', tl('コメント一覧を Markdown で書き出し')],
+      [tl('Ctrl / Shift + クリック'), tl('コメントを複数選択（一覧）')],
+      ['Ctrl + A', tl('コメントをすべて選択（一覧）')],
+      ['Delete', tl('選んだコメントを削除（一覧）')],
       ['Ctrl + F', tl('検索（ダイアログ）')],
       ['F3 / Shift + F3', tl('次を検索 / 前を検索')],
       ['Ctrl + H / Ctrl + R', tl('置換（編集モード）')],
@@ -109,6 +112,8 @@
       icon: 'comment',
       items: [
         [tl('前回の指摘が直ったか確かめたい'), tl('旧と新を比較し、一覧の取り込みボタンで前回の md を読み込む')],
+        [tl('コメントをまとめて対応済みにしたい'), tl('一覧で Ctrl か Shift を押しながら選び、上の ✓ を押す')],
+        [tl('選んだコメントだけ書き出したい'), tl('複数選んで右クリック →［選んだコメントを Markdown で書き出し］')],
         [tl('全文書の指摘を 1 つの表にまとめたい'), tl('ツールの［レビュー結果の一覧表］で集めて、CSV に出力')],
         [tl('表記ゆれを見つけたい'), tl('コメント一覧の［表記チェック］、押すとその文字へ移動')],
         [tl('リンクや画像の切れを見つけたい'), tl('［表記チェック］にリンク切れも出る、ファイルと見出しを確かめる')],
@@ -437,6 +442,7 @@
           <div class="tip card"><Icon name="save" size={20} /><div><span class="ttl">{tl('自動で保存')}</span><span>{tl('同じファイルを開くと復元（この PC の中だけ）')}</span></div></div>
           <div class="tip card"><Icon name="user" size={20} /><div><span class="ttl">{tl('記入者名')}</span><span>{tl('既定は Windows のログイン名')}</span></div></div>
           <div class="tip card"><Icon name="import" size={20} /><div><span class="ttl">{tl('過去の指摘を取り込む')}</span><span>{tl('書き出した md を一覧の')} <span class="ii"><Icon name="import" size={12} /></span> {tl('から読み戻す')}</span></div></div>
+          <div class="tip card"><Icon name="check" size={20} /><div><span class="ttl">{tl('まとめて操作')}</span><span><kbd>Ctrl</kbd>・<kbd>Shift</kbd>{tl('+クリックで選び、対応済み・書き出し・削除')}</span></div></div>
           <div class="tip card"><Icon name="table" size={20} /><div><span class="ttl">{tl('一覧表にまとめる')}</span><span>{tl('全文書の指摘を一覧の')} <span class="ii"><Icon name="table" size={12} /></span> {tl('から表にし CSV に出力')}</span></div></div>
           <div class="tip card"><Icon name="notation" size={20} /><div><span class="ttl">{tl('表記チェック')}</span><span>{tl('表記ゆれ・文体・長い文・リンク切れを見つけてコメントに')}</span></div></div>
           <div class="tip card"><Icon name="tag" size={20} /><div><span class="ttl">{tl('分類は自由に')}</span><span>{tl('名前と色は設定で変えられる')}</span></div></div>

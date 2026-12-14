@@ -1794,8 +1794,27 @@ class AppState {
   }
 
   deleteComment(t: DocTab, id: string) {
-    const i = t.comments.findIndex((c) => c.id === id);
-    if (i >= 0) t.comments.splice(i, 1);
+    this.deleteComments(t, [id]);
+  }
+
+  /** まとめて削除（一覧で複数選んだとき） */
+  deleteComments(t: DocTab, ids: readonly string[]) {
+    const s = new Set(ids);
+    for (let i = t.comments.length - 1; i >= 0; i--) if (s.has(t.comments[i].id)) t.comments.splice(i, 1);
+    if (this.selectedCommentId && s.has(this.selectedCommentId)) this.selectedCommentId = null;
+    this.saveReviewSoon(t);
+  }
+
+  /** まとめて対応済み・未対応にする */
+  setCommentsStatus(t: DocTab, ids: readonly string[], status: 'open' | 'done') {
+    const s = new Set(ids);
+    const now = new Date().toISOString();
+    for (const c of t.comments) {
+      if (s.has(c.id) && c.status !== status) {
+        c.status = status;
+        c.updatedAt = now;
+      }
+    }
     this.saveReviewSoon(t);
   }
 
@@ -1927,8 +1946,11 @@ class AppState {
       this.toast(String(e), 'error');
     }
   }
-  async exportComments(t: DocTab, toClipboard = false) {
-    const md = buildCommentsMarkdown($state.snapshot(t.comments) as ReviewComment[], {
+  /** コメントを Markdown で書き出す。ids を渡すと、そのコメントだけ */
+  async exportComments(t: DocTab, toClipboard = false, ids?: readonly string[]) {
+    const s = ids ? new Set(ids) : null;
+    const all = $state.snapshot(t.comments) as ReviewComment[];
+    const md = buildCommentsMarkdown(s ? all.filter((c) => s.has(c.id)) : all, {
       title: t.title,
       leftPath: t.kind === 'compare' && t.left ? displayPath(t.left.path) : undefined,
       rightPath: t.kind === 'compare' && t.right ? displayPath(t.right.path) : undefined,

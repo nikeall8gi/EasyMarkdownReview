@@ -38,7 +38,7 @@
     { sel: '[data-tour="patch"]', title: tl('差分を patch で出力'), text: tl('左から右への差分を git diff と同じ形で保存。▾ で β の機能を切り替えます。'), need: 'compare' },
     { sel: '[data-tour="merge3"]', title: tl('3 者比較'), text: tl('元・自分・相手を並べ、誰が何を変えたかを色で示します。衝突は使う側を選んで保存。'), need: 'merge3' },
     { ch: tl('コメント'), sel: '[data-tour="comment"]', title: tl('コメントを追加'), text: tl('本文を右クリック →「コメントを追加」でも書けます。'), need: 'compare' },
-    { sel: '[data-tour="comments"]', pane: 'right', title: tl('コメント一覧'), text: tl('ダブルクリックで対応状況と対応内容を記入します。下のボタンで md に書き出せます。'), need: 'compare' },
+    { sel: '[data-tour="comments"]', pane: 'right', title: tl('コメント一覧'), text: tl('ダブルクリックで対応を記入、Ctrl・Shift+クリックで複数選んでまとめて操作'), need: 'compare' },
     { sel: '[data-tour="comment-import"]', pane: 'right', title: tl('過去の指摘を取り込む'), text: tl('書き出した md を読み戻して、前回の指摘を旧か新に付けます。直っていたら対応済みにします。'), need: 'compare' },
     { sel: '[data-tour="notation"]', pane: 'right', title: tl('表記チェック'), text: tl('表記ゆれ・文体・長い文・リンク切れを見つけます。押すとその文字へ、まとめてコメントにも。'), need: 'compare' },
     { sel: '[data-tour="notation-dict-btn"]', pane: 'right', title: tl('表記の辞書'), text: tl('［辞書］で一覧を見て、その場で追加・修正。本文の文字を選んで右クリックでも追加できます。'), need: 'compare' },
