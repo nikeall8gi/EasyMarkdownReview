@@ -34,6 +34,8 @@ export interface Settings {
   wordWrap: boolean;
   blinkMode: 'off' | 'finite' | 'infinite';
   diffColors: 'red' | 'redgreen';
+  /** プレビュー差分で、追加した文字に下線を付けるか */
+  insUnderline: boolean;
   mermaidAutoFix: boolean;
   mermaidLook: 'classic' | 'neo';
   mermaidLayout: 'dagre' | 'elk';
@@ -252,6 +254,7 @@ export function defaultSettings(userName = ''): Settings {
     wordWrap: true,
     blinkMode: 'off',
     diffColors: 'red',
+    insUnderline: true,
     mermaidAutoFix: true,
     mermaidLook: 'classic',
     mermaidLayout: 'dagre',

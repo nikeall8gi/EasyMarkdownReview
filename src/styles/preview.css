@@ -579,3 +579,20 @@ span.emr-mm-tdel {
 .diff-only .pv-inline > .pblk[data-status='same'] {
   display: none;
 }
+
+/* 設定：追加した文字に下線を付けない（色と背景だけで示す） */
+:root.ins-no-underline .pblk[data-status="added"] > :not(.mermaid-block),
+:root.ins-no-underline .pblk[data-status="added"] > :not(.mermaid-block) *,
+:root.ins-no-underline .emr-ins,
+:root.ins-no-underline span.emr-mm-tins,
+:root.ins-no-underline tspan.emr-mm-tins,
+:root.ins-no-underline .pv-legend .sw.ins {
+  text-decoration: none !important;
+}
+.pv-legend .lg-noul,
+:root.ins-no-underline .pv-legend .lg-ul {
+  display: none;
+}
+:root.ins-no-underline .pv-legend .lg-noul {
+  display: inline;
+}

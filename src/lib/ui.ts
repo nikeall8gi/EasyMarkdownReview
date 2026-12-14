@@ -16,6 +16,8 @@ export interface Look {
   codeFont: string;
   previewFont: string;
   redgreen: boolean;
+  /** 追加した文字に下線を付ける（省略時は付ける） */
+  insUnderline?: boolean;
   blinkMode: 'off' | 'finite' | 'infinite';
 }
 
@@ -23,6 +25,7 @@ export interface Look {
 export function applyLook(o: Look, root: HTMLElement = document.documentElement) {
   root.dataset.theme = o.dark ? 'dark' : 'light';
   root.classList.toggle('diff-redgreen', o.redgreen);
+  root.classList.toggle('ins-no-underline', o.insUnderline === false);
   root.classList.toggle('blink-finite', o.blinkMode === 'finite');
   root.classList.toggle('blink-infinite', o.blinkMode === 'infinite');
   root.style.setProperty('--ui-font', o.uiFont);

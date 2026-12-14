@@ -599,6 +599,13 @@
           )}
         </div>
         <div class="row">
+          <div class="lbl"><strong>{tl('追加した文字の下線')}</strong><span>{tl('プレビュー差分で、追加した文字に下線を付ける')}</span></div>
+          <div class="ctl">
+            <span class="ulsample"><span class="ulins" class:noul={!s.insUnderline}>{tl('追加')}</span></span>
+            <label class="switch"><input type="checkbox" bind:checked={s.insUnderline} onchange={save} /><span>{s.insUnderline ? tl('オン') : tl('オフ')}</span></label>
+          </div>
+        </div>
+        <div class="row">
           <div class="lbl"><strong>{tl('空白の扱い')}</strong><span>{tl('テキスト比較で、空白だけの違いを差分にしない')}</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.ignoreWhitespace} onchange={save}>
@@ -1255,6 +1262,22 @@
   }
   .langchip.own {
     border-color: var(--brand-fg);
+  }
+  /* 追加した文字の下線：設定の見本 */
+  .ulsample {
+    margin-right: 12px;
+    font-family: var(--preview-font);
+  }
+  .ulins {
+    padding: 0 6px;
+    border-radius: 2px;
+    color: var(--ins);
+    background: var(--ins-bg);
+    text-decoration: underline 2px var(--ins);
+    text-underline-offset: 3px;
+  }
+  .ulins.noul {
+    text-decoration: none;
   }
   .csample {
     flex: none;
