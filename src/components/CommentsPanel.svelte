@@ -8,6 +8,8 @@
   import Icon from './Icon.svelte';
   import NotationPanel from './NotationPanel.svelte';
   import { tl } from '../lib/i18n.svelte';
+  import { pickComments, shownPicked } from '../lib/commentPick';
+  import { untrack } from 'svelte';
 
   let filterCat = $state<string>('all');
   let filterStatus = $state<'all' | 'open' | 'done'>('all');
@@ -33,6 +35,116 @@
     app.controller()?.revealComment?.(c);
   }
 
+  // ---- 複数選択（クリック・Ctrl+クリック・Shift+クリック・Ctrl+A）
+  let picked = $state<string[]>([]);
+  let anchor: string | null = null;
+  let listEl = $state<HTMLDivElement>();
+  const ids = $derived(list.map((c) => c.id));
+  /** 選んだもののうち、いま一覧に出ているもの */
+  const sel = $derived(shownPicked(ids, picked));
+  const allPicked = $derived(ids.length > 0 && sel.length === ids.length);
+
+  // 本文側でコメントを選んだら、一覧の選択もそれ 1 件にする
+  $effect(() => {
+    const id = app.selectedCommentId;
+    untrack(() => {
+      if (id && !picked.includes(id)) {
+        picked = [id];
+        anchor = id;
+      }
+    });
+  });
+  // タブを切り替えたら選び直し
+  $effect(() => {
+    void tab?.id;
+    untrack(() => {
+      picked = app.selectedCommentId ? [app.selectedCommentId] : [];
+      anchor = app.selectedCommentId;
+    });
+  });
+
+  function clickCard(e: MouseEvent, c: ReviewComment) {
+    listEl?.focus({ preventScroll: true });
+    if (e.ctrlKey || e.metaKey) {
+      picked = pickComments(picked, ids, c.id, 'toggle', anchor);
+      anchor = c.id;
+      if (picked.includes(c.id)) app.selectedCommentId = c.id;
+      return;
+    }
+    if (e.shiftKey) {
+      picked = pickComments(picked, ids, c.id, 'range', anchor);
+      app.selectedCommentId = c.id;
+      return;
+    }
+    picked = [c.id];
+    anchor = c.id;
+    select(c);
+  }
+  /** Shift・Ctrl を押したままのクリックで、本文の文字が選ばれないように */
+  function downCard(e: MouseEvent) {
+    if (e.shiftKey || e.ctrlKey || e.metaKey) e.preventDefault();
+  }
+  function pickAll() {
+    picked = allPicked ? [] : [...ids];
+    anchor = ids[0] ?? null;
+  }
+  const pickedComments = () => (tab ? tab.comments.filter((c) => sel.includes(c.id)) : []);
+
+  async function removePicked() {
+    const t = tab;
+    const target = [...sel];
+    if (!t || !target.length) return;
+    if (target.length === 1) return remove(t.comments.find((c) => c.id === target[0])!);
+    if (await app.confirm(tl('{n} 件のコメントを削除しますか？', { n: target.length }), tl('元に戻せません'), tl('削除'))) {
+      app.deleteComments(t, target);
+      picked = [];
+    }
+  }
+  function statusPicked(status: 'open' | 'done') {
+    if (tab && sel.length) app.setCommentsStatus(tab, sel, status);
+  }
+  function copyPicked() {
+    const text = pickedComments()
+      .map((c) => `[${c.categoryName}] ${c.fileName} ${lineLabel(c)}\n> ${c.quote}\n${c.body}`)
+      .join('\n\n');
+    void navigator.clipboard.writeText(text);
+    app.toast(tl('{n} 件のコメントをコピーしました', { n: sel.length }), 'success');
+  }
+
+  function onListKey(e: KeyboardEvent) {
+    if (!tab || e.altKey) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const k = e.key;
+    const stop = () => (e.preventDefault(), e.stopPropagation());
+    if (ctrl && k.toLowerCase() === 'a') {
+      stop();
+      picked = [...ids];
+      anchor = ids[0] ?? null;
+    } else if (k === 'Delete') {
+      stop();
+      void removePicked();
+    } else if (k === 'Escape' && picked.length) {
+      stop();
+      picked = [];
+    } else if (k === 'Enter' && sel.length === 1) {
+      stop();
+      edit(tab.comments.find((c) => c.id === sel[0])!);
+    } else if ((k === 'ArrowDown' || k === 'ArrowUp') && ids.length) {
+      stop();
+      const cur = ids.indexOf(app.selectedCommentId ?? '');
+      const next = cur < 0 ? 0 : Math.max(0, Math.min(ids.length - 1, cur + (k === 'ArrowDown' ? 1 : -1)));
+      const c = list[next];
+      if (e.shiftKey) {
+        picked = pickComments(picked, ids, c.id, 'range', anchor);
+        app.selectedCommentId = c.id;
+      } else {
+        picked = [c.id];
+        anchor = c.id;
+        select(c);
+      }
+    }
+  }
+
   function edit(c: ReviewComment) {
     if (!tab) return;
     app.openCommentDialog(tab.id, { side: c.side, lineStart: c.lineStart, lineEnd: c.lineEnd, quote: c.quote, origin: c.origin }, c);
@@ -46,6 +158,12 @@
   function menu(e: MouseEvent, c: ReviewComment) {
     e.preventDefault();
     if (!tab) return;
+    if (sel.length > 1 && sel.includes(c.id)) return bulkMenu(e);
+    if (!picked.includes(c.id)) {
+      picked = [c.id];
+      anchor = c.id;
+      app.selectedCommentId = c.id;
+    }
     app.openMenu(e.clientX, e.clientY, [
       { label: tl('該当箇所へ移動'), icon: 'goTo', action: () => select(c) },
       { label: tl('編集・対応を記入'), icon: 'edit', action: () => edit(c) },
@@ -53,7 +171,21 @@
       { separator: true },
       { label: tl('コメントをコピー'), icon: 'copy', action: () => navigator.clipboard.writeText(`[${c.categoryName}] ${c.fileName} ${lineLabel(c)}\n> ${c.quote}\n${c.body}`) },
       { separator: true },
-      { label: tl('削除'), icon: 'trash', danger: true, action: () => remove(c) },
+      { label: tl('削除'), icon: 'trash', danger: true, shortcut: 'Delete', action: () => remove(c) },
+    ]);
+  }
+
+  /** 複数選んでいるときの右クリック */
+  function bulkMenu(e: MouseEvent) {
+    const n = sel.length;
+    app.openMenu(e.clientX, e.clientY, [
+      { label: tl('{n} 件を対応済みにする', { n }), icon: 'check', action: () => statusPicked('done') },
+      { label: tl('{n} 件を未対応に戻す', { n }), icon: 'history', action: () => statusPicked('open') },
+      { separator: true },
+      { label: tl('選んだコメントを Markdown で書き出し…'), icon: 'export', action: () => app.exportComments(tab!, false, sel) },
+      { label: tl('選んだコメントをコピー'), icon: 'copy', action: copyPicked },
+      { separator: true },
+      { label: tl('{n} 件を削除', { n }), icon: 'trash', danger: true, shortcut: 'Delete', action: () => removePicked() },
     ]);
   }
 
@@ -138,6 +270,9 @@
       </div>
       <!-- 未対応の数は見出しではなくここに出す（見出しのタブの名前を縮めないため） -->
       <div class="strow">
+        <label class="all" title={tl('表示中のコメントをすべて選択（Ctrl+A）')}>
+          <input type="checkbox" checked={allPicked} indeterminate={sel.length > 0 && !allPicked} disabled={!ids.length} onchange={pickAll} />{tl('全選択')}
+        </label>
         <select class="select small" bind:value={filterStatus} aria-label={tl('状態で絞り込み')}>
           <option value="all">{tl('すべての状態')}</option>
           <option value="open">{tl('未対応のみ')}</option>
@@ -159,7 +294,21 @@
       </div>
     {/if}
 
-    <div class="list">
+    {#if sel.length > 1}
+      <div class="bulk" role="toolbar" aria-label={tl('選んだコメントの操作')}>
+        <span class="n">{tl('{n} 件を選択', { n: sel.length })}</span>
+        <span class="sp"></span>
+        <button class="btn subtle icon small" title={tl('対応済みにする')} onclick={() => statusPicked('done')}><Icon name="check" size={14} /></button>
+        <button class="btn subtle icon small" title={tl('未対応に戻す')} onclick={() => statusPicked('open')}><Icon name="history" size={14} /></button>
+        <button class="btn subtle icon small" title={tl('選んだコメントを Markdown で書き出し…')} onclick={() => app.exportComments(tab!, false, sel)}><Icon name="export" size={14} /></button>
+        <button class="btn subtle icon small" title={tl('選んだコメントをコピー')} onclick={copyPicked}><Icon name="copy" size={14} /></button>
+        <button class="btn subtle icon small danger" title={tl('削除 (Delete)')} onclick={removePicked}><Icon name="trash" size={14} /></button>
+        <button class="btn subtle icon small" title={tl('選択を解除 (Esc)')} onclick={() => (picked = [])}><Icon name="close" size={14} /></button>
+      </div>
+    {/if}
+
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="list" bind:this={listEl} tabindex="0" role="listbox" aria-multiselectable="true" aria-label={tl('コメント一覧')} onkeydown={onListKey}>
       {#if list.length === 0}
         <div class="empty muted">
           {#if tab.comments.length === 0}
@@ -173,7 +322,7 @@
       {#each list as c (c.id)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div id="cm-{c.id}" class="cm" class:sel={app.selectedCommentId === c.id} class:done={c.status === 'done'} style="--c:{catColor(c)}" onclick={() => select(c)} oncontextmenu={(e) => menu(e, c)} ondblclick={() => edit(c)}>
+        <div id="cm-{c.id}" class="cm" class:sel={app.selectedCommentId === c.id} class:pk={sel.length > 1 && sel.includes(c.id)} class:done={c.status === 'done'} style="--c:{catColor(c)}" onmousedown={downCard} onclick={(e) => clickCard(e, c)} oncontextmenu={(e) => menu(e, c)} ondblclick={() => edit(c)}>
           <div class="top">
             <span class="cat"><span class="dot"></span>{c.categoryName}</span>
             <span class="loc">{sideShort(c.side)} {lineLabel(c)}</span>
@@ -361,6 +510,41 @@
   }
   .cm.sel {
     box-shadow: 0 0 0 2px var(--brand-stroke);
+  }
+  .cm.pk {
+    background: var(--bg-selected);
+    border-color: var(--brand-stroke);
+    border-left-color: var(--c);
+  }
+  .list:focus {
+    outline: none;
+  }
+  .all {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .bulk {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin: 8px 8px 0;
+    padding: 2px 4px 2px 10px;
+    border-radius: var(--radius-l);
+    border: 1px solid var(--brand-stroke);
+    background: var(--bg-selected);
+  }
+  .bulk .n {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--brand-fg);
+    white-space: nowrap;
+  }
+  .bulk .danger {
+    color: var(--danger);
   }
   .cm.done {
     opacity: 0.6;

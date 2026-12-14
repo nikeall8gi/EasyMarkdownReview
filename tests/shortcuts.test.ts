@@ -73,6 +73,12 @@ describe('ショートカットの表示', () => {
         if (!src('components/FolderCompareView.svelte').includes("case 'Backspace':")) notHandled.push(k);
         continue;
       }
+      // コメント一覧の中だけで使うキー
+      if (k === 'ctrl+a' || k === 'delete') {
+        const panel = src('components/CommentsPanel.svelte');
+        if (!panel.includes(k === 'delete' ? "k === 'Delete'" : "k.toLowerCase() === 'a'")) notHandled.push(k);
+        continue;
+      }
       const last = k.slice(k.lastIndexOf('+') + 1);
       const name = keyName[last] ?? (last.length === 1 ? `'${last}'` : last.toUpperCase());
       const hay = name === 'onWheel' ? app : handler;
