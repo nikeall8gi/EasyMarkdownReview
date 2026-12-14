@@ -1410,12 +1410,9 @@
                   <button class="btn small" class:on={!prevAsCode} role="radio" aria-checked={!prevAsCode} disabled={!prevIsMd} title={tl('Markdown を見た目（プレビュー）で比べます')} onclick={() => app.update('gitlabMrPreviewView', 'preview')}><Icon name="book" size={14} />{tl('プレビュー')}</button>
                   <button class="btn small" class:on={prevAsCode} role="radio" aria-checked={prevAsCode} disabled={!prevIsMd} title={tl('元のコード（テキスト）で比べます')} onclick={() => app.update('gitlabMrPreviewView', 'code')}><Icon name="code" size={14} />{tl('コード')}</button>
                 </div>
-                {#if prevAsCode}
-                <div class="seg" role="radiogroup" aria-label={tl('コードの表示範囲')}>
-                  <button class="btn small" class:on={!app.settings.gitlabMrPreviewWhole} role="radio" aria-checked={!app.settings.gitlabMrPreviewWhole} title={tl('変わった行と前後 3 行だけを出し、ほかは畳みます')} onclick={() => app.update('gitlabMrPreviewWhole', false)}><Icon name="collapseAll" size={14} />{tl('差分のみ')}</button>
-                  <button class="btn small" class:on={app.settings.gitlabMrPreviewWhole} role="radio" aria-checked={app.settings.gitlabMrPreviewWhole} title={tl('ファイル全体を出します')} onclick={() => app.update('gitlabMrPreviewWhole', true)}><Icon name="expandAll" size={14} />{tl('全体')}</button>
-                </div>
-                {/if}
+                <label class="switch small" title={tl('オンで変わった所だけ、オフでファイル全体を表示')}>
+                  <input type="checkbox" checked={!app.settings.gitlabMrPreviewWhole} onchange={(e) => app.update('gitlabMrPreviewWhole', !e.currentTarget.checked)} /><span>{tl('差分のみ')}</span>
+                </label>
                 {#if !prevAsCode}
                 <div class="seg" role="radiogroup" aria-label={tl('プレビュー差分の表示')}>
                   <button class="btn small" class:on={app.settings.gitlabMrPreviewMode === 'side'} role="radio" aria-checked={app.settings.gitlabMrPreviewMode === 'side'} onclick={() => app.update('gitlabMrPreviewMode', 'side')}><Icon name="columns" size={14} />{tl('並列')}</button>
@@ -1428,7 +1425,7 @@
                 {#if mrPrev?.left && mrPrev.right && prevAsCode}
                   <CodeDiffView left={mrPrev.left} right={mrPrev.right} whole={app.settings.gitlabMrPreviewWhole} register={setCodeCtl} />
                 {:else if mrPrev?.left && mrPrev.right}
-                  <PreviewPane mode={app.settings.gitlabMrPreviewMode} left={mrPrev.left} right={mrPrev.right} opts={app.previewOpts} diffOnly={app.settings.diffPaneDiffOnly} split={app.settings.previewSplitRatio} register={setPvCtl} />
+                  <PreviewPane mode={app.settings.gitlabMrPreviewMode} left={mrPrev.left} right={mrPrev.right} opts={app.previewOpts} diffOnly={!app.settings.gitlabMrPreviewWhole} split={app.settings.previewSplitRatio} register={setPvCtl} />
                 {:else if mrPrev?.error}
                   <div class="empty muted">{mrPrev.error}</div>
                 {:else if mrPrev}
@@ -2031,6 +2028,12 @@
   }
   .mrprev-head .grow {
     flex: 1;
+  }
+  .mrprev-head .switch {
+    gap: 6px;
+    margin: 0 4px;
+    white-space: nowrap;
+    font-size: var(--fs-caption, 12px);
   }
   .mrprev-body {
     position: relative;

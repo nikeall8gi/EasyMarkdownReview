@@ -885,7 +885,7 @@
 <div class="pv-wrap">
   {#if renderedMode !== 'single'}
     <div class="pv-legend">
-      <span class="lg"><span class="sw ins">{tl('追加')}</span>{tl('下線')}</span>
+      <span class="lg"><span class="sw ins">{tl('追加')}</span><span class="lg-ul">{tl('下線')}</span><span class="lg-noul">{tl('色付き')}</span></span>
       {#if renderedMode !== 'new'}<span class="lg"><span class="sw del">{tl('削除')}</span>{tl('取消線')}</span>{/if}
       <span class="lg"><span class="bar"></span>{tl('変更のある段落')}</span>
       {#if mmChanged}

@@ -61,6 +61,7 @@
       codeFont: s.codeFontFamily,
       previewFont: s.previewFontFamily,
       redgreen: s.diffColors === 'redgreen',
+      insUnderline: s.insUnderline,
       blinkMode: s.blinkMode,
     });
   });
@@ -317,6 +318,7 @@
       previewFont: s.previewFontFamily,
       codeFont: s.codeFontFamily,
       redgreen: s.diffColors === 'redgreen',
+      insUnderline: s.insUnderline,
       blinkMode: s.blinkMode,
     };
     const base = { opts: app.previewOpts, look, categories: s.categories, userName: app.lastAuthor || s.userName, authors: app.authorCandidates(app.active), extraCategories: app.extraCategoryNames(app.active) };

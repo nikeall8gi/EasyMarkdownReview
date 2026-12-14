@@ -1867,7 +1867,6 @@
     "戻る": "Back",
     "完了": "Done",
     "次へ": "Next",
-    "名前・文字の大きさ・言語を変えます。GitLab へ同時に送る要求の数とデータの削除もここです。": "Change your name, text size and language. GitLab concurrency and deleting data are here too.",
     "画面を英語にしたい": "Switch the screen to English",
     "表示 →「言語（Language）」、設定の「一般」でも選べる": "View → “Language”, or Settings → “General”",
     "ほかの言語を足したい": "Add another language",
@@ -2006,14 +2005,15 @@
     "テキスト比較・ソース・MR のコード表示": "Text compare, source view and MR code view",
     "言語を足す": "Add languages",
     "フォルダに言語ごとの JSON を置いて［読み直す］": "Put one JSON per language in the folder, then press [Reload]",
-    "コードの表示範囲": "Code range",
-    "変わった行と前後 3 行だけを出し、ほかは畳みます": "Show only changed lines with 3 lines of context; fold the rest",
     "差分のみ": "Changes only",
-    "ファイル全体を出します": "Show the whole file",
-    "全体": "Whole file",
     "画像などのバイナリはプレビューしません（ダブルクリックで比較）": "Binary files such as images are not previewed (double-click to compare)",
     "変更ファイルを 1 クリックで下にプレビュー。ダブルクリックか Enter で比較を開く。": "Click a changed file to preview it below. Double-click or press Enter to open the comparison.",
     "GitLab：MR のプレビュー": "GitLab: MR preview",
-    "見た目とコード、差分のみと全体を右上で切替。Alt+↓ で次の差分、上の境目で高さ。": "Switch rendered/code and changes/whole file at the top right. Alt+↓ goes to the next change; drag the top edge to resize."
+    "見た目とコードを右上で切替。［差分のみ］スイッチで全体表示。Alt+↓ で次の差分。": "Switch rendered/code at the top right. Turn off \"Changes only\" to see the whole file. Alt+↓ goes to the next change.",
+    "オンで変わった所だけ、オフでファイル全体を表示": "On: only the changes. Off: the whole file",
+    "色付き": "colored",
+    "追加した文字の下線": "Underline added text",
+    "プレビュー差分で、追加した文字に下線を付ける": "Underline text added in the preview diff",
+    "名前・文字の大きさ・言語・追加した文字の下線などを変えます。GitLab の同時要求数とデータの削除もここ。": "Change your name, text size, language, the underline on added text and more. GitLab concurrent requests and data deletion are here too."
   }
 }

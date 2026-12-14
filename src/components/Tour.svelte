@@ -49,13 +49,13 @@
     { sel: '[data-tour="gitlab-free-area"]', title: tl('GitLab：左右個別指定'), text: tl('左右それぞれ ブランチ → ファイル → コミットを選択。［右へ］［左へ］で反対側にコピー。'), need: 'gitlab-free' },
     { sel: '[data-tour="gitlab-free-own"]', title: tl('GitLab：自分の変更だけを見る'), text: tl('［基準］のブランチに無いコミットだけが並びます。基準は左右で別々に選べます。'), need: 'gitlab-free' },
     { sel: '[data-tour="gitlab-mr-area"]', title: tl('GitLab：マージリクエスト'), text: tl('変更ファイルを 1 クリックで下にプレビュー。ダブルクリックか Enter で比較を開く。'), need: 'gitlab-mr' },
-    { sel: '[data-tour="gitlab-mr-preview"]', title: tl('GitLab：MR のプレビュー'), text: tl('見た目とコード、差分のみと全体を右上で切替。Alt+↓ で次の差分、上の境目で高さ。'), need: 'gitlab-mr' },
+    { sel: '[data-tour="gitlab-mr-preview"]', title: tl('GitLab：MR のプレビュー'), text: tl('見た目とコードを右上で切替。［差分のみ］スイッチで全体表示。Alt+↓ で次の差分。'), need: 'gitlab-mr' },
     { sel: '[data-tour="gitlab-mr-comments"]', title: tl('GitLab：MR のコメント'), text: tl('件数は一覧に出ます。押すと読み取り、比較の行に付けます。GitLab へは送りません。'), need: 'gitlab-mr' },
     { sel: '[data-tour="gitlab-mr-comment-list"]', title: tl('GitLab：コメントを並べて読む'), text: tl('未解決やファイルで絞り込み。ファイル名を押すと比較のその行へ。CSV にも出力。'), need: 'gitlab-mr-notes' },
     { sel: '[data-tour="folder-compare"]', title: tl('GitLab：フォルダ比較'), text: tl('フォルダはダブルクリックで開閉。ツール バーの目のアイコン［表示］で、出す項目を選択。'), need: 'gitlab-folder' },
     { sel: '[data-tour="status"]', title: tl('進み具合と中止'), text: tl('時間のかかる取得は、ここに進み具合と［中止］が出ます。') },
     { ch: tl('設定'), sel: '[data-tour="editmode"]', title: tl('閲覧専用と編集モード'), text: tl('［閲覧専用］を押すと編集モードになり、差分のコピーや保存ができます。') },
-    { sel: '[data-tour="settings"]', title: tl('設定'), text: tl('名前・文字の大きさ・言語を変えます。GitLab へ同時に送る要求の数とデータの削除もここです。') },
+    { sel: '[data-tour="settings"]', title: tl('設定'), text: tl('名前・文字の大きさ・言語・追加した文字の下線などを変えます。GitLab の同時要求数とデータの削除もここ。') },
     { sel: '[data-tour="help"]', title: tl('使い方'), text: tl('困ったときは F1 またはこのボタンで、図入りの使い方を開けます。') },
   ]);
 

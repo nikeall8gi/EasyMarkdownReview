@@ -26,6 +26,7 @@ export interface PopupState {
     previewFont: string;
     codeFont: string;
     redgreen: boolean;
+    insUnderline?: boolean;
     blinkMode: 'off' | 'finite' | 'infinite';
   };
   categories: Category[];
