@@ -359,6 +359,60 @@ pub fn reveal_in_explorer(path: String) -> Result<(), String> {
     Ok(())
 }
 
+/// あとから足す言語の定義ファイル 1 つ（ファイル名と中身）
+#[derive(serde::Serialize)]
+pub struct UserLanguageFile {
+    pub file: String,
+    pub text: String,
+}
+
+const MAX_LANG_FILES: usize = 200;
+const MAX_LANG_BYTES: u64 = 512 * 1024;
+
+/// 言語の定義フォルダの *.json を読む（中身の解釈は画面側）。大きすぎるもの・読めないものは飛ばす
+pub fn read_language_files(dir: &std::path::Path) -> Vec<UserLanguageFile> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut files: Vec<_> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("json")))
+        .filter(|p| p.metadata().map(|m| m.len() <= MAX_LANG_BYTES).unwrap_or(false))
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .take(MAX_LANG_FILES)
+        .filter_map(|p| {
+            let text = std::fs::read_to_string(&p).ok()?;
+            Some(UserLanguageFile { file: p.file_name()?.to_string_lossy().into_owned(), text: text.trim_start_matches('\u{feff}').to_string() })
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn user_languages() -> Vec<UserLanguageFile> {
+    read_language_files(&paths::syntax_dir())
+}
+
+/// 言語の定義の見本（.txt なので読み込まれない。名前を .json に変えると使われる）
+const LANGUAGE_SAMPLE: &str = include_str!("../resources/language-sample.json");
+
+/// 言語の定義フォルダを作り（見本も置き）、エクスプローラーで開く
+#[tauri::command]
+pub fn open_syntax_dir() -> Result<String, String> {
+    let dir = paths::syntax_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let sample = dir.join("_見本.json.txt");
+    if !sample.exists() {
+        let _ = std::fs::write(&sample, LANGUAGE_SAMPLE);
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe").arg(&dir).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(dir.display().to_string())
+}
+
 #[tauri::command]
 pub fn integration_status() -> shell::IntegrationStatus {
     shell::status(&exe_path())

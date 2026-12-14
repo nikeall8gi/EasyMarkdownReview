@@ -604,6 +604,11 @@ body.emr-col-resizing * {
   cursor: col-resize !important;
   user-select: none !important;
 }
+body.emr-row-resizing,
+body.emr-row-resizing * {
+  cursor: row-resize !important;
+  user-select: none !important;
+}
 /* 見出しの右端：ドラッグで列の幅を変える */
 .colgrip {
   position: absolute;

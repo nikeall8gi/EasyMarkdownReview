@@ -48,6 +48,12 @@ pub fn load_settings() -> Value {
     v
 }
 
+/// エクスプローラー（右クリック・ファイルを渡して起動）で開いたとき、新しいウィンドウで開くか（既定）。
+/// false なら起動中のウィンドウへ渡してタブで開く
+pub fn shell_open_new_window(settings: &Value) -> bool {
+    settings.get("shellOpenWindow").and_then(|v| v.as_str()) != Some("tab")
+}
+
 pub fn edit_mode_enabled(settings: &Value) -> bool {
     settings.get("editMode").and_then(|v| v.as_bool()).unwrap_or(false)
 }

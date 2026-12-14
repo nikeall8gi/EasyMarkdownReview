@@ -520,6 +520,22 @@ fn too_big(max: u64) -> String {
     format!("ファイルが大きすぎます（{}MB 超）", max / 1024 / 1024)
 }
 
+/// 中身を入れる前の文書（追加・削除されたファイルの反対側は、このまま空として使う）
+fn empty_doc(project: &str, sha: &str, file_path: &str) -> TextDoc {
+    TextDoc {
+        path: doc_path(project, sha, file_path),
+        name: doc_name(sha, file_path),
+        text: String::new(),
+        encoding: "UTF-8".into(),
+        bom: false,
+        eol: "None".into(),
+        size: 0,
+        modified: 0,
+        readonly: true,
+        binary: false,
+    }
+}
+
 /// 受け取ったファイルの中身を、文字コードを判定して文書にする
 fn text_doc(base: TextDoc, body: &[u8]) -> TextDoc {
     if looks_binary(body) {
@@ -1355,22 +1371,43 @@ impl Client {
         Ok(CommitPage { commits, has_more })
     }
 
+    /// 複数のファイル（比較の左右など）をまとめて取得する。Git が使えれば 1〜2 回の受け取りで済ませ、
+    /// 使えなければ 1 つずつ read_file で取る。items：(コミット, ファイルのパス)
+    pub fn read_files(&self, project: &str, items: &[(String, String)]) -> Result<Vec<TextDoc>, ApiError> {
+        let project = check_project(project)?;
+        let mut checked = Vec::with_capacity(items.len());
+        for (sha, path) in items {
+            checked.push((sha.clone(), check_path(path)?));
+        }
+        // 追加・削除されたファイルの反対側（NULL_SHA）は受け取らない
+        let want: Vec<(String, String)> = checked.iter().filter(|(s, _)| s != NULL_SHA).map(|(s, p)| (s.to_lowercase(), p.clone())).collect();
+        if !want.is_empty() && want.iter().all(|(s, _)| is_full_sha(s)) {
+            let max = crate::limits::max_text_bytes();
+            if let Some(got) = self.by_git_as(project, "ファイルを受け取っています", |q| super::git::blobs(q, &want, max, &too_big(max)))? {
+                let mut got = got.into_iter();
+                let mut out = Vec::with_capacity(checked.len());
+                for (sha, path) in &checked {
+                    let base = empty_doc(project, sha, path);
+                    if sha == NULL_SHA {
+                        out.push(base);
+                        continue;
+                    }
+                    match got.next().flatten() {
+                        Some(body) => out.push(text_doc(base, &body)),
+                        None => return Err(ApiError { status: Some(404), message: not_in_version(sha, path) }),
+                    }
+                }
+                return Ok(out);
+            }
+        }
+        checked.iter().map(|(s, p)| self.read_file(project, s, p)).collect()
+    }
+
     /// 特定コミットのファイルを取得して文字コードを判定する
     pub fn read_file(&self, project: &str, sha: &str, file_path: &str) -> Result<TextDoc, ApiError> {
         let project = check_project(project)?;
         let file_path = check_path(file_path)?;
-        let base = TextDoc {
-            path: doc_path(project, sha, &file_path),
-            name: doc_name(sha, &file_path),
-            text: String::new(),
-            encoding: "UTF-8".into(),
-            bom: false,
-            eol: "None".into(),
-            size: 0,
-            modified: 0,
-            readonly: true,
-            binary: false,
-        };
+        let base = empty_doc(project, sha, &file_path);
         // 追加・削除されたファイルの反対側は空として扱う（通信しない）
         if sha == NULL_SHA {
             return Ok(base);

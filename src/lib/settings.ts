@@ -98,6 +98,20 @@ export interface Settings {
   gitlabColWidths: Record<string, number>;
   /** ブランチの流れで、今のブランチを一番左の列に置く */
   gitlabGraphPin: boolean;
+  /** エクスプローラー（右クリック・ファイルを渡して起動）で開いたとき：new＝新しいウィンドウ、tab＝起動中のウィンドウのタブ */
+  shellOpenWindow: 'new' | 'tab';
+  /** マージリクエストの変更ファイルを選んだら、下にプレビュー差分を出す */
+  gitlabMrPreview: boolean;
+  /** そのプレビュー差分の表示 */
+  gitlabMrPreviewMode: 'side' | 'inline' | 'new';
+  /** Markdown のプレビュー差分を、見た目（preview）で出すかコード（code）で出すか。Markdown 以外はいつもコード */
+  gitlabMrPreviewView: 'preview' | 'code';
+  /** 変更ファイルの一覧とプレビューの境目（プレビューの高さの割合 0.15〜0.85） */
+  gitlabMrPreviewRatio: number;
+  /** MR のコード表示で、変わっていない行も畳まずに全体を出す（既定は差分の前後だけ） */
+  gitlabMrPreviewWhole: boolean;
+  /** 色分けの言語の割り当て（拡張子またはファイル名 → 言語の名前。「なし」で色分けしない） */
+  syntaxMap: Record<string, string>;
   /** ブランチの流れで、今のブランチに含まれるコミットだけを出す */
   gitlabGraphOnly: boolean;
   /** ファイルの履歴で、基準のブランチに入っていないコミットだけを出す（［このブランチのみ］。既定はオン） */
@@ -282,6 +296,13 @@ export function defaultSettings(userName = ''): Settings {
     gitlabSplitRatio: GITLAB_SPLIT_DEFAULT,
     gitlabColWidths: {},
     gitlabGraphPin: true,
+    shellOpenWindow: 'new',
+    gitlabMrPreview: true,
+    gitlabMrPreviewMode: 'inline',
+    gitlabMrPreviewView: 'preview',
+    gitlabMrPreviewRatio: 0.6,
+    gitlabMrPreviewWhole: false,
+    syntaxMap: {},
     gitlabGraphOnly: false,
     gitlabOwnOnly: true,
     gitlabBases: {},
@@ -337,6 +358,12 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.gitlabSplitRatio = clampRatio(s.gitlabSplitRatio, GITLAB_SPLIT_DEFAULT);
   s.gitlabColWidths = sanitizeColWidths(s.gitlabColWidths);
   s.gitlabGraphPin = s.gitlabGraphPin !== false;
+  if (!['side', 'inline', 'new'].includes(s.gitlabMrPreviewMode)) s.gitlabMrPreviewMode = 'inline';
+  if (s.gitlabMrPreviewView !== 'code') s.gitlabMrPreviewView = 'preview';
+  s.gitlabMrPreviewRatio = clampRatio(s.gitlabMrPreviewRatio, 0.6);
+  s.syntaxMap = cleanSyntaxMap(s.syntaxMap);
+  if (typeof s.gitlabMrPreviewWhole !== 'boolean') s.gitlabMrPreviewWhole = false;
+  if (s.shellOpenWindow !== 'tab') s.shellOpenWindow = 'new';
   s.gitlabGraphOnly = s.gitlabGraphOnly === true;
   s.gitlabOwnOnly = s.gitlabOwnOnly !== false;
   s.gitlabBases = sanitizeBases(s.gitlabBases);
@@ -396,6 +423,34 @@ function clamp(v: number, min: number, max: number): number {
 
 /** 分類名から分類を決める。設定にない名前は「その名前の分類」として記録する */
 /** 画面分割の割合を 0.15〜0.85 に収める（数でなければ既定値） */
+/** 拡張子の割り当てを確かめる（キーは小文字・先頭の「.」なし。空や長すぎるものは捨てる） */
+export function cleanSyntaxMap(v: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+    const key = k.trim().replace(/^\*?\./, '').toLowerCase();
+    if (!key || key.length > 100 || typeof val !== 'string' || !val.trim() || val.length > 100) continue;
+    out[key] = val.trim();
+  }
+  return out;
+}
+
+/** 「拡張子=言語」を 1 行ずつ書いた文を、割り当てにする */
+export function parseSyntaxMap(text: string): Record<string, string> {
+  const m: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const i = line.indexOf('=');
+    if (i > 0) m[line.slice(0, i)] = line.slice(i + 1);
+  }
+  return cleanSyntaxMap(m);
+}
+
+export function formatSyntaxMap(m: Record<string, string>): string {
+  return Object.entries(m)
+    .map(([k, v]) => `${k}=${v}`)
+    .join('\n');
+}
+
 export function clampRatio(v: unknown, def: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.min(0.85, Math.max(0.15, v)) : def;
 }

@@ -186,7 +186,7 @@
             label: tl('シンタックス ハイライト'),
             children: [
               { label: tl('なし'), checked: !s.syntaxHighlight, action: () => app.update('syntaxHighlight', false) },
-              { label: 'Markdown', checked: s.syntaxHighlight, action: () => app.update('syntaxHighlight', true) },
+              { label: tl('あり（拡張子で言語を自動選択）'), checked: s.syntaxHighlight, action: () => app.update('syntaxHighlight', true) },
             ],
           },
           { separator: true },
@@ -216,6 +216,7 @@
           { label: tl('テキスト比較のみ'), shortcut: 'Ctrl+1', checked: t?.kind === 'compare' && t.view === 'text', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'text') },
           { label: tl('プレビュー差分ペイン：並列'), shortcut: 'Ctrl+2', checked: t?.kind === 'compare' && t.view === 'side', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'side') },
           { label: tl('プレビュー差分ペイン：見え消し'), shortcut: 'Ctrl+3', checked: t?.kind === 'compare' && t.view === 'inline', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'inline') },
+          { label: tl('プレビュー差分ペイン：新のみ'), shortcut: 'Ctrl+4', checked: t?.kind === 'compare' && t.view === 'new', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'new') },
           { label: tl('プレビュー差分：差分箇所のみ表示'), checked: s.diffPaneDiffOnly, action: () => app.update('diffPaneDiffOnly', !s.diffPaneDiffOnly) },
           { label: tl('プレビュー差分：スクロールを連動'), checked: s.diffPaneFollow, action: () => app.update('diffPaneFollow', !s.diffPaneFollow) },
           { label: tl('ペインの交換（左右を入れ替え）'), disabled: !isCompare, action: () => t?.kind === 'compare' && app.swapSides(t) },

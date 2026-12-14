@@ -3,7 +3,8 @@
   import { onMount } from 'svelte';
   import { api, type ServerData } from '../lib/api';
   import { app } from '../lib/state/app.svelte';
-  import { defaultCategories, DEFAULT_FONTS, DEFAULT_FONT_SIZES, FONT_CHOICES, type Category } from '../lib/settings';
+  import { defaultCategories, DEFAULT_FONTS, DEFAULT_FONT_SIZES, FONT_CHOICES, formatSyntaxMap, parseSyntaxMap, type Category } from '../lib/settings';
+  import { languageNames, loadUserLangs, type UserLangLoad } from '../lib/editor/langFor';
   import { openGitPage } from '../lib/git';
   import { MERMAID_VERSION, clearMermaidCache } from '../lib/mermaid/engine';
   import { blockedRequests } from '../lib/security/netguard';
@@ -40,6 +41,7 @@
     { id: 'reviews', label: tl('過去の指摘'), icon: 'import' },
     { id: 'notation', label: tl('表記チェック'), icon: 'notation' },
     { id: 'display', label: tl('表示・フォント'), icon: 'font' },
+    { id: 'syntax', label: tl('コードの色分け'), icon: 'code' },
     { id: 'compare', label: tl('比較'), icon: 'compare' },
     { id: 'patch', label: 'patch', icon: 'export' },
     { id: 'mermaid', label: tl('Mermaid 図'), icon: 'diagram' },
@@ -119,6 +121,30 @@
   }
 
   const save = () => app.saveSettingsSoon();
+
+  // コードの色分け：拡張子の割り当てと、あとから足した言語の定義
+  let syntaxText = $state(formatSyntaxMap(app.settings.syntaxMap));
+  let userLangs = $state<UserLangLoad | null>(null);
+  let langNames = $state<string[]>([]);
+  function saveSyntaxMap() {
+    s.syntaxMap = parseSyntaxMap(syntaxText);
+    syntaxText = formatSyntaxMap(s.syntaxMap);
+    save();
+  }
+  async function reloadSyntax(force: boolean) {
+    userLangs = await loadUserLangs(force);
+    langNames = await languageNames();
+    // 開いている比較にも新しい定義を使わせる（割り当てを作り直すと、比較が言語を選び直す）
+    if (force) s.syntaxMap = { ...s.syntaxMap };
+  }
+  async function openSyntaxDir() {
+    try {
+      await api.openSyntaxDir();
+    } catch (e) {
+      app.toast(String(e), 'error');
+    }
+  }
+  onMount(() => void reloadSyntax(false));
 
   async function pickReviewFolder() {
     const [d] = await api.pickPaths(true, false, tl('レビュー md を保存・検索するフォルダを選択'));
@@ -471,7 +497,6 @@
             <label class="chk"><input type="checkbox" bind:checked={s.showWhitespace} onchange={save} />{tl('空白（スペース・タブ）を表示')}</label>
             <label class="chk"><input type="checkbox" bind:checked={s.showEol} onchange={save} />{tl('改行（CR / LF）を表示')}</label>
             <label class="chk"><input type="checkbox" bind:checked={s.inlineDiff} onchange={save} />{tl('行内差異（変わった文字）を表示')}</label>
-            <label class="chk"><input type="checkbox" bind:checked={s.syntaxHighlight} onchange={save} />{tl('シンタックス ハイライト（Markdown）')}</label>
             <label class="chk"><input type="checkbox" bind:checked={s.showLocationPane} onchange={save} />{tl('ロケーション ペイン（差分の位置）を表示')}</label>
           </div>
         </div>
@@ -485,6 +510,52 @@
           </div>
         </div>
         <div class="acts"><button class="btn subtle" onclick={resetFonts}>{tl('フォント設定を既定に戻す')}</button></div>
+      </section>
+      {/if}
+
+      <!-- コードの色分け -->
+      {#if current === 'syntax'}
+      <section id="set-syntax">
+        <h3>{tl('コードの色分け')}</h3>
+        <p class="desc">{tl('拡張子で言語を自動で選ぶ（140 以上の言語・bat も内蔵）')}</p>
+        <div class="row">
+          <div class="csample" aria-hidden="true">
+            <span class="s-kw">def</span> total(rows):<br />
+            &nbsp;&nbsp;<span class="s-cm"># {tl('合計')}</span><br />
+            &nbsp;&nbsp;<span class="s-kw">return</span> <span class="s-st">"ok"</span>
+          </div>
+          <div class="lbl"><strong>{tl('シンタックス ハイライト（色分け）')}</strong><span>{tl('テキスト比較・ソース・MR のコード表示')}</span></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.syntaxHighlight} onchange={save} /><span>{s.syntaxHighlight ? tl('オン') : tl('オフ')}</span></label></div>
+        </div>
+        <div class="row stack">
+          <div class="lbl"><strong>{tl('拡張子の割り当て')}</strong><span>{tl('変えたいときは 1 行に「拡張子=言語」・「なし」で色分けしない')}</span></div>
+          <textarea class="input dict" rows="4" spellcheck="false" placeholder={tl('例）\ninc=C++\nlog=なし\nJenkinsfile=Groovy')} bind:value={syntaxText} onchange={saveSyntaxMap} aria-label={tl('拡張子の割り当て')}></textarea>
+          <details class="langlist">
+            <summary>{tl('使える言語の名前（{n} 件）', { n: langNames.length })}</summary>
+            <div class="langchips">
+              {#each langNames as n (n)}<span class="langchip">{n}</span>{/each}
+            </div>
+          </details>
+        </div>
+        <div class="row stack">
+          <div class="lbl"><strong>{tl('言語を足す')}</strong><span>{tl('フォルダに言語ごとの JSON を置いて［読み直す］')}</span></div>
+          <div class="acts">
+            <button class="btn small" onclick={openSyntaxDir} title={tl('*.json を置くと言語を足せる（見本も置く）')}><Icon name="folder" size={14} />{tl('言語の定義フォルダを開く')}</button>
+            <button class="btn small" onclick={() => reloadSyntax(true)}><Icon name="refresh" size={14} />{tl('読み直す')}</button>
+          </div>
+          {#if userLangs}
+            {#if userLangs.langs.length}
+              <div class="langchips">
+                {#each userLangs.langs as l (l.file)}<span class="langchip own" title={l.file}>{l.name}（{l.extensions.map((e) => '.' + e).join(' ')}）</span>{/each}
+              </div>
+            {:else}
+              <span class="muted">{tl('足した言語はありません')}</span>
+            {/if}
+            {#each userLangs.errors as e (e.file)}
+              <span class="err">{e.file}：{e.message}</span>
+            {/each}
+          {/if}
+        </div>
       </section>
       {/if}
 
@@ -615,6 +686,15 @@
           </div>
           <div class="ctl">
             <label class="switch"><input type="checkbox" checked={integ?.contextMenu ?? false} disabled={busy || !integ} onchange={(e) => run(() => api.setContextMenu(e.currentTarget.checked))} /><span>{integ?.contextMenu ? tl('追加済み') : tl('未追加')}</span></label>
+          </div>
+        </div>
+        <div class="row">
+          <div class="lbl"><strong>{tl('右クリックで開いたとき')}</strong><span>{tl('「プレビュー」「比較」で開く先（右側待ちの比較は今のウィンドウ）')}</span></div>
+          <div class="ctl">
+            <select class="select" bind:value={s.shellOpenWindow} onchange={save} aria-label={tl('右クリックで開いたとき')}>
+              <option value="new">{tl('新しいウィンドウ')}</option>
+              <option value="tab">{tl('今のウィンドウにタブで追加')}</option>
+            </select>
           </div>
         </div>
         <div class="row">
@@ -1151,6 +1231,55 @@
   }
   .gl .err {
     color: var(--danger);
+  }
+  .langlist summary {
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--fg2);
+  }
+  .langchips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+    max-height: 180px;
+    overflow: auto;
+  }
+  .langchip {
+    font-size: 12px;
+    padding: 1px 8px;
+    border: 1px solid var(--stroke2);
+    border-radius: 999px;
+    background: var(--bg1);
+    white-space: nowrap;
+  }
+  .langchip.own {
+    border-color: var(--brand-fg);
+  }
+  .csample {
+    flex: none;
+    width: 150px;
+    font-family: var(--code-font);
+    font-size: 12px;
+    line-height: 1.6;
+    padding: 6px 10px;
+    border: 1px solid var(--stroke2);
+    border-radius: 6px;
+    background: var(--bg1);
+  }
+  .s-kw {
+    color: var(--syn-keyword);
+  }
+  .s-cm {
+    color: var(--syn-comment);
+    font-style: italic;
+  }
+  .s-st {
+    color: var(--syn-string);
+  }
+  .err {
+    color: var(--chg);
+    font-size: 12px;
   }
   .dict {
     width: 100%;

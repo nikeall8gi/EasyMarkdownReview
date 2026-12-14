@@ -1,7 +1,7 @@
 {
   "name": "easy-markdown-review",
   "private": true,
-  "version": "1.15.5",
+  "version": "1.16.0",
   "license": "MIT",
   "description": "Markdown をプレビューで比較・レビューし、コメントを Markdown で書き出す軽量デスクトップアプリ",
   "type": "module",
@@ -20,6 +20,7 @@
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
     "@codemirror/language": "^6.13.1",
+    "@codemirror/language-data": "^6.5.2",
     "@codemirror/merge": "^6.13.0",
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",

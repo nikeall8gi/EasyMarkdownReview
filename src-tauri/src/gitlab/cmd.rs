@@ -269,6 +269,15 @@ pub async fn gitlab_read_file(app: AppHandle, project: String, sha: String, path
     run(app, "gitlab_read_file", move |c| c.read_file(&project, &sha, &path)).await
 }
 
+/// 複数のファイル（比較の左右など）をまとめて取得する。items：[コミット, パス] の並び
+#[tauri::command]
+pub async fn gitlab_read_files(app: AppHandle, project: String, items: Vec<(String, String)>) -> Result<Vec<TextDoc>, String> {
+    if items.is_empty() || items.len() > 8 {
+        return Err("一度に取得できるファイルは 8 個までです".into());
+    }
+    run(app, "gitlab_read_files", move |c| c.read_files(&project, &items)).await
+}
+
 #[tauri::command]
 pub async fn gitlab_merge_requests(app: AppHandle, project: String, state: String, search: String) -> Result<Vec<MergeRequest>, String> {
     run(app, "gitlab_merge_requests", move |c| c.merge_requests(&project, &state, &search)).await

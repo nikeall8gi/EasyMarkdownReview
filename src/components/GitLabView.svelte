@@ -7,11 +7,11 @@
    * - 取得した内容はタブに保持し、タブを切り替えても再取得しない
    */
   import { frozen } from '../lib/bulk';
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { api, gitlabDocPath, NULL_SHA } from '../lib/api';
   import { createGitLabJob } from '../lib/gitlabJob';
   import { appendNew } from '../lib/gitlabPaging';
-  import { app, type GitLabTab } from '../lib/state/app.svelte';
+  import { app, type GitLabTab, type ViewController } from '../lib/state/app.svelte';
   import type { GitLabMergeRequest, GitLabMrChange, GitLabMrThread, GitLabStatus, GitLabTreeItem } from '../lib/types';
   import { extMatches, filterTree, isMarkdownName, nameMatcher, type ExtFilter } from '../lib/fileFilter';
   import FileFilterBar from './FileFilterBar.svelte';
@@ -32,9 +32,30 @@
   import type { LoadProgress as Progress } from '../lib/progress';
   import { countByFile, generalThreads, mrThreadRows, type MrThreadRow } from '../lib/mrComments';
   import MrCommentList from './MrCommentList.svelte';
+  import PreviewPane, { type DocInput } from './PreviewPane.svelte';
+  import CodeDiffView from './CodeDiffView.svelte';
   import { i18n, tl } from '../lib/i18n.svelte';
 
   let { tab }: { tab: GitLabTab } = $props();
+
+  // MR プレビューの差分の移動（Alt+↓ / Alt+↑ / Alt+Home / Alt+End）。出ているプレビュー（見た目・コード）へ渡す
+  // 見た目とコードを切り替えると、部品の作成と破棄の順が前後するので、別々に覚えて今の表示のほうを使う
+  let pvCtl: ViewController | null = null;
+  let codeCtl: ViewController | null = null;
+  const setPvCtl = (c: ViewController | null) => (pvCtl = c);
+  const setCodeCtl = (c: ViewController | null) => (codeCtl = c);
+  const prevCtlOf = () => (prevAsCode ? codeCtl : pvCtl);
+  const mrCtl: ViewController = {
+    next: () => prevCtlOf()?.next(),
+    prev: () => prevCtlOf()?.prev(),
+    first: () => prevCtlOf()?.first(),
+    last: () => prevCtlOf()?.last(),
+    current: () => prevCtlOf()?.current(),
+  };
+  onMount(() => app.controllers.set(tab.id, mrCtl));
+  onDestroy(() => {
+    if (app.controllers.get(tab.id) === mrCtl) app.controllers.delete(tab.id);
+  });
 
   /** 履歴の［左］［右］の列の幅（英語などは文字が長い） */
   const lrWidth = $derived(i18n.lang === 'ja' ? '32px' : '56px');
@@ -80,6 +101,9 @@
   const authed = $derived(!!status && (status.tokenSaved || status.loggedIn));
   const ready = $derived(demo || (!!status?.configured && authed));
   const isMd = (p: string) => isMarkdownName(p);
+  /** 中身を読んでも文字として見られないファイル。MR のプレビューでは取りに行かない（通信を減らす） */
+  const BINARY_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'ico', 'webp', 'tif', 'tiff', 'psd', 'ai', 'pdf', 'zip', '7z', 'gz', 'tgz', 'tar', 'rar', 'jar', 'war', 'class', 'exe', 'dll', 'so', 'dylib', 'lib', 'obj', 'o', 'a', 'pdb', 'bin', 'dat', 'iso', 'msi', 'xls', 'xlsx', 'xlsm', 'doc', 'docx', 'ppt', 'pptx', 'vsdx', 'mp3', 'mp4', 'wav', 'avi', 'mov', 'ttf', 'otf', 'woff', 'woff2', 'eot', 'db', 'sqlite', 'mdb', 'accdb']);
+  const isBinaryPath = (p: string) => BINARY_EXTS.has(p.slice(p.lastIndexOf('.') + 1).toLowerCase());
 
   onMount(async () => {
     if (tab.demo) return;
@@ -755,6 +779,106 @@
   });
   /** 件数の表示（絞り込んでいるときは「表示中 / 全体」。件数の上限なし） */
   const mrCount = $derived(tl('{p}全 {toLocaleString} 件', { p: changes.length === mrTotal ? '' : tl('{toLocaleString} 件 / ', { toLocaleString: changes.length.toLocaleString('ja-JP') }), toLocaleString: mrTotal.toLocaleString('ja-JP') }));
+  /** ↑↓ で選ぶ行を動かす（下のプレビューも追従）、Enter で比較を開く */
+  function mrKey(e: KeyboardEvent) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'Enter') {
+      const c = changes[selectedChange];
+      if (c) {
+        e.preventDefault();
+        void openChange(c);
+      }
+      return;
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    if (changes.length === 0) return;
+    const n = Math.max(0, Math.min(changes.length - 1, selectedChange + (e.key === 'ArrowDown' ? 1 : -1)));
+    selectedChange = n;
+    if (!mrWrap) return;
+    const head = mrWrap.querySelector('thead')?.getBoundingClientRect().height ?? 0;
+    const top = n * mrRowH;
+    if (top < mrWrap.scrollTop) mrWrap.scrollTop = top;
+    else if (top + mrRowH > mrWrap.scrollTop + mrWrap.clientHeight - head) mrWrap.scrollTop = top + mrRowH - mrWrap.clientHeight + head;
+  }
+
+  // ------------------------------------------------------------------ 変更ファイルのプレビュー
+  /** 選んだ変更ファイルのプレビュー差分（Markdown だけ）。一度受け取った中身は覚えておき、選び直しても取りに行かない */
+  type MrPrev = { key: string; left?: DocInput; right?: DocInput; error?: string };
+  let mrPrev = $state<MrPrev | null>(null);
+  const prevCache = new Map<string, { left: DocInput; right: DocInput }>();
+  let prevTimer: ReturnType<typeof setTimeout> | undefined;
+  // ツアー用のサンプルでは、最初のファイルを選んでおき、プレビューの見本を見せる
+  $effect(() => {
+    if (tab.demo && selectedChange < 0 && changes.length) untrack(() => (selectedChange = 0));
+  });
+  const prevChange = $derived(app.settings.gitlabMrPreview && mrView === 'files' && selectedChange >= 0 ? (changes[selectedChange] ?? null) : null);
+  $effect(() => {
+    const c = prevChange;
+    const mr = tab.mr;
+    untrack(() => loadPrev(c, mr));
+  });
+  function loadPrev(c: GitLabMrChange | null, mr: GitLabTab['mr']) {
+    clearTimeout(prevTimer);
+    if (!c || !mr) return (mrPrev = null);
+    const lSha = c.newFile ? NULL_SHA : mr.baseSha;
+    const rSha = c.deletedFile ? NULL_SHA : mr.headSha;
+    const key = `${tab.project}|${lSha}|${c.oldPath}|${rSha}|${c.newPath}`;
+    if (isBinaryPath(c.newPath) || isBinaryPath(c.oldPath)) return (mrPrev = { key, error: tl('画像などのバイナリはプレビューしません（ダブルクリックで比較）') });
+    // ツアー用のサンプル：GitLab とは通信せず、見本の文で見せる
+    if (tab.demo) {
+      const md = isMd(c.newPath);
+      const before = md ? '# 経費精算\n\n承認は 3 営業日以内\n' : 'def total(rows):\n    return sum(rows)\n';
+      const after = md ? '# 経費精算\n\n承認は 2 営業日以内\n' : 'def total(rows, by="dept"):\n    # 部門ごと\n    return sum(rows)\n';
+      return (mrPrev = { key, left: { text: c.newFile ? '' : before, path: c.oldPath }, right: { text: c.deletedFile ? '' : after, path: c.newPath } });
+    }
+    const hit = prevCache.get(key);
+    if (hit) return (mrPrev = { key, ...hit });
+    mrPrev = { key };
+    // ↑↓ で次々に選んだときは、止まった行だけを取りに行く
+    prevTimer = setTimeout(async () => {
+      try {
+        const [l, r] = await api.gitlabReadFiles(tab.project, [
+          [lSha, c.oldPath],
+          [rSha, c.newPath],
+        ]);
+        if (l.binary || r.binary) throw new Error(tl('バイナリファイルは開けません：{name}', { name: r.name }));
+        const v = { left: { text: l.text, path: l.path }, right: { text: r.text, path: r.path } };
+        prevCache.set(key, v);
+        // 覚えておくのは最近の 30 ファイルまで（メモリを使いすぎない）
+        if (prevCache.size > 30) prevCache.delete(prevCache.keys().next().value!);
+        if (mrPrev?.key === key) mrPrev = { key, ...v };
+      } catch (e) {
+        if (mrPrev?.key === key) mrPrev = { key, error: String(e).replace(/^Error: /, '') };
+      }
+    }, 350);
+  }
+
+  /** プレビューをコードで出すか（Markdown 以外はいつもコード） */
+  const prevIsMd = $derived(!!prevChange && (isMd(prevChange.newPath) || isMd(prevChange.oldPath)));
+  const prevAsCode = $derived(!prevIsMd || app.settings.gitlabMrPreviewView === 'code');
+
+  /** 一覧とプレビューの境目をドラッグして、プレビューの高さを変える（ダブルクリックで戻す） */
+  let mrSplitEl = $state<HTMLDivElement | null>(null);
+  let livePrevRatio = $state<number | null>(null);
+  const prevRatio = $derived(livePrevRatio ?? app.settings.gitlabMrPreviewRatio);
+  function startPrevResize(e: PointerEvent) {
+    if (e.button !== 0 || !mrSplitEl) return;
+    e.preventDefault();
+    const r = mrSplitEl.getBoundingClientRect();
+    const move = (ev: PointerEvent) => (livePrevRatio = Math.min(0.85, Math.max(0.15, (r.bottom - ev.clientY) / r.height)));
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.classList.remove('emr-row-resizing');
+      if (livePrevRatio !== null) app.update('gitlabMrPreviewRatio', Math.round(livePrevRatio * 100) / 100);
+      livePrevRatio = null;
+    };
+    document.body.classList.add('emr-row-resizing');
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
   /** GitLab の差分の上限（1000+ など）を超えた MR：ファイル一覧の突き合わせで全件を求めている */
   const mrOverLimit = $derived(!!tab.mr?.mr.changesCount?.trim().endsWith('+'));
 
@@ -1244,7 +1368,9 @@
             <MrCommentList rows={mrRows} project={tab.project} iid={tab.mr.mr.iid} fmt={fmtDate} canOpen={(r) => !!changeOf(r)} onOpen={openThread} />
           {:else}
           <FileFilterBar idPrefix="gl-mr" {ext} bind:name={mrName} onExt={setExt} />
-          <div class="tablewrap" bind:this={mrWrap} bind:clientHeight={mrViewH} onscroll={onMrScroll}>
+          <div class="mrsplit" bind:this={mrSplitEl} style:--mp={prevRatio}>
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
+          <div class="tablewrap" class:withprev={app.settings.gitlabMrPreview} bind:this={mrWrap} bind:clientHeight={mrViewH} onscroll={onMrScroll} tabindex="0" onkeydown={mrKey}>
             <table class="commits fixed mrtbl" style:width={tableW(mrCols)}>
               <colgroup>
                 {#each mrCols as w}<col style:width={w ? `${w}px` : null} />{/each}
@@ -1272,6 +1398,46 @@
               </tbody>
             </table>
           </div>
+          {#if app.settings.gitlabMrPreview}
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div class="vsplit" title={tl('ドラッグで高さを変更（ダブルクリックで元に戻す）')} onpointerdown={startPrevResize} ondblclick={() => app.update('gitlabMrPreviewRatio', 0.6)}></div>
+            <section class="mrprev" aria-label={tl('プレビュー差分')} data-tour="gitlab-mr-preview">
+              <div class="mrprev-head">
+                <Icon name="book" size={14} />
+                <span class="fpath" title={prevChange ? changeLabel(prevChange) : ''}>{prevChange ? changeLabel(prevChange) : tl('ファイルを選ぶと差分を表示（↑↓で移動）')}</span>
+                <span class="grow"></span>
+                <div class="seg" role="radiogroup" aria-label={tl('Markdown の表示')}>
+                  <button class="btn small" class:on={!prevAsCode} role="radio" aria-checked={!prevAsCode} disabled={!prevIsMd} title={tl('Markdown を見た目（プレビュー）で比べます')} onclick={() => app.update('gitlabMrPreviewView', 'preview')}><Icon name="book" size={14} />{tl('プレビュー')}</button>
+                  <button class="btn small" class:on={prevAsCode} role="radio" aria-checked={prevAsCode} disabled={!prevIsMd} title={tl('元のコード（テキスト）で比べます')} onclick={() => app.update('gitlabMrPreviewView', 'code')}><Icon name="code" size={14} />{tl('コード')}</button>
+                </div>
+                {#if prevAsCode}
+                <div class="seg" role="radiogroup" aria-label={tl('コードの表示範囲')}>
+                  <button class="btn small" class:on={!app.settings.gitlabMrPreviewWhole} role="radio" aria-checked={!app.settings.gitlabMrPreviewWhole} title={tl('変わった行と前後 3 行だけを出し、ほかは畳みます')} onclick={() => app.update('gitlabMrPreviewWhole', false)}><Icon name="collapseAll" size={14} />{tl('差分のみ')}</button>
+                  <button class="btn small" class:on={app.settings.gitlabMrPreviewWhole} role="radio" aria-checked={app.settings.gitlabMrPreviewWhole} title={tl('ファイル全体を出します')} onclick={() => app.update('gitlabMrPreviewWhole', true)}><Icon name="expandAll" size={14} />{tl('全体')}</button>
+                </div>
+                {/if}
+                {#if !prevAsCode}
+                <div class="seg" role="radiogroup" aria-label={tl('プレビュー差分の表示')}>
+                  <button class="btn small" class:on={app.settings.gitlabMrPreviewMode === 'side'} role="radio" aria-checked={app.settings.gitlabMrPreviewMode === 'side'} onclick={() => app.update('gitlabMrPreviewMode', 'side')}><Icon name="columns" size={14} />{tl('並列')}</button>
+                  <button class="btn small" class:on={app.settings.gitlabMrPreviewMode === 'inline'} role="radio" aria-checked={app.settings.gitlabMrPreviewMode === 'inline'} onclick={() => app.update('gitlabMrPreviewMode', 'inline')}><Icon name="strike" size={14} />{tl('見え消し')}</button>
+                  <button class="btn small" class:on={app.settings.gitlabMrPreviewMode === 'new'} role="radio" aria-checked={app.settings.gitlabMrPreviewMode === 'new'} onclick={() => app.update('gitlabMrPreviewMode', 'new')}><Icon name="fileMd" size={14} />{tl('新のみ')}</button>
+                </div>
+                {/if}
+              </div>
+              <div class="mrprev-body">
+                {#if mrPrev?.left && mrPrev.right && prevAsCode}
+                  <CodeDiffView left={mrPrev.left} right={mrPrev.right} whole={app.settings.gitlabMrPreviewWhole} register={setCodeCtl} />
+                {:else if mrPrev?.left && mrPrev.right}
+                  <PreviewPane mode={app.settings.gitlabMrPreviewMode} left={mrPrev.left} right={mrPrev.right} opts={app.previewOpts} diffOnly={app.settings.diffPaneDiffOnly} split={app.settings.previewSplitRatio} register={setPvCtl} />
+                {:else if mrPrev?.error}
+                  <div class="empty muted">{mrPrev.error}</div>
+                {:else if mrPrev}
+                  <div class="empty muted" role="status"><span class="spin"></span>{tl('ファイルを取得中')}</div>
+                {/if}
+              </div>
+            </section>
+          {/if}
+          </div>
           {/if}
           <div class="row acts">
             <button class="btn primary" disabled={selectedChange < 0 || !!busy} onclick={() => changes[selectedChange] && openChange(changes[selectedChange])}><Icon name="compare" size={16} />{tl('選択中のファイルを比較')}</button>
@@ -1279,7 +1445,8 @@
             <button class="btn" disabled={changes.length === 0 || !!busy} title={tl('表示中の一覧（番号・変更ファイル・状態）を保存します')} onclick={exportChangesCsv}><Icon name="export" size={16} />{tl('CSV 出力…')}</button>
             <button class="btn" disabled={!!busy} title={tl('マージ先と変更後で、変更のあったフォルダを比べます。消えたフォルダ・増えたフォルダも分かります')} onclick={compareMrFolders}><Icon name="folderCompare" size={16} />{tl('フォルダ比較')}</button>
             <button class="btn" disabled={!!busy} title={tl('MR のコメントを読み取り、比較の行に付けます。GitLab へは何も送りません')} data-tour="gitlab-mr-comments" onclick={loadMrComments}><Icon name="comment" size={16} />{tl('コメント取得')}</button>
-            <span class="muted small">{tl('ダブルクリックでも比較を開きます')}</span>
+            <label class="chk" title={tl('選んだファイルの差分を、一覧の下にプレビューで表示します')}><input type="checkbox" checked={app.settings.gitlabMrPreview} onchange={(e) => app.update('gitlabMrPreview', e.currentTarget.checked)} />{tl('プレビュー')}</label>
+            <span class="muted small">{tl('ダブルクリック・Enter で比較を開きます')}</span>
           </div>
         {:else}
           <div class="empty muted">{tl('一覧からマージリクエストを選ぶと、変更されたファイルが表示されます')}</div>
@@ -1806,6 +1973,75 @@
   }
   .mrview {
     align-self: flex-start;
+  }
+  /* 変更ファイルのプレビュー：一覧の下に、一覧より広めに取る */
+  .mrsplit {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .tablewrap.withprev {
+    flex: 1 1 0;
+    min-height: 60px;
+  }
+  .vsplit {
+    flex: none;
+    height: 8px;
+    cursor: row-resize;
+    position: relative;
+  }
+  .vsplit::after {
+    content: '';
+    position: absolute;
+    left: 45%;
+    right: 45%;
+    top: 3px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--stroke1);
+  }
+  .vsplit:hover::after {
+    background: var(--brand-fg);
+  }
+  .mrprev {
+    flex: 0 0 calc(var(--mp, 0.6) * 100%);
+    min-height: 120px;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--stroke2);
+    border-radius: var(--radius-m);
+    overflow: hidden;
+    background: var(--bg1);
+  }
+  .mrprev-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--stroke2);
+    background: var(--bg2);
+    min-width: 0;
+  }
+  .mrprev-head .fpath {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mrprev-head .grow {
+    flex: 1;
+  }
+  .mrprev-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+  .mrprev-body .empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
   }
   .mrview .cnt {
     margin-left: 4px;

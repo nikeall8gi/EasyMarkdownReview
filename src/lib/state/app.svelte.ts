@@ -21,7 +21,7 @@ import { buildCommentsMarkdown, exportFileName } from '../exportMd';
 import { buildPatch, patchFileCount, patchFileName, type PatchFile, type PatchSide } from '../patch';
 import { filesUnder } from '../patchFolder';
 import { eolCodes, repoRelPath, restoreEols } from '../patchSource';
-import { extMatches, folderExtOptions, type ExtFilter } from '../fileFilter';
+import { docFileName, extMatches, folderExtOptions, isMarkdownName, type ExtFilter } from '../fileFilter';
 import { searchSample, searchSampleRoot } from '../searchSample';
 import { initialCompareView, isMarkdownDoc } from '../compareView';
 import { isReviewFileFor, looksLikeReviewMarkdown, mergeImported, parseReviewMarkdown, type ImportTarget } from '../importMd';
@@ -45,7 +45,7 @@ export interface DocState {
   eols?: string;
 }
 
-export type CompareView = 'text' | 'side' | 'inline';
+export type CompareView = 'text' | 'side' | 'inline' | 'new';
 
 interface TabBase {
   id: string;
@@ -70,7 +70,7 @@ export interface CompareTab extends TabBase {
   /** テキスト比較の画面中央の行（下のプレビュー差分ペインを追従させる） */
   sync?: { left: number; right: number };
   /** 下のプレビュー差分ペインを閉じる前の表示（下ペインのボタンで開き直すときに使う） */
-  lastPane?: 'side' | 'inline';
+  lastPane?: 'side' | 'inline' | 'new';
 }
 
 export interface PreviewTab extends TabBase {
@@ -771,7 +771,9 @@ class AppState {
       kind: 'preview',
       title: doc.name,
       doc,
-      pview: 'preview',
+      // Markdown 以外（コード・テキスト）はプレビューしても意味がないので、ソースで開く
+      // GitLab の文書名は「a.md@4ade4434」なので、版の印を外して見る
+      pview: isMarkdownName(docFileName(doc.path || doc.name)) ? 'preview' : 'source',
       reviewKey: key,
       comments: await this.loadReview(key),
       diffIndex: -1,
@@ -785,7 +787,22 @@ class AppState {
   }
 
   /** いくつかの文書を同時に読む（GitLab へ同時に送る数は、アプリ側で 3 本までに抑える） */
-  private loadDocs(paths: (string | null)[]): Promise<(DocState | null)[]> {
+  private async loadDocs(paths: (string | null)[]): Promise<(DocState | null)[]> {
+    // 同じプロジェクトの GitLab のファイルばかりなら、まとめて受け取る（左右を順番に受け取るより速い）
+    const gs = paths.map((p) => (p ? parseGitlabDocPath(p) : null));
+    const given = gs.filter((g, i) => paths[i]);
+    if (given.length >= 2 && given.every((g) => g && g.project === given[0]!.project)) {
+      try {
+        const docs = await api.gitlabReadFiles(given[0]!.project, given.map((g) => [g!.sha, g!.filePath] as [string, string]));
+        this.gitlabApproved = true;
+        if (!docs.some((d) => d.binary)) {
+          let k = 0;
+          return paths.map((p) => (p ? toDocState(docs[k++]) : null));
+        }
+      } catch {
+        // 1 つずつ取り直す（失敗したファイルの理由はそれぞれ表示する）
+      }
+    }
     return Promise.all(paths.map((p) => (p ? this.loadDoc(p) : null)));
   }
 

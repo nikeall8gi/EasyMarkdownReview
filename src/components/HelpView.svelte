@@ -50,7 +50,7 @@
       ['Ctrl + F2 / F2 / Shift + F2', tl('ブックマークの設定・解除 / 次 / 前')],
       ['Ctrl + Shift + F2', tl('すべてのブックマークを解除')],
       ['Ctrl + J', tl('下のプレビュー差分を開く / 閉じる（Markdown 以外は閉じて開く）')],
-      ['Ctrl + 1 / 2 / 3', tl('表示の切り替え（比較：テキストのみ / 並列 / 見え消し、1 ファイル：プレビュー / ソース / 分割）')],
+      ['Ctrl + 1 / 2 / 3 / 4', tl('表示の切り替え（比較：テキストのみ / 並列 / 見え消し / 新のみ、1 ファイル：プレビュー / ソース / 分割）')],
     ],
     [
       ['Ctrl + M', tl('コメントを追加（カーソル位置）')],
@@ -61,6 +61,8 @@
       ['Ctrl + G', tl('指定行へ移動')],
       ['Backspace', tl('親フォルダ（フォルダ比較）')],
       ['Ctrl + S', tl('保存（編集モード）')],
+      ['Tab / Shift + Tab', tl('選んだ行を字下げ / 戻す（編集モード）')],
+      [tl('Alt + ドラッグ'), tl('矩形選択（各行にカーソル）')],
     ],
     [
       [tl('Ctrl + ホイール'), tl('文字サイズの拡大・縮小')],
@@ -303,6 +305,14 @@
             </div>
           </div>
           <div class="lg card">
+            <h3><Icon name="code" />{tl('コードの色分け')}</h3>
+            <div class="csample" aria-hidden="true"><span class="s-kw">def</span> total(rows): <span class="s-cm"># {tl('合計')}</span><br />&nbsp;&nbsp;<span class="s-kw">return</span> <span class="s-st">"ok"</span></div>
+            <ul class="pts">
+              <li>{tl('拡張子で言語を自動で選ぶ（140 以上）')}</li>
+              <li>{tl('無い言語は JSON を置いて追加（設定）')}</li>
+            </ul>
+          </div>
+          <div class="lg card">
             <h3><Icon name="columns" />{tl('並列')}</h3>
             <div class="lgrow">
               <SettingsArt name="view-side" />
@@ -322,6 +332,14 @@
                 <li>{tl('紙の見え消し修正と同じ読み方')}</li>
               </ul>
             </div>
+          </div>
+          <div class="lg card">
+            <h3><Icon name="fileMd" />{tl('新のみ')}</h3>
+            <div class="nsample" aria-hidden="true">{tl('申請から')}<span class="ins">{tl('5営業日')}</span>{tl('以内に承認')}</div>
+            <ul class="pts">
+              <li>{tl('新しい文書だけを表示')}</li>
+              <li><span class="ins">{tl('赤字＋下線')}</span> {tl('変わった字句')}</li>
+            </ul>
           </div>
           <div class="lg card">
             <h3><Icon name="diagram" />{tl('Mermaid 図')}</h3>
@@ -473,7 +491,7 @@
             <p class="cap">{tl('新しい順に表示、● は選択中のファイルを変更したコミット')}</p>
           </figure>
           <figure class="shot card">
-            <figcaption><Icon name="merge" size={16} /><span class="ttl">{tl('マージリクエスト')}</span><span class="muted">{tl('選ぶ → 変更ファイルをダブルクリック')}</span></figcaption>
+            <figcaption><Icon name="merge" size={16} /><span class="ttl">{tl('マージリクエスト')}</span><span class="muted">{tl('選ぶ → 変更ファイルをクリックでプレビュー')}</span></figcaption>
             <div class="scr">
               <div class="stree">
                 {#each SAMPLE_MRS as m, i}
@@ -488,7 +506,7 @@
                 {/each}
               </div>
             </div>
-            <p class="cap">{tl('ダブルクリックで「マージ先 ⇔ 変更後」を比較、タイトルを押すと GitLab の画面が開く')}</p>
+            <p class="cap">{tl('1 クリックで下にプレビュー（↑↓で次へ）、ダブルクリックで「マージ先 ⇔ 変更後」を比較')}</p>
           </figure>
           <figure class="shot card fshot">
             <figcaption><Icon name="folderCompare" size={16} /><span class="ttl">{tl('フォルダ比較')}</span><span class="muted">{tl('コミットを 2 つ選んで［フォルダ比較］')}</span></figcaption>
@@ -839,6 +857,32 @@
   .del {
     color: var(--del);
     text-decoration: line-through 2px;
+  }
+  .csample {
+    font-family: var(--code-font);
+    font-size: 12.5px;
+    line-height: 1.6;
+    padding: 6px 10px;
+    border: 1px solid var(--stroke2);
+    border-radius: 6px;
+    background: var(--bg1);
+    margin-bottom: 6px;
+  }
+  .s-kw {
+    color: var(--syn-keyword);
+  }
+  .s-cm {
+    color: var(--syn-comment);
+    font-style: italic;
+  }
+  .s-st {
+    color: var(--syn-string);
+  }
+  .nsample {
+    padding: 6px 10px;
+    border: 1px solid var(--stroke2);
+    border-radius: var(--radius-m);
+    background: var(--bg1);
   }
   /* キーと説明を 2 列に流す。説明の幅を広く取り、細かく折り返さない */
   .keys {

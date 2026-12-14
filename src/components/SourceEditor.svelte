@@ -5,11 +5,12 @@
    */
   import { onMount, onDestroy, untrack } from 'svelte';
   import { EditorView, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, keymap } from '@codemirror/view';
-  import { EditorState, Compartment } from '@codemirror/state';
+  import { EditorState, Compartment, type Extension } from '@codemirror/state';
   import { history, historyKeymap, defaultKeymap, undo, redo } from '@codemirror/commands';
   import { search, SearchQuery, setSearchQuery, findNext, findPrevious, replaceNext, replaceAll, openSearchPanel, closeSearchPanel, searchPanelOpen } from '@codemirror/search';
   import { app, dictItem, type PreviewTab, type FindQuery, type ViewController } from '../lib/state/app.svelte';
-  import { mdLanguage, mdHighlight } from '../lib/editor/mdmode';
+  import { highlightFor, initialLanguage, languageFor } from '../lib/editor/langFor';
+  import { indentExtensions } from '../lib/editor/indent';
   import type { CommentAnchor, ReviewComment } from '../lib/types';
   import { tl } from '../lib/i18n.svelte';
 
@@ -20,6 +21,20 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   const roComp = new Compartment();
   const wrapComp = new Compartment();
+  const langComp = new Compartment();
+  const hlComp = new Compartment();
+  /** 今の言語（拡張子で選ぶ。Markdown 以外はコードの色分け） */
+  let curLang: Extension = [];
+
+  function applyLanguage() {
+    const built = view;
+    if (!built) return;
+    void languageFor(tab.doc.name || tab.doc.path, app.settings.syntaxMap).then((lang) => {
+      if (view !== built || lang === curLang) return;
+      curLang = lang;
+      built.dispatch({ effects: [langComp.reconfigure(lang), hlComp.reconfigure(highlightFor(app.settings.syntaxHighlight, lang))] });
+    });
+  }
 
   const hiddenPanel = () => {
     const dom = document.createElement('div');
@@ -54,9 +69,10 @@
           history(),
           roComp.of(EditorState.readOnly.of(!app.settings.editMode)),
           wrapComp.of(app.settings.wordWrap ? EditorView.lineWrapping : []),
-          mdLanguage,
-          mdHighlight,
+          langComp.of((curLang = initialLanguage(tab.doc.name || tab.doc.path, app.settings.syntaxMap))),
+          hlComp.of(highlightFor(app.settings.syntaxHighlight, curLang)),
           search({ top: true, createPanel: hiddenPanel }),
+          indentExtensions(),
           keymap.of([...historyKeymap, ...defaultKeymap.filter((k) => !/^(Alt|Shift-Alt|Mod-Alt)-/.test(k.key ?? ''))]),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
@@ -87,6 +103,7 @@
     });
     view.scrollDOM.scrollTop = top;
     view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
+    applyLanguage();
   }
 
   // ---------------------------------------------------------------- プレビュー・ポップアップとのスクロール連動
@@ -246,6 +263,14 @@
   $effect(() => {
     const ro = !app.settings.editMode;
     untrack(() => view?.dispatch({ effects: roComp.reconfigure(EditorState.readOnly.of(ro)) }));
+  });
+  $effect(() => {
+    const hl = app.settings.syntaxHighlight;
+    untrack(() => view?.dispatch({ effects: hlComp.reconfigure(highlightFor(hl, curLang)) }));
+  });
+  $effect(() => {
+    void app.settings.syntaxMap;
+    untrack(applyLanguage);
   });
   $effect(() => {
     const w = app.settings.wordWrap;

@@ -49,17 +49,25 @@ pub fn run() {
 
     let cwd = std::env::current_dir().unwrap_or_default();
     let initial = cli::parse_request(&args, &cwd);
+    let settings = store::load_settings();
+    limits::apply_settings(&settings);
+    gitlab::diskcache::apply_settings(&settings);
 
-    tauri::Builder::default()
-        // 2つ目以降の起動は既存ウィンドウへ転送（WebView2 を複数起動しない＝メモリ節約）
-        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+    let mut builder = tauri::Builder::default();
+    // 2つ目以降の起動は既存ウィンドウへ転送（WebView2 を複数起動しない＝メモリ節約）。
+    // ただしエクスプローラーからファイルを渡されたときは、設定（既定）に従って新しいウィンドウで開く。
+    // 右側待ち（「比較」を 1 つだけ選んだ）は、続けて選ぶファイルを受け取れるよう、起動中のウィンドウへ渡す
+    if !cli::opens_new_window(&initial, store::shell_open_new_window(&settings)) {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             let rest: Vec<String> = argv.into_iter().skip(1).collect();
             let req = cli::parse_request(&rest, std::path::Path::new(&cwd));
             let _ = app.emit_to("main", "launch-request", req);
             focus_main(app);
-        }))
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
-        .manage(AppState { settings: Mutex::new({ let s = store::load_settings(); limits::apply_settings(&s); gitlab::diskcache::apply_settings(&s); s }), launch: Mutex::new(Some(initial)), gitlab: Mutex::new(Default::default()) })
+        .manage(AppState { settings: Mutex::new(settings), launch: Mutex::new(Some(initial)), gitlab: Mutex::new(Default::default()) })
         .on_window_event(|window, event| {
             // メインウィンドウを閉じたらポップアップも閉じてプロセスを終了
             if window.label() == "main" {
@@ -95,6 +103,8 @@ pub fn run() {
             commands::open_external,
             commands::network_status,
             commands::reveal_in_explorer,
+            commands::user_languages,
+            commands::open_syntax_dir,
             commands::integration_status,
             commands::set_context_menu,
             commands::set_start_menu,
@@ -125,6 +135,7 @@ pub fn run() {
             gitlab::cmd::gitlab_all_commits,
             gitlab::cmd::gitlab_folder_files,
             gitlab::cmd::gitlab_read_file,
+            gitlab::cmd::gitlab_read_files,
             gitlab::cmd::gitlab_merge_requests,
             gitlab::cmd::gitlab_merge_request,
             gitlab::cmd::gitlab_mr_discussions,

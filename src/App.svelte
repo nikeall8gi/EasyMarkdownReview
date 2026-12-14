@@ -91,10 +91,10 @@
     return 'preview';
   }
 
-  function setView(n: 1 | 2 | 3) {
+  function setView(n: 1 | 2 | 3 | 4) {
     const t = app.active;
-    if (t?.kind === 'compare') t.view = (['text', 'side', 'inline'] as const)[n - 1];
-    else if (t?.kind === 'preview') t.pview = (['preview', 'source', 'split'] as const)[n - 1];
+    if (t?.kind === 'compare') t.view = (['text', 'side', 'inline', 'new'] as const)[n - 1];
+    else if (t?.kind === 'preview' && n < 4) t.pview = (['preview', 'source', 'split'] as const)[n - 1];
   }
 
   function cycleTab(d: 1 | -1) {
@@ -275,7 +275,8 @@
       case '1':
       case '2':
       case '3':
-        return (handled(), setView(Number(lower) as 1 | 2 | 3));
+      case '4':
+        return (handled(), setView(Number(lower) as 1 | 2 | 3 | 4));
     }
   }
 
@@ -325,7 +326,7 @@
         tabId: t.id,
         title: t.title,
         compare: true,
-        mode: t.view === 'inline' ? 'inline' : 'side',
+        mode: t.view === 'inline' || t.view === 'new' ? t.view : 'side',
         left: { text: t.left.text, path: t.left.path },
         right: { text: t.right.text, path: t.right.path },
         single: null,
