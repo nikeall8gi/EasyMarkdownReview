@@ -375,6 +375,11 @@ fn folder_compare_by_git_listing() {
     assert!(take().iter().all(|x| !x.0.contains("git-upload-pack") || x.0.contains("info/refs")), "中身を受け取り直している");
     // 中身の違う 2 つのファイル：まとめれば Git の受け取りは 1 回（1 つずつなら 2 回）
     let pair = vec![(left.clone(), "資料/章001/節 0.md".to_string()), (right.clone(), "資料/章001/節 0.md".to_string())];
+    for _ in 0..3 {
+        let t0 = Instant::now();
+        client().read_files(PROJECT, &pair).unwrap();
+        println!("先読み済みの 2 ファイルを開く: {:?}", t0.elapsed());
+    }
     assert_eq!(client().read_files(PROJECT, &pair).unwrap().iter().map(|d| d.text.as_str()).collect::<Vec<_>>(), vec!["本文 1-0", "変更後"]);
     let batch = take();
     client().read_file(PROJECT, &left, "資料/章002/節 0.md").unwrap();

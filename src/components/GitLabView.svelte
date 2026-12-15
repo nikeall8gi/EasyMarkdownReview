@@ -698,6 +698,16 @@
   }
 
   // ------------------------------------------------------------------ 変更ファイルの先読み
+  /** 変更ファイルの、受け取る中身（[コミット, パス]。バイナリ・追加や削除の反対側は除く） */
+  function pairItems(list: GitLabMrChange[], mr: NonNullable<GitLabTab['mr']>) {
+    const items: [string, string][] = [];
+    for (const c of list) {
+      if (isBinaryPath(c.newPath) || isBinaryPath(c.oldPath)) continue;
+      if (!c.newFile) items.push([mr.baseSha, c.oldPath]);
+      if (!c.deletedFile) items.push([mr.headSha, c.newPath]);
+    }
+    return items;
+  }
   /** 先読みの進み具合（done：手元にある数・total：全体。終わったら state が done・stopped・failed） */
   type Prefetch = { iid: number; done: number; total: number | null; state: 'run' | 'done' | 'stopped' | 'failed'; note: string };
   let prefetch = $state<Prefetch | null>(null);
@@ -705,17 +715,14 @@
   /** MR を選んだら、変更ファイルの中身を一覧（いまの絞り込み）の順に、裏で受け取っておく。Git で受け取れるときだけ */
   async function startPrefetch() {
     prefetchJob.cancel();
+    nearJob.cancel();
+    near = null;
     prefetch = null;
     const mr = tab.mr;
     if (!mr || !app.settings.gitlabPrefetch || !app.settings.gitCompare) return;
     // ツアー用のサンプル：通信せず、先読みが済んだ見本を出す
     if (tab.demo) return void (prefetch = { iid: mr.mr.iid, done: changes.length, total: changes.length, state: 'done', note: '' });
-    const items: [string, string][] = [];
-    for (const c of changes) {
-      if (isBinaryPath(c.newPath) || isBinaryPath(c.oldPath)) continue;
-      if (!c.newFile) items.push([mr.baseSha, c.oldPath]);
-      if (!c.deletedFile) items.push([mr.headSha, c.newPath]);
-    }
+    const items = pairItems(changes, mr);
     if (items.length === 0) return;
     const op = prefetchJob.start();
     const iid = mr.mr.iid;
@@ -742,9 +749,13 @@
     if (tab.demo && mr && untrack(() => prefetch?.iid) !== mr.mr.iid) untrack(() => startPrefetch());
   });
   function stopPrefetch() {
+    nearJob.cancel();
     if (prefetchJob.cancel() && prefetch) prefetch = { ...prefetch, state: 'stopped' };
   }
-  onDestroy(() => prefetchJob.cancel());
+  onDestroy(() => {
+    prefetchJob.cancel();
+    nearJob.cancel();
+  });
   const prefetchText = $derived.by(() => {
     const p = prefetch;
     if (!p || p.iid !== tab.mr?.mr.iid) return '';
@@ -893,25 +904,83 @@
       return (mrPrev = { key, left: { text: c.newFile ? '' : before, path: c.oldPath }, right: { text: c.deletedFile ? '' : after, path: c.newPath } });
     }
     const hit = prevCache.get(key);
-    if (hit) return (mrPrev = { key, ...hit });
+    if (hit) {
+      mrPrev = { key, ...hit };
+      return readAhead(c, mr);
+    }
     mrPrev = { key };
+    // 先読みがまだ届いていない所を選んだら、そこから先を別に先読みする（一覧の上からの先読みと同時に進める）
+    prefetchNear(c, mr);
     // ↑↓ で次々に選んだときは、止まった行だけを取りに行く
     prevTimer = setTimeout(async () => {
       try {
-        const [l, r] = await api.gitlabReadFiles(tab.project, [
-          [lSha, c.oldPath],
-          [rSha, c.newPath],
-        ]);
-        if (l.binary || r.binary) throw new Error(tl('バイナリファイルは開けません：{name}', { name: r.name }));
-        const v = { left: { text: l.text, path: l.path }, right: { text: r.text, path: r.path } };
-        prevCache.set(key, v);
-        // 覚えておくのは最近の 30 ファイルまで（メモリを使いすぎない）
-        if (prevCache.size > 30) prevCache.delete(prevCache.keys().next().value!);
+        const v = await readPair(c, mr);
         if (mrPrev?.key === key) mrPrev = { key, ...v };
+        readAhead(c, mr);
       } catch (e) {
         if (mrPrev?.key === key) mrPrev = { key, error: String(e).replace(/^Error: /, '') };
       }
     }, 350);
+  }
+
+  const prevKey = (c: GitLabMrChange, mr: NonNullable<GitLabTab['mr']>) => `${tab.project}|${c.newFile ? NULL_SHA : mr.baseSha}|${c.oldPath}|${c.deletedFile ? NULL_SHA : mr.headSha}|${c.newPath}`;
+  /** 受け取り中の組（同じ組を二重に取りに行かない） */
+  const reading = new Map<string, Promise<{ left: DocInput; right: DocInput }>>();
+  /** 変更ファイルの左右の中身を受け取り、覚えておく */
+  function readPair(c: GitLabMrChange, mr: NonNullable<GitLabTab['mr']>) {
+    const key = prevKey(c, mr);
+    const hit = prevCache.get(key);
+    if (hit) return Promise.resolve(hit);
+    let p = reading.get(key);
+    if (!p) {
+      p = (async () => {
+        const [l, r] = await api.gitlabReadFiles(tab.project, [
+          [c.newFile ? NULL_SHA : mr.baseSha, c.oldPath],
+          [c.deletedFile ? NULL_SHA : mr.headSha, c.newPath],
+        ]);
+        if (l.binary || r.binary) throw new Error(tl('バイナリファイルは開けません：{name}', { name: r.name }));
+        const v = { left: { text: l.text, path: l.path }, right: { text: r.text, path: r.path } };
+        prevCache.set(key, v);
+        // 覚えておくのは最近の 50 ファイルまで（メモリを使いすぎない）
+        if (prevCache.size > 50) prevCache.delete(prevCache.keys().next().value!);
+        return v;
+      })().finally(() => reading.delete(key));
+      reading.set(key, p);
+    }
+    return p;
+  }
+  /** 選んだファイルの下の数ファイルも、裏で読んでおく（↓ で次を選んだときにすぐ出る） */
+  const READ_AHEAD = 3;
+  async function readAhead(c: GitLabMrChange, mr: NonNullable<GitLabTab['mr']>) {
+    const i = changes.indexOf(c);
+    if (i < 0) return;
+    for (const n of changes.slice(i + 1, i + 1 + READ_AHEAD)) {
+      if (isBinaryPath(n.newPath) || isBinaryPath(n.oldPath)) continue;
+      if (tab.mr !== mr) return;
+      await readPair(n, mr).catch(() => {});
+    }
+  }
+
+  /** 選んだ所からの先読み（一覧の上からの先読みがまだ届いていないとき）。範囲：[from, from + NEAR) */
+  const NEAR = 40;
+  const nearJob = createGitLabJob();
+  let near: { iid: number; from: number } | null = null;
+  function prefetchNear(c: GitLabMrChange, mr: NonNullable<GitLabTab['mr']>) {
+    const p = prefetch;
+    if (!p || p.state !== 'run' || p.iid !== mr.mr.iid) return;
+    const i = changes.indexOf(c);
+    // 一覧の上からの先読みがもうすぐ届く所・選んだ所からの先読みの範囲の中なら、そのまま待つ
+    if (i < 0 || pairItems(changes.slice(0, i), mr).length < p.done + 40) return;
+    if (near && near.iid === mr.mr.iid && i >= near.from && i < near.from + NEAR - 10) return;
+    const items = pairItems(changes.slice(i, i + NEAR), mr);
+    if (!items.length) return;
+    nearJob.cancel();
+    near = { iid: mr.mr.iid, from: i };
+    const op = nearJob.start();
+    api
+      .gitlabPrefetchFiles(tab.project, items, op)
+      .catch(() => {})
+      .finally(() => nearJob.end(op));
   }
 
   /** プレビューをコードで出すか（Markdown 以外はいつもコード） */

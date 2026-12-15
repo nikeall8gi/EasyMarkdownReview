@@ -512,6 +512,13 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ## 18. Changelog
 
+### 1.18.1 (December 2026)
+
+- When you select a file in an MR, the next 3 files below it are also read in the background, so pressing ↓ shows the preview right away
+- When you select a file the prefetch has not reached yet, prefetching also starts from there at the same time
+- Folder compare and folder search now read files with twice as many threads as "使用 Core" (Cores to use). With the default 4 that is 8, as fast as before 1.18.0
+- When a folder compare takes 3 seconds or more, the breakdown (listing, content compare, counts, amount read) is written to the error log
+
 ### 1.18.0 (December 2026)
 
 - When you select a GitLab merge request, the contents of its changed files are now **prefetched in the background, from the top of the list**. They are received in batches, so there are far fewer requests to GitLab and the preview shows at once. Progress appears at the bottom right, and ［中止］ (Stop) stops it. Turn it on or off with **［MR の先読み］ (MR prefetch)** in ［設定］ (Settings) → ［サーバーデータ］ (Server data)

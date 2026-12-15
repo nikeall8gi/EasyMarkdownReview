@@ -190,8 +190,13 @@ fn read_full<R: Read>(r: &mut R, buf: &mut [u8]) -> std::io::Result<usize> {
 }
 
 /// len_a・len_b：一覧で分かっている大きさ（ファイルごとに調べ直さない）
+/// 改行・空白・大文字小文字のどれかを無視する（大きさが違っても中身を読んで比べる）
+fn text_mode(opts: &FolderCompareOptions) -> bool {
+    opts.ignore_eol || opts.ignore_whitespace || opts.ignore_case
+}
+
 pub fn compare_files(a: &Path, b: &Path, len_a: u64, len_b: u64, opts: &FolderCompareOptions) -> std::io::Result<bool> {
-    let text_mode = opts.ignore_eol || opts.ignore_whitespace || opts.ignore_case;
+    let text_mode = text_mode(opts);
     if !text_mode && len_a != len_b {
         return Ok(false);
     }
@@ -228,9 +233,13 @@ pub fn compare_folders_with(left: &Path, right: &Path, opts: &FolderCompareOptio
     let mut lmap = BTreeMap::new();
     let mut rmap = BTreeMap::new();
     let stopped = || crate::gitlab::api::CANCELLED.to_string();
+    let start = std::time::Instant::now();
     if !walk(left, Path::new(""), opts, &mut lmap, watch) || !walk(right, Path::new(""), opts, &mut rmap, watch) {
         return Err(stopped());
     }
+    let listed = start.elapsed().as_secs_f64();
+    // 読んだ量（時間がかかったときの記録用）
+    let read_bytes = std::sync::atomic::AtomicU64::new(0);
     // 両側にあるファイルの中身を、数本のスレッドで同時に比べておく（共有フォルダでは待ち時間が重なるので速い）
     let both: Vec<&String> = lmap.iter().filter(|(k, i)| !i.is_dir && rmap.get(*k).is_some_and(|r| !r.is_dir)).map(|(k, _)| k).collect();
     let total = both.len() as u64;
@@ -238,7 +247,14 @@ pub fn compare_folders_with(left: &Path, right: &Path, opts: &FolderCompareOptio
     let mut go = true;
     let same = crate::par::map(
         &both,
-        |key| compare_files(&left.join(key), &right.join(key), len(&lmap, key), len(&rmap, key), opts).map_err(|e| e.to_string()),
+        |key| {
+            let (la, lb) = (len(&lmap, key), len(&rmap, key));
+            let r = compare_files(&left.join(key), &right.join(key), la, lb, opts).map_err(|e| e.to_string());
+            if r.is_ok() && (la == lb || text_mode(opts)) {
+                read_bytes.fetch_add(la + lb, std::sync::atomic::Ordering::Relaxed);
+            }
+            r
+        },
         |done| {
             go = watch("ファイルを比較中", done, Some(total));
             go
@@ -246,6 +262,23 @@ pub fn compare_folders_with(left: &Path, right: &Path, opts: &FolderCompareOptio
     );
     if !go {
         return Err(stopped());
+    }
+    let took = start.elapsed().as_secs_f64();
+    if took >= 3.0 {
+        crate::applog::error(
+            "所要時間（記録のみ）",
+            &format!(
+                "フォルダ比較に {:.1} 秒（一覧 {:.1} 秒・左 {} 件・右 {} 件／中身の比較 {:.1} 秒・{} 組・{:.0} MB・同時 {} 本）",
+                took,
+                listed,
+                lmap.len(),
+                rmap.len(),
+                took - listed,
+                total,
+                read_bytes.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1_048_576.0,
+                crate::par::io_workers()
+            ),
+        );
     }
     let same: std::collections::HashMap<&str, Result<bool, String>> = both.iter().map(|k| k.as_str()).zip(same).filter_map(|(k, r)| Some((k, r?))).collect();
     let (entries, summary) = merge_entries(&lmap, &rmap, opts.recursive, |key| match same.get(key) {
