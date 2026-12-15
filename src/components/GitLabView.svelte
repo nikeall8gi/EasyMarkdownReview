@@ -835,7 +835,9 @@
   /** 行に付いたコメントの数（ファイルごと） */
   const noteCount = $derived(tab.mrThreads ? countByFile(tab.mrThreads) : null);
   /** MR の変更ファイル：番号・状態・ファイル・コメント（コメントの列は取得したときだけ） */
-  const mrCols = $derived([colW('mr.no', 64), colW('mr.kind', 90), colW('mr.file', 0), ...(noteCount ? [colW('mr.notes', 88)] : [])]);
+  /** 一覧の列の数（空の行・すき間の行の colspan） */
+  const mrColN = $derived(3 + (showReady ? 1 : 0) + (noteCount ? 1 : 0));
+  const mrCols = $derived([colW('mr.no', 64), colW('mr.kind', 90), ...(showReady ? [24] : []), colW('mr.file', 0), ...(noteCount ? [colW('mr.notes', 88)] : [])]);
   const countOf = (c: GitLabMrChange) => (noteCount?.get(c.newPath) ?? 0) + (c.oldPath !== c.newPath ? (noteCount?.get(c.oldPath) ?? 0) : 0);
   /** コメントを並べて読む一覧の行 */
   const mrRows = $derived(tab.mrThreads && tab.mr ? mrThreadRows(tab.mrThreads, tab.mr.headSha) : []);
@@ -1528,20 +1530,20 @@
               <colgroup>
                 {#each mrCols as w}<col style:width={w ? `${w}px` : null} />{/each}
               </colgroup>
-              <thead><tr><th class="num" title={tl('表示中の一覧の通し番号（CSV と同じ番号）')}>{tl('番号')}{@render grip('mr.no')}</th><th>{tl('状態')}{@render grip('mr.kind')}</th><th>{tl('ファイル')} <span class="cnt">{mrCount}</span>{@render grip('mr.file')}</th>{#if noteCount}<th class="num" title={tl('ファイルの行に付いたコメントの数')}>{tl('コメント')}{@render grip('mr.notes')}</th>{/if}</tr></thead>
+              <thead><tr><th class="num" title={tl('表示中の一覧の通し番号（CSV と同じ番号）')}>{tl('番号')}{@render grip('mr.no')}</th><th>{tl('状態')}{@render grip('mr.kind')}</th>{#if showReady}<th class="pfcol" data-tour="gitlab-mr-prefetch" title={tl('先読み（緑：済み、灰色：まだ）')} aria-label={tl('先読み')}></th>{/if}<th>{tl('ファイル')} <span class="cnt">{mrCount}</span>{@render grip('mr.file')}</th>{#if noteCount}<th class="num" title={tl('ファイルの行に付いたコメントの数')}>{tl('コメント')}{@render grip('mr.notes')}</th>{/if}</tr></thead>
               <tbody>
-                {#if mrFrom > 0}<tr class="gap" style:height="{mrFrom * mrRowH}px"><td colspan={noteCount ? 4 : 3}></td></tr>{/if}
+                {#if mrFrom > 0}<tr class="gap" style:height="{mrFrom * mrRowH}px"><td colspan={mrColN}></td></tr>{/if}
                 {#each changes.slice(mrFrom, mrTo) as c, k (c.oldPath + '>' + c.newPath)}
                   {@const i = mrFrom + k}
                   <tr class="file" class:sel={selectedChange === i} onclick={() => (selectedChange = i)} ondblclick={() => openChange(c)}>
                     <td class="num">{i + 1}</td>
                     <td class="cut"><span class="kind k-{changeKind(c)}">{changeKindLabel(changeKind(c))}</span></td>
+                    {#if showReady}
+                      {@const r = isReady(c)}
+                      <td class="pfcol">{#if r !== null}<span class="pf" class:on={r} title={r ? tl('先読み済み（すぐ開けます）') : tl('まだ読み込んでいません')}></span>{/if}</td>
+                    {/if}
                     <td class="title" title={changeLabel(c)}>
                       <span class="fname">
-                        {#if showReady}
-                          {@const r = isReady(c)}
-                          {#if r !== null}<span class="pf" class:on={r} title={r ? tl('先読み済み（すぐ開けます）') : tl('まだ読み込んでいません')}></span>{/if}
-                        {/if}
                         <Icon name={isMd(c.newPath) || isMd(c.oldPath) ? 'fileMd' : 'file'} size={16} />
                         <span class="fpath">{changeLabel(c)}</span>
                       </span>
@@ -1549,9 +1551,9 @@
                     {#if noteCount}<td class="num">{countOf(c) || ''}</td>{/if}
                   </tr>
                 {:else}
-                  <tr><td colspan={noteCount ? 4 : 3} class="muted pad">{mrTotal === 0 ? tl('変更されたファイルはありません') : tl('条件に合う変更ファイルはありません。絞り込みを解除すると全 {mrTotal} 件を表示します', { mrTotal })}</td></tr>
+                  <tr><td colspan={mrColN} class="muted pad">{mrTotal === 0 ? tl('変更されたファイルはありません') : tl('条件に合う変更ファイルはありません。絞り込みを解除すると全 {mrTotal} 件を表示します', { mrTotal })}</td></tr>
                 {/each}
-                {#if mrTo < changes.length}<tr class="gap" style:height="{(changes.length - mrTo) * mrRowH}px"><td colspan={noteCount ? 4 : 3}></td></tr>{/if}
+                {#if mrTo < changes.length}<tr class="gap" style:height="{(changes.length - mrTo) * mrRowH}px"><td colspan={mrColN}></td></tr>{/if}
               </tbody>
             </table>
           </div>
@@ -1867,18 +1869,22 @@
     background: var(--bg1);
   }
   /* 先読みの進み具合（右端に寄せる） */
-  /* 先読みの印：済み＝緑の縁の丸、まだ＝灰色の丸 */
+  /* 先読みの列：済み＝緑の●、まだ＝灰色の● */
+  .mrtbl .pfcol {
+    padding-left: 0;
+    padding-right: 0;
+    text-align: center;
+  }
   .pf {
-    flex: none;
+    display: inline-block;
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    box-sizing: border-box;
+    vertical-align: middle;
     background: var(--stroke2);
   }
   .pf.on {
-    background: transparent;
-    border: 2px solid var(--success);
+    background: var(--success);
   }
   .prefetch {
     display: inline-flex;
