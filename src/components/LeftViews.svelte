@@ -6,11 +6,11 @@
 </script>
 
 <div class="views" role="tablist" aria-label={tl('左の欄の表示')}>
-  <button class="vt" class:on={app.leftView === 'tree'} role="tab" aria-selected={app.leftView === 'tree'} onclick={() => (app.leftView = 'tree')}>
-    <Icon name="folder" size={16} />{tl('フォルダ')}
+  <button class="vt" class:on={app.leftView === 'tree'} role="tab" aria-selected={app.leftView === 'tree'} title={tl('フォルダ')} onclick={() => (app.leftView = 'tree')}>
+    <Icon name="folder" size={16} /><span class="lbl">{tl('フォルダ')}</span>
   </button>
   <button class="vt" class:on={app.leftView === 'search'} role="tab" aria-selected={app.leftView === 'search'} title={tl('フォルダの中のファイルを文字で探す (Ctrl+Shift+F)')} data-tour="search-tab" onclick={() => app.openSearch()}>
-    <Icon name="search" size={16} />{tl('検索')}
+    <Icon name="search" size={16} /><span class="lbl">{tl('検索')}</span>
   </button>
 </div>
 
@@ -43,11 +43,28 @@
     color: var(--fg1);
     font-weight: 600;
   }
+  /* 欄が狭いときは文字を隠してアイコンだけにし、右のボタンと重ならないようにする（幅は見出し行で測る） */
+  @container lhead-tree (max-width: 232px) {
+    .lbl {
+      display: none;
+    }
+    .vt {
+      padding: 0 6px;
+    }
+  }
+  @container lhead-search (max-width: 176px) {
+    .lbl {
+      display: none;
+    }
+    .vt {
+      padding: 0 6px;
+    }
+  }
   .vt.on::after {
     content: '';
     position: absolute;
-    left: 8px;
-    right: 8px;
+    left: 6px;
+    right: 6px;
     bottom: -9px;
     height: 2px;
     border-radius: 1px;

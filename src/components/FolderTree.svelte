@@ -303,6 +303,7 @@
     gap: 4px;
     padding: 8px 6px 8px 8px;
     border-bottom: 1px solid var(--stroke2);
+    container: lhead-tree / inline-size;
   }
   .sp {
     flex: 1;
