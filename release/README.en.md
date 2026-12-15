@@ -512,6 +512,10 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ## 18. Changelog
 
+### 1.18.5 (December 2026)
+
+- Fixed the buttons at the top of a narrow left panel overlapping the ［検索］ (Search) label. When the panel is narrow, the folder and search tabs show icons only
+
 ### 1.18.4 (December 2026)
 
 - In the MR changed file list, the prefetch marks now sit in their own column left of the file name, so file names stay aligned even on rows without a mark. The marks are now filled dots (●)
