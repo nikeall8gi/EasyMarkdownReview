@@ -512,6 +512,15 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ## 18. Changelog
 
+### 1.18.2 (December 2026)
+
+- MR prefetch now puts the file you select first. Prefetch goes in order from the first file; when you select a file it has not reached, that file is fetched first. Prefetch waits meanwhile and then resumes where it left off
+- Files already fetched that way are skipped by the prefetch (no file is fetched twice)
+- A prefetched file now shows its preview as soon as you select it
+- Changing the extension or name filter now prefetches again in the new list order (files already fetched are not fetched again)
+- After prefetching, the index of the Git store is rebuilt, so reading does not get slower as you view more MRs
+- The "prefetch from the selected file" and "read the next 3 ahead" added in 1.18.1 were removed
+
 ### 1.18.1 (December 2026)
 
 - When you select a file in an MR, the next 3 files below it are also read in the background, so pressing ↓ shows the preview right away

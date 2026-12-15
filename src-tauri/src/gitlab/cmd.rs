@@ -116,7 +116,8 @@ async fn run_progress<T: Send + 'static>(app: AppHandle, op: &'static str, cance
 async fn run_with<T: Send + 'static>(app: AppHandle, op: &'static str, progress: Option<ProgressFn>, cancel_op: Option<u64>, f: impl Fn(&Client) -> Result<T, ApiError> + Send + 'static) -> Result<T, String> {
     let r = tauri::async_runtime::spawn_blocking(move || with_client(app, progress, cancel_op, f)).await.map_err(|e| e.to_string())?;
     // 中止はエラーではないので記録しない
-    if let Some(e) = r.as_ref().err().filter(|e| e.as_str() != api::CANCELLED) {
+    // 手元だけを読むときの「まだ手元にありません」も記録しない
+    if let Some(e) = r.as_ref().err().filter(|e| e.as_str() != api::CANCELLED && e.as_str() != super::git::NOT_HERE) {
         crate::applog::error(op, e);
     }
     r
@@ -271,11 +272,12 @@ pub async fn gitlab_read_file(app: AppHandle, project: String, sha: String, path
 
 /// 複数のファイル（比較の左右など）をまとめて取得する。items：[コミット, パス] の並び
 #[tauri::command]
-pub async fn gitlab_read_files(app: AppHandle, project: String, items: Vec<(String, String)>) -> Result<Vec<TextDoc>, String> {
+pub async fn gitlab_read_files(app: AppHandle, project: String, items: Vec<(String, String)>, local_only: Option<bool>) -> Result<Vec<TextDoc>, String> {
     if items.is_empty() || items.len() > 8 {
         return Err("一度に取得できるファイルは 8 個までです".into());
     }
-    run(app, "gitlab_read_files", move |c| c.read_files(&project, &items)).await
+    let fetch = !local_only.unwrap_or(false);
+    run(app, "gitlab_read_files", move |c| c.read_files_as(&project, &items, fetch)).await
 }
 
 /// ファイルの中身を、手元に無いものだけ並びの順に先に受け取っておく（MR を選んだときの先読み）。

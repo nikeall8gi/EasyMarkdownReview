@@ -1390,6 +1390,12 @@ impl Client {
     /// 複数のファイル（比較の左右など）をまとめて取得する。Git が使えれば 1〜2 回の受け取りで済ませ、
     /// 使えなければ 1 つずつ read_file で取る。items：(コミット, ファイルのパス)
     pub fn read_files(&self, project: &str, items: &[(String, String)]) -> Result<Vec<TextDoc>, ApiError> {
+        self.read_files_as(project, items, true)
+    }
+
+    /// read_files と同じ。fetch が false なら、手元（Git の保存先）にある中身だけを読み、無ければ取りに行かずに git::NOT_HERE を返す
+    /// （選んだファイルの下を裏で読んでおくとき。先読みや画面で選んだファイルの受け取りを邪魔しない）
+    pub fn read_files_as(&self, project: &str, items: &[(String, String)], fetch: bool) -> Result<Vec<TextDoc>, ApiError> {
         let project = check_project(project)?;
         let mut checked = Vec::with_capacity(items.len());
         for (sha, path) in items {
@@ -1399,7 +1405,7 @@ impl Client {
         let want: Vec<(String, String)> = checked.iter().filter(|(s, _)| s != NULL_SHA).map(|(s, p)| (s.to_lowercase(), p.clone())).collect();
         if !want.is_empty() && want.iter().all(|(s, _)| is_full_sha(s)) {
             let max = crate::limits::max_text_bytes();
-            if let Some(got) = self.by_git_as(project, "ファイルを受け取っています", |q| super::git::blobs(q, &want, max, &too_big(max)))? {
+            if let Some(got) = self.by_git_as(project, "ファイルを受け取っています", |q| super::git::blobs(q, &want, max, &too_big(max), fetch))? {
                 let mut got = got.into_iter();
                 let mut out = Vec::with_capacity(checked.len());
                 for (sha, path) in &checked {
@@ -1415,6 +1421,9 @@ impl Client {
                 }
                 return Ok(out);
             }
+        }
+        if !fetch {
+            return Err(ApiError::from(super::git::NOT_HERE.to_string()));
         }
         checked.iter().map(|(s, p)| self.read_file(project, s, p)).collect()
     }

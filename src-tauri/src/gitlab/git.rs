@@ -63,6 +63,24 @@ struct Repo {
     users: Mutex<usize>,
     /// 保存先の用意と受け取りの間だけ持つ
     write: Mutex<()>,
+    /// 画面で選んだファイルを受け取っている数（その間、先読みは次を受け取らずに待つ）
+    urgent: AtomicUsize,
+    /// 先読み以外で受け取った中身の ID（先読みは飛ばす）
+    fetched: Mutex<HashSet<String>>,
+}
+
+/// 画面で選んだファイルを受け取っている間の印（捨てると先読みを再開する）
+struct Urgent<'a>(&'a AtomicUsize);
+impl<'a> Urgent<'a> {
+    fn new(n: &'a AtomicUsize) -> Self {
+        n.fetch_add(1, Ordering::SeqCst);
+        Urgent(n)
+    }
+}
+impl Drop for Urgent<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 static REPOS: Mutex<Vec<(String, Arc<Repo>)>> = Mutex::new(Vec::new());
 
@@ -679,13 +697,17 @@ pub fn remote_refs(q: &Request, tags: bool) -> Result<Vec<(String, String)>, Git
 /// コミット sha のファイル path の中身（その版に無ければ None）。中身は、このファイルの分だけ受け取る。
 /// max バイトを超えるときは too_big を返す
 pub fn blob(q: &Request, sha: &str, path: &str, max: u64, too_big: &str) -> Result<Option<Vec<u8>>, GitError> {
-    Ok(blobs(q, &[(sha.to_string(), path.to_string())], max, too_big)?.pop().flatten())
+    Ok(blobs(q, &[(sha.to_string(), path.to_string())], max, too_big, true)?.pop().flatten())
 }
+
+/// 手元に中身が無いとき（取りに行かない読み方で）
+pub const NOT_HERE: &str = "まだ手元にありません";
 
 /// 複数のファイル（コミット sha のファイル path）の中身。その版に無いファイルは None。
 /// コミットの一覧も中身も、まとめて 1 回ずつ受け取る（比較の左右を順番に受け取るより、GitLab への要求が少なく速い）。
-/// どれかが max バイトを超えるときは too_big を返す
-pub fn blobs(q: &Request, items: &[(String, String)], max: u64, too_big: &str) -> Result<Vec<Option<Vec<u8>>>, GitError> {
+/// どれかが max バイトを超えるときは too_big を返す。
+/// fetch：手元に無い中身を受け取るか（受け取る間、先読みは次を受け取らずに待つ。false なら NOT_HERE を返す）
+pub fn blobs(q: &Request, items: &[(String, String)], max: u64, too_big: &str, fetch: bool) -> Result<Vec<Option<Vec<u8>>>, GitError> {
     let mut shas: Vec<&str> = items.iter().map(|i| i.0.as_str()).collect();
     shas.sort_unstable();
     shas.dedup();
@@ -713,13 +735,19 @@ pub fn blobs(q: &Request, items: &[(String, String)], max: u64, too_big: &str) -
         };
         lap[1] = start.elapsed().as_secs_f64();
         if !lacking().is_empty() {
+            if !fetch {
+                return Err(GitError::Failed(NOT_HERE.to_string()));
+            }
+            // 画面で選んだファイルを最優先にする：受け取る間、先読みは次を受け取らない
+            let _urgent = Urgent::new(&c.using.0.urgent);
             let _w = c.write(q.cancelled)?;
             let missing = lacking();
             if !missing.is_empty() {
                 // ID を指定して、その中身だけを受け取る（Git が足りない中身を取りに行くときと同じ方法）
                 let mut args: Vec<String> = vec!["--filter=blob:none".into(), "origin".into()];
-                args.extend(missing);
-                fetch(c.git, c.dir, q, &[("fetch.negotiationAlgorithm".into(), "noop".into())], &args)?;
+                args.extend(missing.iter().cloned());
+                self::fetch(c.git, c.dir, q, &[("fetch.negotiationAlgorithm".into(), "noop".into())], &args)?;
+                c.using.0.fetched.lock().unwrap_or_else(|e| e.into_inner()).extend(missing);
             }
         }
         lap[2] = start.elapsed().as_secs_f64();
@@ -774,6 +802,8 @@ pub struct Prefetched {
 /// - 最初は少しずつ、あとはまとめて受け取る（GitLab への要求を減らす）
 /// - workers 本まで同時に受け取る。中身だけを受け取り参照は書き換えないので、同じ保存先へ同時に受け取ってよい
 ///   （保存先への書き込みの順番待ちに入らないので、先読みの間もプレビューは待たされない）
+/// - 画面で選んだファイルを受け取っている間は、次を受け取らずに待つ（受け取り中の分はそのまま）。
+///   先読みより先に受け取られた中身は飛ばす
 /// - 途中で失敗しても、受け取れた分は残して止める（error に理由。保存先は消さない）
 /// - done(手元にある数, 全体) で進み具合を知らせる
 pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &dyn Fn(usize, usize)) -> Result<Prefetched, GitError> {
@@ -812,6 +842,7 @@ pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &
         let next = AtomicUsize::new(0);
         let (tx, rx) = std::sync::mpsc::channel::<Result<usize, GitError>>();
         let (approved, auth, project, git, dir) = (q.approved, q.auth, q.project, c.git, c.dir);
+        let repo = &c.using.0;
         let (mut got, mut error, mut cancelled) = (0usize, None, false);
         std::thread::scope(|s| {
             for _ in 0..workers.max(1).min(chunks.len()) {
@@ -822,9 +853,27 @@ pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &
                     let quiet = |_: Option<u64>| {};
                     let wq = Request { approved, auth, project, cancelled: &halted, progress: &quiet };
                     while !halted() {
+                        // 画面で選んだファイルを受け取っている間は待つ
+                        while repo.urgent.load(Ordering::SeqCst) > 0 && !halted() {
+                            std::thread::sleep(Duration::from_millis(50));
+                        }
+                        if halted() {
+                            break;
+                        }
                         let Some(ch) = chunks.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                        // 先読みより先に受け取られた中身は飛ばす
+                        let want: Vec<String> = {
+                            let got = repo.fetched.lock().unwrap_or_else(|e| e.into_inner());
+                            ch.iter().filter(|id| !got.contains(*id)).cloned().collect()
+                        };
+                        if want.is_empty() {
+                            if tx.send(Ok(ch.len())).is_err() {
+                                break;
+                            }
+                            continue;
+                        }
                         let mut args: Vec<String> = vec!["origin".into()];
-                        args.extend(ch.iter().cloned());
+                        args.extend(want);
                         // 受け取り方（中身の省略）は保存先の設定のまま。--filter を付けると設定を書き直すので、同時に動かすときは付けない
                         let r = fetch_with(git, dir, &wq, &[("fetch.negotiationAlgorithm".into(), "noop".into())], &args, u64::MAX).map(|_| ch.len());
                         if tx.send(r).is_err() {
@@ -856,6 +905,14 @@ pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &
         });
         if cancelled {
             return Err(GitError::Cancelled);
+        }
+        // 受け取るたびに中身のまとまり（pack）が増え、探すのが遅くなるので、まとめて引ける索引を作り直す
+        // （中身は書き換えないので速く安全。gc は止めているため、ここで作る）
+        if got > 0 {
+            let _w = c.write(q.cancelled)?;
+            if let Err(e) = local(c.git, c.dir, &["multi-pack-index", "write"]) {
+                crate::applog::error("Git の索引", &e);
+            }
         }
         Ok(Prefetched { total, had, fetched: got, error })
     })
