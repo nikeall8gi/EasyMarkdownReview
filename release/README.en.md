@@ -94,7 +94,7 @@ The boxes above the folder tree filter which files are shown. The same boxes app
 
 | To | Do this |
 | --- | --- |
-| Read one document (preview) | Drag and drop the file onto the window, or ［ファイル］ (File) → ［プレビューで開く］ (Open in preview). Switch preview / source / split with `Ctrl+1/2/3`. In split view the source and preview scroll together |
+| Read one document (preview) | Drag and drop the file onto the window, or ［ファイル］ (File) → ［プレビューで開く］ (Open in preview). Switch preview / source / split with `Ctrl+1/2/3`. In split view the source and preview scroll together; drag the divider to resize them, or double-click it to go back to halves |
 | Compare two documents | **`Ctrl+O` (Select files or folders)**, set left (old) and right (new), then ［比較］ (Compare). Or drag and drop two files at once |
 | Compare two folders | Choose two folders with `Ctrl+O`, or drag and drop two folders at once |
 | Replace one side of a comparison | Drop a file onto the left or right header |
@@ -404,7 +404,9 @@ Windows does not let apps pin themselves to the taskbar. Right-click the Start m
 - **Diagrams written for Mermaid v10 and v11 are shown as they are.** Old syntax and common mistakes (full-width symbols and brackets, a node named `end`, misspelled diagram types, Japanese branch names and so on) are corrected before drawing, and "構文を自動修正して表示しています" (Shown with automatic syntax fixes) appears above the diagram with what was fixed. **The original file is not changed.**
 - **In a comparison, only what changed is marked.** Both versions are drawn and compared: added boxes and lines are **bold**, removed ones are **dashed** (in the old diagram), and shapes whose text changed get an **orange border**. Inside shapes, **only the changed characters** get the same underline (added) and strike-through (deleted) as body text. For example, 課長が承認 → 部長が承認 marks only 課 and 部. Changing part of a diagram does not mark the whole diagram. The meaning of each mark is shown in the legend above the preview diff (the 図： part).
 - **In strike-through view, click a diagram to see it before the change.** Click again to go back to after the change.
-- **Open large diagrams with ［拡大］ (Zoom)** (magnifier). The button appears at the top right when you hover over a diagram. It opens the diagram at full size; zoom with the wheel and pan by dragging. `Esc` closes, `0` fits the whole diagram and `1` is 100%. The change marks are kept.
+- **Open large diagrams with ［拡大］ (Zoom)** (magnifier). The button appears at the top right when you hover over a diagram. Tall diagrams open at the top, fitted to the width. Move with the wheel, by dragging or with keys such as `PageDown`, and zoom with `Ctrl` + wheel. `Esc` closes, `0` fits the whole diagram, `1` is 100% and `2` fits the width. The change marks are kept.
+- **In long sequence diagrams, participant names stay at the top.** In the ［拡大］ (Zoom) view you can tell whose line is whose however far down you read.
+- **To enlarge diagrams in the preview itself**, use `Ctrl` + wheel. Diagrams grow together with the text; move sideways with the scroll bar at the bottom edge or `Shift` + wheel.
 - Mermaid has no timing or communication diagrams; use a Gantt chart or a numbered flowchart instead.
 - Sankey diagrams only accept letters and digits in names, by Mermaid's specification.
 
@@ -426,7 +428,7 @@ Open with ［ツール］ (Tools) → ［設定］ (Settings) or `Ctrl+,` and ch
 | セキュリティ (Security) | Network blocking status and the number of blocked requests |
 | バージョン情報 (About) | Versions of the app, the bundled Mermaid and WebView2, and where data is stored (［フォルダを開く］ (Open folder) shows it in File Explorer) |
 
-You can also change text size with `Ctrl` + mouse wheel, or `Ctrl+=` / `Ctrl+-` / `Ctrl+0`.
+You can also change text size with `Ctrl` + mouse wheel, or `Ctrl+=` / `Ctrl+-` / `Ctrl+0`. In the preview, diagrams change size too.
 
 ### Switching and adding languages
 
@@ -511,6 +513,14 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.19.0 (December 2026)
+
+- The diagram ［拡大］ (Zoom) view now opens tall diagrams at the top, fitted to the width. The wheel moves up and down and `Ctrl` + wheel zooms (previously the wheel zoomed). Scroll bars and a ［幅に合わせる］ (Fit width) button were added
+- In the ［拡大］ (Zoom) view, participant names of long sequence diagrams stay at the top as you read down
+- Enlarging the preview with `Ctrl` + wheel now enlarges Mermaid diagrams too, and keeps the place you were looking at
+- The single preview, strike-through view and new-only view now use the full width of the window, including the MR preview and the separate window
+- In split view of a single file, drag the divider between source and preview to resize them. Double-click to go back to halves; the width is remembered
 
 ### 1.18.5 (December 2026)
 

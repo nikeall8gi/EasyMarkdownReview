@@ -163,6 +163,10 @@ describe('既定値（今回の変更）', () => {
     expect([s.textSplitRatio, s.previewSplitRatio]).toEqual([0.3, 0.7]);
     expect(mergeSettings({ textSplitRatio: 1, previewSplitRatio: -1 }, 'a')).toMatchObject({ textSplitRatio: 0.85, previewSplitRatio: 0.15 });
     expect(mergeSettings({ textSplitRatio: 'x' as unknown as number }, 'a').textSplitRatio).toBe(0.5);
+    // 1 ファイルの分割表示（ソースとプレビュー）も、比較とは別に保存する
+    expect(d.singleSplitRatio).toBe(0.5);
+    expect(mergeSettings({ singleSplitRatio: 0.3 }, 'a')).toMatchObject({ singleSplitRatio: 0.3, previewSplitRatio: 0.5 });
+    expect(mergeSettings({ singleSplitRatio: 2 }, 'a').singleSplitRatio).toBe(0.85);
     expect(clampRatio(NaN, 0.4)).toBe(0.4);
   });
 });

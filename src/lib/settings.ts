@@ -83,6 +83,8 @@ export interface Settings {
   textSplitRatio: number;
   /** プレビュー差分（並列）の左側の幅（割合 0.15〜0.85）。テキスト比較とは独立 */
   previewSplitRatio: number;
+  /** 1 ファイルの分割表示（ソースとプレビュー）のソース側の幅（割合 0.15〜0.85） */
+  singleSplitRatio: number;
   /** プレビュー差分ペインで差分のあるブロックだけを表示する */
   diffPaneDiffOnly: boolean;
   /** テキスト比較のスクロールにプレビュー差分ペインを追従させる */
@@ -295,6 +297,7 @@ export function defaultSettings(userName = ''): Settings {
     diffPaneRatio: 0.45,
     textSplitRatio: 0.5,
     previewSplitRatio: 0.5,
+    singleSplitRatio: 0.5,
     diffPaneDiffOnly: false,
     diffPaneFollow: true,
     gitlabUrl: '',
@@ -364,6 +367,7 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.diffPaneRatio = clampRatio(s.diffPaneRatio, 0.45);
   s.textSplitRatio = clampRatio(s.textSplitRatio, 0.5);
   s.previewSplitRatio = clampRatio(s.previewSplitRatio, 0.5);
+  s.singleSplitRatio = clampRatio(s.singleSplitRatio, 0.5);
   s.gitlabSplitRatio = clampRatio(s.gitlabSplitRatio, GITLAB_SPLIT_DEFAULT);
   s.gitlabColWidths = sanitizeColWidths(s.gitlabColWidths);
   s.gitlabGraphPin = s.gitlabGraphPin !== false;

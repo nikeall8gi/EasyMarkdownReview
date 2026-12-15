@@ -15,6 +15,8 @@
     breaks: boolean;
     blinkMode: 'off' | 'finite' | 'infinite';
     fontSize: number;
+    /** 図の拡大率（%）。文字の大きさ（fontSize）には反映済み */
+    zoom: number;
     mermaid: MO;
   }
 </script>
@@ -25,7 +27,7 @@
    * メインウィンドウとポップアップウィンドウの両方で使う。
    * 文書の DOM は直接組み立てる（大きな文書でもフレームワークの差分計算コストをかけない）。
    */
-  import { onMount, onDestroy, untrack } from 'svelte';
+  import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { renderDoc, type Heading, type MdBlock } from '../lib/markdown/render';
   import { headingSlug } from '../lib/linkCheck';
   import { alignBlocks, type Row } from '../lib/markdown/align';
@@ -34,6 +36,7 @@
   import { renderMermaid, type MermaidOptions, type MermaidRender } from '../lib/mermaid/engine';
   import { diffMermaidTerms, highlightSvg } from '../lib/mermaid/highlight';
   import { applyMarks, applyTextDiff, diffMermaidSvg, parseSvg } from '../lib/mermaid/svgDiff';
+  import { naturalWidth } from '../lib/mermaid/view';
   import MermaidViewer from './MermaidViewer.svelte';
   import { ICONS } from '../lib/icons';
   import { api, dirname, displayPath, gitlabDocPath, isTourPath, localFileUrl, parseGitlabDocPath, resolvePath } from '../lib/api';
@@ -424,8 +427,11 @@
   // 画面外のブロックが描かれて高さが変わったときのブラウザの位置調整は、もう片方へ伝えない（引き戻しを防ぐ）
   let inputAt = 0;
   let pointerHeld = false;
-  function markInput() {
+  /** Ctrl+ホイールで拡大・縮小した位置 */
+  let zoomPoint: { x: number; y: number; at: number } | null = null;
+  function markInput(e?: Event) {
     inputAt = performance.now();
+    if (e instanceof WheelEvent && e.ctrlKey) zoomPoint = { x: e.clientX, y: e.clientY, at: inputAt };
   }
   function onPointerDown() {
     pointerHeld = true;
@@ -521,6 +527,7 @@
       zoom.title = tl('拡大して表示（虫眼鏡）');
       zoom.innerHTML = tl('<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="{zoomIn}"/></svg><span>拡大</span>', { zoomIn: ICONS.zoomIn });
       block.append(zoom, holder);
+      setupScale(block, holder);
       const pair = mmPair.get(block);
       if (pair) await markMermaidDiff(block, holder, src, pair);
     } else {
@@ -531,6 +538,45 @@
       block.append(err, pre);
     }
     refollow();
+  }
+
+  /**
+   * 図もプレビューの拡大率に合わせて大きくする（大きさは preview.css の --mm-w × --pv-zoom）。
+   * はみ出した分の横スクロールバーは、縦に長い図でも届くように画面の下端に出す
+   */
+  function setupScale(block: HTMLElement, holder: HTMLElement) {
+    const svg = holder.querySelector('svg');
+    const w = svg && naturalWidth(svg);
+    if (!w) return;
+    block.style.setProperty('--mm-w', `${w}px`);
+    holder.classList.add('mm-scaled');
+    const bar = el('div', 'mm-hbar');
+    bar.append(document.createElement('div'));
+    bar.addEventListener('scroll', () => (holder.scrollLeft = bar.scrollLeft));
+    holder.addEventListener('scroll', () => (bar.scrollLeft = holder.scrollLeft));
+    block.append(bar);
+  }
+
+  /** 拡大率を変える前に見ていた所（マウスの下、なければ中央）を覚え、変えた後に同じ所へ戻す関数を返す */
+  function keepPlace(): (() => void) | null {
+    const rr = root.getBoundingClientRect();
+    const byWheel = zoomPoint && performance.now() - zoomPoint.at < 300;
+    const x = byWheel ? zoomPoint!.x : rr.left + root.clientWidth * (renderedMode === 'side' ? 0.75 : 0.5);
+    const y = byWheel ? zoomPoint!.y : rr.top + root.clientHeight / 2;
+    const hit = document.elementsFromPoint(x, y).find((n) => root.contains(n) && n.closest('.pblk'));
+    const target = hit?.closest('.mm-svg')?.querySelector('svg') ?? hit?.closest('.pblk');
+    if (!target) return null;
+    const a = target.getBoundingClientRect();
+    const fx = (x - a.left) / Math.max(1, a.width);
+    const fy = (y - a.top) / Math.max(1, a.height);
+    return () => {
+      if (!target.isConnected) return;
+      const b = target.getBoundingClientRect();
+      suppress();
+      root.scrollTop += b.top + fy * b.height - y;
+      const holder = target.closest('.mm-svg');
+      if (holder) holder.scrollLeft += b.left + fx * b.width - x;
+    };
   }
 
   /** 変更のあった図：相手側の図も描画して比べ、変わった図形の枠と、変わった文字だけに印を付ける */
@@ -854,9 +900,25 @@
     clearFind();
   });
 
+  /** 描き直しが要る設定だけをまとめる（拡大率だけが変わったときは描き直さない） */
+  const drawKey = $derived(
+    [opts.breaks, opts.blinkMode, opts.mermaid.dark, opts.mermaid.look, opts.mermaid.layout, opts.mermaid.fontFamily, opts.mermaid.autoFix].join('|'),
+  );
+  const sizeKey = $derived(`${opts.zoom}|${opts.fontSize}`);
+
+  // 拡大率が画面に反映される前に、見ている所を覚える
+  $effect.pre(() => {
+    void sizeKey;
+    untrack(() => {
+      const back = root && rendered ? keepPlace() : null;
+      if (!back) return;
+      // 画面外だったブロックの高さは次の描画で決まるので、もう一度合わせる
+      void tick().then(() => (back(), requestAnimationFrame(back)));
+    });
+  });
+
   $effect(() => {
-    void [mode, left?.text, right?.text, single?.text, left?.path, right?.path, single?.path, opts.breaks, opts.blinkMode];
-    void [opts.mermaid.dark, opts.mermaid.look, opts.mermaid.layout, opts.mermaid.fontFamily, opts.mermaid.autoFix];
+    void [mode, left?.text, right?.text, single?.text, left?.path, right?.path, single?.path, drawKey];
     // 見出し・図の注意書きは描くときに言語を決めるので、言語を変えたら描き直す
     void i18n.lang;
     untrack(scheduleRender);
@@ -916,7 +978,7 @@
     class="pv-root"
     class:mode-side={renderedMode === 'side'}
     class:diff-only={diffOnly && renderedMode !== 'single'}
-    style="--pv-size:{opts.fontSize}px;--pv-l:{curSplit}fr;--pv-r:{1 - curSplit}fr"
+    style="--pv-size:{opts.fontSize}px;--pv-zoom:{opts.zoom / 100};--pv-l:{curSplit}fr;--pv-r:{1 - curSplit}fr"
     bind:this={root}
     oncontextmenu={onContextMenu}
     onclick={onClick}

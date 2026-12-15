@@ -480,6 +480,7 @@ class AppState {
       breaks: s.markdownBreaks,
       blinkMode: s.blinkMode,
       fontSize: Math.round((s.previewFontSize * this.previewZoom) / 100),
+      zoom: this.previewZoom,
       mermaid: { dark: this.dark, look: s.mermaidLook, layout: s.mermaidLayout, fontFamily: s.previewFontFamily, autoFix: s.mermaidAutoFix },
     };
   }
