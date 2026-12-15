@@ -359,6 +359,23 @@
             tl('メモリ'),
           )}
         </div>
+        <div class="row">
+          <SettingsArt name="cores" />
+          <div class="lbl">
+            <strong>{tl('使用 Core')}</strong>
+            <span>
+              {tl('フォルダ比較・検索・MR の先読みを同時に進める数')}
+              {#if info?.cpuCount}<span class="pcinfo">{tl('この PC：{n} Core', { n: info.cpuCount })}</span>{/if}
+            </span>
+          </div>
+          <div class="ctl">
+            <select class="select" aria-label={tl('使用 Core')} value={String(Math.min(s.cores, info?.cpuCount || s.cores))} onchange={(e) => ((s.cores = Number(e.currentTarget.value)), saveNow())}>
+              {#each Array.from({ length: Math.max(info?.cpuCount ?? 0, s.cores, 1) }, (_, i) => i + 1) as n (n)}
+                <option value={String(n)}>{n === 4 ? tl('{n}（既定）', { n }) : String(n)}</option>
+              {/each}
+            </select>
+          </div>
+        </div>
       </section>
       {/if}
 
@@ -810,6 +827,16 @@
               <div class="ticks" aria-hidden="true">{#each [1, 2, 3] as n (n)}<span class:on={s.gitlabParallel === n}>{tl('{n} 本', { n })}</span>{/each}</div>
             </div>
             <span class="end">{tl('速い')}</span>
+          </div>
+        </div>
+        <div class="row">
+          <SettingsArt name="prefetch" />
+          <div class="lbl">
+            <strong>{tl('MR の先読み')}</strong>
+            <span>{tl('MR を選ぶと、変更ファイルを一覧の順に裏で受け取る（Git を使うときだけ）')}</span>
+          </div>
+          <div class="ctl">
+            <label class="switch"><input type="checkbox" bind:checked={s.gitlabPrefetch} onchange={saveNow} /><span>{s.gitlabPrefetch ? tl('オン') : tl('オフ')}</span></label>
           </div>
         </div>
         <div class="row">

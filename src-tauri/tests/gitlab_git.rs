@@ -348,6 +348,31 @@ fn folder_compare_by_git_listing() {
     assert!(take().iter().all(|x| x.0.contains(".git/")));
     assert_eq!(client().read_files(PROJECT, &items).unwrap().len(), 4);
     assert!(take().is_empty());
+    // 先読み（MR の変更ファイル）：手元に無い中身だけを、まとめて少ない要求で受け取る。そのあと開くときは通信しない
+    let mut items: Vec<(String, String)> = Vec::new();
+    for d in 0..n {
+        let p = format!("資料/章{d:03}/節 0.md");
+        items.push((left.clone(), p.clone()));
+        items.push((right.clone(), p));
+    }
+    items.push((right.clone(), "同じ/a.md".to_string()));
+    items.push((api::NULL_SHA.to_string(), "増えた/c.md".to_string()));
+    let t0 = Instant::now();
+    let p = client().prefetch_files(PROJECT, &items).unwrap();
+    println!("先読み {} 件: {:?}", p.fetched, t0.elapsed());
+    // 右の「変更後」は全フォルダで同じ中身（1 つに数える）。同じ/a.md は受け取り済み
+    assert_eq!((p.total, p.had, p.fetched, p.error.as_deref(), p.unused), (n + 2, 1, n + 1, None, false));
+    let s = take();
+    assert!(s.iter().all(|x| x.0.contains(".git/")), "{s:?}");
+    println!("先読みの要求: {} 回", s.len());
+    assert!(s.len() <= 16, "要求が多い（{} 回）", s.len());
+    assert_eq!(client().read_file(PROJECT, &left, "資料/章005/節 0.md").unwrap().text, "本文 5-0");
+    assert_eq!(client().read_file(PROJECT, &right, "資料/章007/節 0.md").unwrap().text, "変更後");
+    assert!(take().is_empty(), "先読みした中身を取りに行っている");
+    // もう一度：すべて手元にあるので通信しない
+    let p = client().prefetch_files(PROJECT, &items).unwrap();
+    assert_eq!((p.had, p.fetched), (n + 2, 0));
+    assert!(take().iter().all(|x| !x.0.contains("git-upload-pack") || x.0.contains("info/refs")), "中身を受け取り直している");
     // 中身の違う 2 つのファイル：まとめれば Git の受け取りは 1 回（1 つずつなら 2 回）
     let pair = vec![(left.clone(), "資料/章001/節 0.md".to_string()), (right.clone(), "資料/章001/節 0.md".to_string())];
     assert_eq!(client().read_files(PROJECT, &pair).unwrap().iter().map(|d| d.text.as_str()).collect::<Vec<_>>(), vec!["本文 1-0", "変更後"]);

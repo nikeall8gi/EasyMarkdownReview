@@ -14,6 +14,7 @@ import type {
   GitLabCommit,
   GitLabMergeRequest,
   GitLabMrDetail,
+  GitLabPrefetch,
   GitLabMrThread,
   GitLabProject,
   GitLabStatus,
@@ -147,6 +148,9 @@ export const api = {
   gitlabReadFile: (project: string, sha: string, path: string) => invoke<TextDoc>('gitlab_read_file', { project, sha, path }),
   /** 複数のファイル（比較の左右など）をまとめて取得する。Git ならまとめて 1〜2 回の受け取りで済む */
   gitlabReadFiles: (project: string, items: [sha: string, path: string][]) => invoke<TextDoc[]>('gitlab_read_files', { project, items }),
+  /** ファイルの中身を、手元に無いものだけ並びの順に先読みする（Git を使えるときだけ。op で中止できる） */
+  gitlabPrefetchFiles: (project: string, items: [sha: string, path: string][], op: number, onProgress?: (p: LoadProgress) => void) =>
+    invoke<GitLabPrefetch>('gitlab_prefetch_files', { project, items, op, onProgress: progressChannel(onProgress) }),
   gitlabMergeRequests: (project: string, state: string, search: string) =>
     invoke<GitLabMergeRequest[]>('gitlab_merge_requests', { project, state, search }),
   /** op：中止に使う取得の番号（gitlabJob.ts の newOp） */

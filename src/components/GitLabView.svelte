@@ -694,7 +694,67 @@
     tab.mrThreads = null;
     selectedChange = -1;
     tab.mrView = 'files';
+    startPrefetch();
   }
+
+  // ------------------------------------------------------------------ 変更ファイルの先読み
+  /** 先読みの進み具合（done：手元にある数・total：全体。終わったら state が done・stopped・failed） */
+  type Prefetch = { iid: number; done: number; total: number | null; state: 'run' | 'done' | 'stopped' | 'failed'; note: string };
+  let prefetch = $state<Prefetch | null>(null);
+  const prefetchJob = createGitLabJob();
+  /** MR を選んだら、変更ファイルの中身を一覧（いまの絞り込み）の順に、裏で受け取っておく。Git で受け取れるときだけ */
+  async function startPrefetch() {
+    prefetchJob.cancel();
+    prefetch = null;
+    const mr = tab.mr;
+    if (!mr || !app.settings.gitlabPrefetch || !app.settings.gitCompare) return;
+    // ツアー用のサンプル：通信せず、先読みが済んだ見本を出す
+    if (tab.demo) return void (prefetch = { iid: mr.mr.iid, done: changes.length, total: changes.length, state: 'done', note: '' });
+    const items: [string, string][] = [];
+    for (const c of changes) {
+      if (isBinaryPath(c.newPath) || isBinaryPath(c.oldPath)) continue;
+      if (!c.newFile) items.push([mr.baseSha, c.oldPath]);
+      if (!c.deletedFile) items.push([mr.headSha, c.newPath]);
+    }
+    if (items.length === 0) return;
+    const op = prefetchJob.start();
+    const iid = mr.mr.iid;
+    prefetch = { iid, done: 0, total: null, state: 'run', note: '' };
+    try {
+      const r = await api.gitlabPrefetchFiles(tab.project, items, op, (p) => {
+        if (prefetchJob.isCurrent(op) && prefetch) prefetch = { ...prefetch, done: p.done, total: p.total };
+      });
+      if (!prefetchJob.isCurrent(op)) return;
+      // Git を使えないときは、選んだファイルをその都度取る（今までどおり）。表示も出さない
+      if (r.unused) prefetch = null;
+      else prefetch = { iid, done: r.had + r.fetched, total: r.total, state: r.error ? 'failed' : 'done', note: r.error ?? '' };
+    } catch (e) {
+      if (!prefetchJob.isCurrent(op)) return;
+      const m = String(e).replace(/^Error: /, '');
+      prefetch = prefetch && { ...prefetch, state: m === tl('取得を中止しました') || m === '取得を中止しました' ? 'stopped' : 'failed', note: m };
+    } finally {
+      prefetchJob.end(op);
+    }
+  }
+  // ツアー用のサンプルは MR を選ばずに出るので、ここで見本を出す
+  $effect(() => {
+    const mr = tab.mr;
+    if (tab.demo && mr && untrack(() => prefetch?.iid) !== mr.mr.iid) untrack(() => startPrefetch());
+  });
+  function stopPrefetch() {
+    if (prefetchJob.cancel() && prefetch) prefetch = { ...prefetch, state: 'stopped' };
+  }
+  onDestroy(() => prefetchJob.cancel());
+  const prefetchText = $derived.by(() => {
+    const p = prefetch;
+    if (!p || p.iid !== tab.mr?.mr.iid) return '';
+    const n = (x: number) => x.toLocaleString('ja-JP');
+    const of = p.total === null ? '' : tl('{done} / {total}', { done: n(p.done), total: n(p.total) });
+    if (p.state === 'run') return p.total === null ? tl('先読みの準備中') : tl('先読み {of}', { of });
+    if (p.state === 'done') return tl('先読み済み {of}', { of });
+    if (p.state === 'stopped') return tl('先読みを中止 {of}', { of });
+    return tl('先読みを中断 {of}', { of });
+  });
 
   // ------------------------------------------------------------------ MR のコメント（読み取りだけ）
   /** ［コメント取得］：押したときだけ、選択中の MR のコメントを取る（1 ページ 100 件ずつ順に） */
@@ -1429,7 +1489,7 @@
                 {:else if mrPrev?.error}
                   <div class="empty muted">{mrPrev.error}</div>
                 {:else if mrPrev}
-                  <div class="empty muted" role="status"><span class="spin"></span>{tl('ファイルを取得中')}</div>
+                  <div class="empty muted" role="status"><span class="spin"></span>{tl('ファイルを取得中')}{#if prefetch?.state === 'run' && prefetchText}<span class="small">（{prefetchText}）</span>{/if}</div>
                 {/if}
               </div>
             </section>
@@ -1444,6 +1504,13 @@
             <button class="btn" disabled={!!busy} title={tl('MR のコメントを読み取り、比較の行に付けます。GitLab へは何も送りません')} data-tour="gitlab-mr-comments" onclick={loadMrComments}><Icon name="comment" size={16} />{tl('コメント取得')}</button>
             <label class="chk" title={tl('選んだファイルの差分を、一覧の下にプレビューで表示します')}><input type="checkbox" checked={app.settings.gitlabMrPreview} onchange={(e) => app.update('gitlabMrPreview', e.currentTarget.checked)} />{tl('プレビュー')}</label>
             <span class="muted small">{tl('ダブルクリック・Enter で比較を開きます')}</span>
+            {#if prefetchText}
+              <span class="prefetch small" class:bad={prefetch?.state === 'failed'} role="status" title={prefetch?.note || tl('MR を選ぶと、変更ファイルの中身を一覧の順に裏で受け取ります（設定で切り替え）')}>
+                {#if prefetch?.state === 'run'}<span class="spin"></span>{:else}<Icon name={prefetch?.state === 'done' ? 'check' : 'info'} size={14} />{/if}
+                {prefetchText}
+                {#if prefetch?.state === 'run'}<button class="btn subtle small" onclick={stopPrefetch}>{tl('中止')}</button>{/if}
+              </span>
+            {/if}
           </div>
         {:else}
           <div class="empty muted">{tl('一覧からマージリクエストを選ぶと、変更されたファイルが表示されます')}</div>
@@ -1701,6 +1768,19 @@
     padding: 8px;
     border-radius: 0 0 var(--radius-l) var(--radius-l);
     background: var(--bg1);
+  }
+  /* 先読みの進み具合（右端に寄せる） */
+  .prefetch {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    color: var(--fg2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .prefetch.bad {
+    color: var(--danger);
   }
   .tlist {
     flex: 1;

@@ -8,13 +8,14 @@
   import { Compartment, EditorState, type Extension } from '@codemirror/state';
   import { EditorView, lineNumbers } from '@codemirror/view';
   import { highlightFor, initialLanguage, languageFor } from '../lib/editor/langFor';
+  import { foldSame, refold } from '../lib/editor/foldSame';
   import { app, type ViewController } from '../lib/state/app.svelte';
 
   interface Doc {
     text: string;
     path: string;
   }
-  /** whole：変わっていない行も畳まずに全体を出す */
+  /** whole：変わっていない行も畳まずに全体を出す（畳むときの前後の行数は設定「Diff コンテキストの行数」） */
   /** register：差分の移動（Alt+↓ など）を受け付ける操作を親へ渡す */
   let { left, right, whole = false, register }: { left: Doc; right: Doc; whole?: boolean; register?: (c: ViewController | null) => void } = $props();
 
@@ -50,6 +51,7 @@
       app.settings.wordWrap ? EditorView.lineWrapping : [],
       langComp.of(lang),
       hlComp.of(highlightFor(app.settings.syntaxHighlight, lang)),
+      foldSame,
     ];
   }
 
@@ -65,9 +67,13 @@
       parent: host,
       highlightChanges: app.settings.inlineDiff,
       gutter: true,
-      collapseUnchanged: whole ? undefined : { margin: 3, minSize: 8 },
     });
     const built = mv;
+    // 同じ行を畳む。前後に残す行数は、テキスト比較と同じく設定「Diff コンテキストの行数」（0 なら変わった行だけ）
+    if (!whole) {
+      refold(built.a, app.settings.diffContext, () => built.b);
+      refold(built.b, app.settings.diffContext, () => built.a);
+    }
     void languageFor(left.path, app.settings.syntaxMap).then((l) => mv === built && setLang(built.a, l));
     void languageFor(right.path, app.settings.syntaxMap).then((l) => mv === built && setLang(built.b, l));
   }
@@ -79,6 +85,7 @@
     void app.settings.syntaxHighlight;
     void app.settings.inlineDiff;
     void app.settings.syntaxMap;
+    void app.settings.diffContext;
     void whole;
     if (host) untrack(build);
   });

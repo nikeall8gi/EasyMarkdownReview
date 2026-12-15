@@ -51,6 +51,7 @@ pub fn run() {
     let initial = cli::parse_request(&args, &cwd);
     let settings = store::load_settings();
     limits::apply_settings(&settings);
+    par::apply_settings(&settings);
     gitlab::diskcache::apply_settings(&settings);
 
     let mut builder = tauri::Builder::default();
@@ -136,6 +137,7 @@ pub fn run() {
             gitlab::cmd::gitlab_folder_files,
             gitlab::cmd::gitlab_read_file,
             gitlab::cmd::gitlab_read_files,
+            gitlab::cmd::gitlab_prefetch_files,
             gitlab::cmd::gitlab_merge_requests,
             gitlab::cmd::gitlab_merge_request,
             gitlab::cmd::gitlab_mr_discussions,

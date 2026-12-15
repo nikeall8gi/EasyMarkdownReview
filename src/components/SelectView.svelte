@@ -212,7 +212,7 @@
       <div class="msg" class:bad={/無効|できません/.test(message)} role="status">{message}</div>
       <div class="split">
         <button class="btn primary" title="Alt+M / Enter" disabled={!canCompare} onclick={() => compare()}>{tl('比較')}</button>
-        <button class="btn primary drop" disabled={!canCompare} title={tl('比較方法を選んで開く')} aria-label={tl('比較方法を選んで開く')} onclick={compareMenu}><Icon name="chevronDown" size={14} /></button>
+        <button class="btn primary icon drop" disabled={!canCompare} title={tl('比較方法を選んで開く')} aria-label={tl('比較方法を選んで開く')} onclick={compareMenu}><Icon name="chevronDown" size={14} /></button>
       </div>
       <button class="btn" onclick={() => app.closeTab(tab.id)}>{tl('キャンセル')}</button>
     </footer>
@@ -349,11 +349,11 @@
     border-bottom-right-radius: 0;
     min-width: 96px;
   }
+  /* ∨ はアイコンだけのボタン（icon）なので、文字のボタンの最小幅 96px は付かない */
   .split .drop {
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
     border-left: 1px solid rgba(255, 255, 255, 0.35);
     padding: 0 8px;
-    min-width: 0;
   }
 </style>

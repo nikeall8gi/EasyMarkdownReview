@@ -9,9 +9,24 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// 同時に動かす本数（CPU の数まで。多くても 8 本）
+/// 設定「使用 Core」の既定
+pub const DEFAULT_CORES: usize = 4;
+static CORES: AtomicUsize = AtomicUsize::new(DEFAULT_CORES);
+
+/// この PC の論理 CPU の数（設定で選べる上限）
+pub fn cpu_count() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+/// 設定の値（`cores`）から、同時に動かす本数を決める（1〜CPU の数）
+pub fn apply_settings(settings: &serde_json::Value) {
+    let want = settings.get("cores").and_then(|v| v.as_u64()).map_or(DEFAULT_CORES, |n| n as usize);
+    CORES.store(want.clamp(1, cpu_count()), Ordering::Relaxed);
+}
+
+/// 同時に動かす本数（設定「使用 Core」。既定 4・CPU の数まで）
 pub fn workers() -> usize {
-    std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 8)
+    CORES.load(Ordering::Relaxed).clamp(1, cpu_count())
 }
 
 /// items を f で処理し、元の順の結果を返す。tick(処理済みの数) が false を返したら新しい項目を取らずに止め、

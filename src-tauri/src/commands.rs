@@ -165,6 +165,7 @@ pub async fn pick_paths(app: AppHandle, folder: bool, multiple: bool, title: Opt
 pub fn load_settings(state: State<'_, AppState>) -> Value {
     let v = store::load_settings();
     crate::limits::apply_settings(&v);
+    crate::par::apply_settings(&v);
     crate::gitlab::diskcache::apply_settings(&v);
     if let Ok(mut s) = state.settings.lock() {
         *s = v.clone();
@@ -176,6 +177,7 @@ pub fn load_settings(state: State<'_, AppState>) -> Value {
 pub fn save_settings(state: State<'_, AppState>, settings: Value) -> Result<(), String> {
     store::save_json(&paths::settings_file(), &settings)?;
     crate::limits::apply_settings(&settings);
+    crate::par::apply_settings(&settings);
     crate::gitlab::diskcache::apply_settings(&settings);
     if let Ok(mut s) = state.settings.lock() {
         *s = settings;
@@ -461,6 +463,8 @@ pub struct AppInfo {
     pub large_memory_available: bool,
     /// いま大容量モードで動いているか
     pub large_memory: bool,
+    /// この PC の論理 CPU の数（設定「使用 Core」の上限）
+    pub cpu_count: usize,
 }
 
 #[tauri::command]
@@ -476,6 +480,7 @@ pub fn app_info(app: AppHandle) -> AppInfo {
         memory_gb: crate::limits::total_memory_bytes().map(|b| (b as f64 / 1073741824.0 * 10.0).round() / 10.0).unwrap_or(0.0),
         large_memory_available: crate::limits::large_available(),
         large_memory: crate::limits::large(),
+        cpu_count: crate::par::cpu_count(),
     }
 }
 

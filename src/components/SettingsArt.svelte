@@ -112,6 +112,19 @@
     {#each [14, 22, 30] as y, i}<path d="M36 {y}h34" stroke={i === 2 ? 'var(--stroke2)' : 'var(--brand)'} stroke-width="1.8" stroke-dasharray={i === 2 ? '3 2' : undefined} /><path d="M67 {y - 3}l4 3-4 3" fill="none" stroke={i === 2 ? 'var(--stroke2)' : 'var(--brand)'} stroke-width="1.6" />{/each}
     <path d="M80 22l9-7 9 7v12H80z" fill="#fc6d26" opacity=".85" /><text x="76" y="50" font-size="8" fill="var(--fg2)">GitLab</text>
     <text x="38" y="46" font-size="8" fill="var(--fg2)">{tl('1〜3 本')}</text>
+  {:else if name === 'cores'}
+    <!-- CPU の Core のうち、同時に使う数（既定 4） -->
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <rect x="30" y="8" width="52" height="40" rx="4" fill="var(--bg2)" stroke="var(--stroke1)" />
+    {#each [0, 1, 2, 3, 4, 5, 6, 7] as i}<rect x={35 + (i % 4) * 11.5} y={13 + Math.floor(i / 4) * 16} width="9" height="13" rx="2" fill={i < 4 ? 'var(--brand)' : 'var(--stroke2)'} opacity={i < 4 ? 0.85 : 1} />{/each}
+    <text x="56" y="58" font-size="8" text-anchor="middle" fill="var(--fg2)">{tl('4 Core を使用')}</text>
+  {:else if name === 'prefetch'}
+    <!-- MR の変更ファイルを上から順に先に受け取る -->
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <rect x="8" y="8" width="60" height="44" rx="3" fill="var(--bg2)" stroke="var(--stroke1)" />
+    {#each [14, 23, 32, 41] as y, i}<rect x="13" {y} width="36" height="5" rx="1" fill="var(--stroke2)" />{#if i < 2}<circle cx="59" cy={y + 2.5} r="3.5" fill="#107c10" />{:else if i === 2}<circle cx="59" cy={y + 2.5} r="3.5" fill="none" stroke="var(--brand)" stroke-width="1.5" stroke-dasharray="4 2" />{/if}{/each}
+    <path d="M86 12v30M81 37l5 6 5-6" fill="none" stroke="var(--brand)" stroke-width="1.8" />
+    <text x="76" y="58" font-size="8" fill="var(--fg2)">{tl('順に')}</text>
   {:else if name === 'language'}
     <!-- 同じ画面を日本語と英語で -->
     <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />

@@ -215,6 +215,9 @@ function glCount(cmd: string, a: Record<string, unknown>): number {
       return Math.min(1, (a.items as [string, string][]).reduce((n, [sha, path]) => n + once(`file|${sha}|${path}`), 0));
     case 'gitlab_merge_request':
       return 2;
+    case 'gitlab_prefetch_files':
+      // 進み具合は中で模擬する
+      return 0;
     case 'gitlab_open_mr':
     case 'gitlab_files':
     case 'gitlab_compare_folders':
@@ -254,7 +257,7 @@ function manyChanges(n: number) {
   });
 }
 async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
-  const net = ['gitlab_check', 'gitlab_projects', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_read_files', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_open_mr', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
+  const net = ['gitlab_check', 'gitlab_projects', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_read_files', 'gitlab_prefetch_files', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_open_mr', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
   if (net.includes(cmd)) {
     if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
     if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
@@ -327,6 +330,25 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       return { commits, hasMore: false };
     case 'gitlab_all_commits':
       return { commits, hasMore: false };
+    case 'gitlab_prefetch_files': {
+      // Git でまとめて受け取る模擬：最初は 8 件、あとは 150〜300 件ずつ、要求 1 回ずつ
+      const items = (a.items as [string, string][]).filter(([sha]) => !sha.startsWith('0000000'));
+      const total = items.length;
+      const ch = a.onProgress as GlChannel;
+      const sizes: number[] = [];
+      for (let left = total, k = 0; left > 0; k++) {
+        const n = Math.min(left, [8, 40, 150][k] ?? 300);
+        sizes.push(n);
+        left -= n;
+      }
+      let done = 0;
+      ch?.onmessage?.({ stage: 'ファイルを先読み中', done: 0, total });
+      await glRequests(sizes.length, Number(a.op), (i) => {
+        done = sizes.slice(0, i).reduce((x, y) => x + y, 0);
+        ch?.onmessage?.({ stage: 'ファイルを先読み中', done, total });
+      });
+      return { total, had: 0, fetched: total, error: null, unused: false };
+    }
     case 'gitlab_read_files':
       return Promise.all((a.items as [string, string][]).map(([sha, path]) => mockGitLab('gitlab_read_file', { project: a.project, sha, path, counted: true })));
     case 'gitlab_read_file': {
@@ -616,7 +638,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'pin_taskbar':
       return 'manual';
     case 'app_info':
-      return { appVersion: __APP_VERSION__, tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large' };
+      return { appVersion: __APP_VERSION__, tauriVersion: '2.x', webviewVersion: '(dev)', os: 'windows x86_64', dataDir: '%LOCALAPPDATA%\\EasyMarkdownReview', exePath: '(dev)', logFile: '%LOCALAPPDATA%\\EasyMarkdownReview\\logs\\error.log', memoryGb: 15.8, largeMemoryAvailable: true, largeMemory: settings.memoryMode === 'large', cpuCount: 16 };
     case 'open_popup_preview':
       popupWin = window.open('/?view=popup', 'popup', 'width=900,height=900');
       return null;

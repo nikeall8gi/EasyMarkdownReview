@@ -403,6 +403,22 @@ pub fn is_cancelled(op: u64) -> bool {
 
 pub const CANCELLED: &str = "取得を中止しました";
 
+/// 先読みの結果
+#[derive(serde::Serialize, Debug, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PrefetchResult {
+    /// 中身のあるファイルの数
+    pub total: usize,
+    /// 前から手元にあった数
+    pub had: usize,
+    /// 今回受け取った数
+    pub fetched: usize,
+    /// 途中で止まったときの理由
+    pub error: Option<String>,
+    /// Git を使えず、先読みしなかった
+    pub unused: bool,
+}
+
 /// 同じ GitLab へ同時に送る API の要求の数の上限（サーバーに優しく、応答も待たせない）。設定で 1〜3 本から選ぶ
 pub const MAX_PARALLEL: u64 = 3;
 /// 同時に送る数の既定（いちばんサーバーに軽い 1 本ずつ）
@@ -1401,6 +1417,32 @@ impl Client {
             }
         }
         checked.iter().map(|(s, p)| self.read_file(project, s, p)).collect()
+    }
+
+    /// ファイルの中身を、手元に無いものだけ並びの順に先に受け取っておく（MR の変更ファイルの先読み）。
+    /// Git を使えるときだけ行う（API で 1 つずつ取るとサーバーの負担が大きいので、使えなければ何もしない）。items：(コミット, ファイルのパス)
+    pub fn prefetch_files(&self, project: &str, items: &[(String, String)]) -> Result<PrefetchResult, ApiError> {
+        let project = check_project(project)?;
+        let mut want = Vec::with_capacity(items.len());
+        for (sha, path) in items {
+            let sha = sha.to_lowercase();
+            if sha == NULL_SHA {
+                continue;
+            }
+            if !is_full_sha(&sha) {
+                return Err(ApiError::from("コミットの指定が正しくありません".to_string()));
+            }
+            want.push((sha, check_path(path)?));
+        }
+        if want.is_empty() {
+            return Ok(PrefetchResult::default());
+        }
+        let stage = "ファイルを先読み中";
+        let got = self.by_git_as(project, stage, |q| super::git::prefetch(q, &want, crate::par::workers(), &|d, t| self.report(stage, d as u64, Some(t as u64))))?;
+        Ok(match got {
+            Some(p) => PrefetchResult { total: p.total, had: p.had, fetched: p.fetched, error: p.error, unused: false },
+            None => PrefetchResult { unused: true, ..Default::default() },
+        })
     }
 
     /// 特定コミットのファイルを取得して文字コードを判定する
