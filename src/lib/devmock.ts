@@ -228,7 +228,7 @@ function glCount(cmd: string, a: Record<string, unknown>): number {
 }
 /** 中止された取得の番号（Rust と同じく取得ごとに分ける） */
 const glCancelled = new Set<number>();
-type GlChannel = { onmessage?: (p: { stage: string; done: number; total: number | null }) => void } | undefined;
+type GlChannel = { onmessage?: (p: { stage: string; done: number; total: number | null; items?: number[] }) => void } | undefined;
 /** 一覧の取得の模擬：100 件ごとに要求 1 回（［中止］で止まる） */
 async function glPages(a: Record<string, unknown>, stage: string, total: number) {
   const ch = a.onProgress as GlChannel;
@@ -332,8 +332,9 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       return { commits, hasMore: false };
     case 'gitlab_prefetch_files': {
       // Git でまとめて受け取る模擬：最初は 8 件、あとは 150〜300 件ずつ、要求 1 回ずつ
-      const items = (a.items as [string, string][]).filter(([sha]) => !sha.startsWith('0000000'));
-      const total = items.length;
+      // 追加・削除の反対側（NULL_SHA）は受け取らない。そろったファイルは、渡された並びの番号で知らせる
+      const idx = (a.items as [string, string][]).map(([sha], i) => (sha.startsWith('0000000') ? -1 : i)).filter((i) => i >= 0);
+      const total = idx.length;
       const ch = a.onProgress as GlChannel;
       const sizes: number[] = [];
       for (let left = total, k = 0; left > 0; k++) {
@@ -344,8 +345,9 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
       let done = 0;
       ch?.onmessage?.({ stage: 'ファイルを先読み中', done: 0, total });
       await glRequests(sizes.length, Number(a.op), (i) => {
+        const from = done;
         done = sizes.slice(0, i).reduce((x, y) => x + y, 0);
-        ch?.onmessage?.({ stage: 'ファイルを先読み中', done, total });
+        ch?.onmessage?.({ stage: 'ファイルを先読み中', done, total, items: idx.slice(from, done) });
       });
       return { total, had: 0, fetched: total, error: null, unused: false };
     }
