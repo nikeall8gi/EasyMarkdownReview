@@ -2045,6 +2045,8 @@
     "先読みを中断しました": "Prefetch interrupted",
     "先読み済み（すぐ開けます）": "Prefetched (opens right away)",
     "まだ読み込んでいません": "Not loaded yet",
+    "先読み（緑：済み、灰色：まだ）": "Prefetch (green: done, gray: not yet)",
+    "先読み": "Prefetch",
     "使用 Core": "Cores to use",
     "フォルダ比較・検索・MR の先読みを同時に進める数": "How many folder compares, searches and MR prefetches run at once",
     "この PC：{n} Core": "This PC: {n} cores",
@@ -2059,6 +2061,8 @@
     "上から順に先読み、選んだファイルは最優先、済みは緑の丸": "Prefetches from the top; the file you select comes first. Green circles mark prefetched files",
     "フォルダ比較・検索・先読みをもっと速くしたい": "Make folder compare, search and prefetch faster",
     "設定 →「一般」の「使用 Core」を増やす（既定 4・ファイルは 2 倍の本数で読む）": "Raise Settings → General → Cores to use (default 4; files are read with twice as many threads)",
-    "1 クリックで下にプレビュー。先読み済みは緑の丸。Enter で比較を開く。": "One click previews below. Green circles are prefetched. Enter opens the compare."
+    "1 クリックで下にプレビュー。ダブルクリックか Enter で比較を開く。": "One click previews below. Double-click or Enter opens the compare.",
+    "GitLab：MR の先読み": "GitLab: MR prefetch",
+    "先読みがオンのとき、ファイル名の左に●。緑は済みですぐ開け、灰色はまだ。選んだファイルが最優先。": "With prefetch on, a dot left of each file name. Green: ready to open. Gray: not yet. Your selection goes first."
   }
 }
