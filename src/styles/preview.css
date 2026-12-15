@@ -41,10 +41,9 @@
   font-feature-settings: "palt" 0;
 }
 
+/* 単一・見え消し・新のみ：ウィンドウの横いっぱいに使う（大きな図や表を縮めすぎない） */
 .pv-col {
-  max-width: 980px;
-  margin: 0 auto;
-  padding: 20px 40px 120px;
+  padding: 20px 28px 120px;
 }
 
 .pv-side {
@@ -390,6 +389,26 @@
 .pv-root .mm-svg svg {
   max-width: 100%;
   height: auto;
+}
+/* 100% のときは欄の幅まで（小さな図は本来の幅）、拡大するとその倍率で大きくする */
+.pv-root .mm-svg.mm-scaled {
+  scrollbar-width: none;
+}
+.pv-root .mm-svg.mm-scaled svg {
+  width: calc(min(100%, var(--mm-w)) * var(--pv-zoom, 1));
+  max-width: none !important;
+}
+/* 横スクロールバー。縦に長い図でも、見えている範囲の下端に出す */
+.pv-root .mm-hbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.pv-root .mm-hbar > div {
+  width: calc(min(100% - 12px, var(--mm-w)) * var(--pv-zoom, 1) + 12px);
+  height: 1px;
 }
 .pv-root .mm-notice {
   text-align: left;

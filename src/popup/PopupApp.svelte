@@ -46,7 +46,7 @@
   let bc: BroadcastChannel;
 
   const mode = $derived(st ? (st.compare ? (localMode ?? (st.mode === 'single' ? 'side' : st.mode)) : 'single') : 'single');
-  const opts = $derived(st ? { ...st.opts, fontSize: Math.round((st.opts.fontSize * zoom) / 100) } : null);
+  const opts = $derived(st ? { ...st.opts, fontSize: Math.round((st.opts.fontSize * zoom) / 100), zoom: (st.opts.zoom * zoom) / 100 } : null);
 
   // FindDialog などはアクティブタブのコントローラーを使うので、ポップアップ用の ID を割り当てる
   app.activeId = 'popup';
@@ -66,7 +66,7 @@
     const ctrl = e.ctrlKey || e.metaKey;
     if (k === 'F5' || (ctrl && /^[rRpPuUjJ]$/.test(k)) || k === 'F7') e.preventDefault();
     if (e.altKey && (k === 'ArrowLeft' || k === 'ArrowRight')) e.preventDefault();
-    if (dialog || menu) return;
+    if (dialog || menu || document.querySelector('.mm-viewer')) return;
     const c = app.controller();
     const done = () => {
       e.preventDefault();

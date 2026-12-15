@@ -66,7 +66,7 @@
   <button class="item btnlike" title={tl('テキストの文字サイズ（Ctrl+ホイール / Ctrl+= / Ctrl+- / Ctrl+0）')} onclick={() => app.zoom('code', 'reset')}>
     <Icon name="code" size={14} />{app.codeZoom}%
   </button>
-  <button class="item btnlike" title={tl('プレビューの文字サイズ（Ctrl+ホイール / Ctrl+= / Ctrl+- / Ctrl+0）')} onclick={() => app.zoom('preview', 'reset')}>
+  <button class="item btnlike" title={tl('プレビューの文字と図の大きさ（Ctrl+ホイール / Ctrl+= / Ctrl+- / Ctrl+0）')} onclick={() => app.zoom('preview', 'reset')}>
     <Icon name="book" size={14} />{app.previewZoom}%
   </button>
   <button

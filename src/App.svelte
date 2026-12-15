@@ -155,6 +155,8 @@
     if (app.ask || app.tourStep >= 0 || menubar?.isOpen()) return;
     // 履歴の一覧（ComboInput）を開いている間の ↑↓・Enter・Esc は一覧の操作
     if (e.target instanceof HTMLElement && e.target.getAttribute('aria-expanded') === 'true' && ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(k)) return;
+    // 図の拡大表示を開いている間のキーは、拡大表示の操作（後ろの画面を動かさない）
+    if (document.querySelector('.mm-viewer')) return;
     if (app.commentDialog || app.contextMenu || app.goToLineOpen) {
       if (k === 'F1') e.preventDefault();
       return;
