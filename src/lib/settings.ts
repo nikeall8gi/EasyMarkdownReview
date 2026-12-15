@@ -134,6 +134,10 @@ export interface Settings {
   colWidths: Record<string, number>;
   /** メモリのモード（standard: 8GB の PC 向けの上限／large: 16GB 以上の PC で上限を大きく） */
   memoryMode: 'standard' | 'large';
+  /** 同時に動かす処理の数（使用 Core。1〜PC の論理 CPU の数。既定 4）。フォルダ比較・検索・GitLab の先読みに使う */
+  cores: number;
+  /** MR を選んだら、変更ファイルの中身を一覧の順に先読みする（Git で受け取るときだけ。既定はオン） */
+  gitlabPrefetch: boolean;
   // ---- 過去の指摘（書き出したレビュー md）の取り込み
   /** 文書を開いたとき、過去のレビュー md を探して取り込みを提案する */
   reviewImportAuto: boolean;
@@ -316,6 +320,8 @@ export function defaultSettings(userName = ''): Settings {
     gitlabParallel: 1,
     gitAsked: false,
     memoryMode: 'standard',
+    cores: 4,
+    gitlabPrefetch: true,
     reviewImportAuto: false,
     reviewFolder: '',
     reviewImportSide: 'left',
@@ -380,6 +386,9 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.gitlabParallel = typeof s.gitlabParallel === 'number' ? clamp(s.gitlabParallel, 1, 3) : 1;
   s.gitAsked = s.gitAsked === true;
   if (s.memoryMode !== 'large') s.memoryMode = 'standard';
+  // 上限は PC ごとに違うので、ここでは 1〜256 にだけ収める（PC の上限は Rust 側で合わせる）
+  s.cores = typeof s.cores === 'number' && Number.isFinite(s.cores) ? clamp(Math.round(s.cores), 1, 256) : 4;
+  s.gitlabPrefetch = s.gitlabPrefetch !== false;
   if (s.theme !== 'system' && s.theme !== 'light' && s.theme !== 'dark') s.theme = 'light';
   // 既定のテーマを「システム設定に合わせる」から「ライト」に変えた。自分で選んでいない人はライトにする
   if (!s.themeChosen && s.theme === 'system') s.theme = 'light';

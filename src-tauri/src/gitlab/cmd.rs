@@ -278,6 +278,16 @@ pub async fn gitlab_read_files(app: AppHandle, project: String, items: Vec<(Stri
     run(app, "gitlab_read_files", move |c| c.read_files(&project, &items)).await
 }
 
+/// ファイルの中身を、手元に無いものだけ並びの順に先に受け取っておく（MR を選んだときの先読み）。
+/// items：[コミット, パス] の並び。画面の［中止］・別の MR を選んだときは番号 op で止める
+#[tauri::command]
+pub async fn gitlab_prefetch_files(app: AppHandle, project: String, items: Vec<(String, String)>, op: u64, on_progress: Channel<Progress>) -> Result<api::PrefetchResult, String> {
+    if items.len() > crate::limits::max_list_items() * 2 {
+        return Err("先読みするファイルが多すぎます".into());
+    }
+    run_progress(app, "gitlab_prefetch_files", op, on_progress, move |c| c.prefetch_files(&project, &items)).await
+}
+
 #[tauri::command]
 pub async fn gitlab_merge_requests(app: AppHandle, project: String, state: String, search: String) -> Result<Vec<MergeRequest>, String> {
     run(app, "gitlab_merge_requests", move |c| c.merge_requests(&project, &state, &search)).await

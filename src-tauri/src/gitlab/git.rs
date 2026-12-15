@@ -17,6 +17,8 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, TryLockError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -394,10 +396,15 @@ fn polite<T>(q: &Request, mut once: impl FnMut(&mut bool) -> Result<T, GitError>
 
 /// GitLab から受け取る。args：受け取り方と「origin 受け取るもの…」。extra：通信の設定に足すもの
 fn fetch(git: &Path, dir: &Path, q: &Request, extra: &[(String, String)], args: &[String]) -> Result<(), GitError> {
-    polite(q, |busy| fetch_once(git, dir, q, extra, args, busy))
+    fetch_with(git, dir, q, extra, args, MAX_RECEIVE)
 }
 
-fn fetch_once(git: &Path, dir: &Path, q: &Request, extra: &[(String, String)], args: &[String], busy: &mut bool) -> Result<(), GitError> {
+/// fetch と同じ。cap：受け取る量の上限（u64::MAX なら量を調べない。ファイルの中身を ID で指定して受け取るとき）
+fn fetch_with(git: &Path, dir: &Path, q: &Request, extra: &[(String, String)], args: &[String], cap: u64) -> Result<(), GitError> {
+    polite(q, |busy| fetch_once(git, dir, q, extra, args, cap, busy))
+}
+
+fn fetch_once(git: &Path, dir: &Path, q: &Request, extra: &[(String, String)], args: &[String], cap: u64, busy: &mut bool) -> Result<(), GitError> {
     let (cancelled, progress) = (q.cancelled, q.progress);
     let mut config = net_config(q.approved, q.auth);
     config.extend_from_slice(extra);
@@ -415,7 +422,7 @@ fn fetch_once(git: &Path, dir: &Path, q: &Request, extra: &[(String, String)], a
             }
         }
     });
-    let before = size_of(dir);
+    let before = if cap == u64::MAX { 0 } else { size_of(dir) };
     let (mut text, mut heard, mut sized) = (String::new(), Instant::now(), Instant::now());
     loop {
         if cancelled() {
@@ -440,9 +447,9 @@ fn fetch_once(git: &Path, dir: &Path, q: &Request, extra: &[(String, String)], a
         if heard.elapsed() > STALL {
             return Err(unusable("GitLab から応答なし"));
         }
-        if sized.elapsed() > Duration::from_secs(2) {
+        if cap != u64::MAX && sized.elapsed() > Duration::from_secs(2) {
             sized = Instant::now();
-            if size_of(dir).saturating_sub(before) > MAX_RECEIVE {
+            if size_of(dir).saturating_sub(before) > cap {
                 return Err(unusable("受け取る量が多すぎる"));
             }
         }
@@ -682,7 +689,11 @@ pub fn blobs(q: &Request, items: &[(String, String)], max: u64, too_big: &str) -
     let mut shas: Vec<&str> = items.iter().map(|i| i.0.as_str()).collect();
     shas.sort_unstable();
     shas.dedup();
-    with_repo(q, &shas, |c| {
+    // 時間がかかったときは内訳をログに残す（用意＝保存先とコミットの一覧の受け取り・探す・受け取り＝中身の受け取り・読む）
+    let start = Instant::now();
+    let mut lap = [0f64; 4];
+    let r = with_repo(q, &shas, |c| {
+        lap[0] = start.elapsed().as_secs_f64();
         let ids: Vec<Option<String>> = {
             let mut trees = Trees::open(c.git, c.dir, q.cancelled)?;
             let mut ids = Vec::with_capacity(items.len());
@@ -700,6 +711,7 @@ pub fn blobs(q: &Request, items: &[(String, String)], max: u64, too_big: &str) -
             v.dedup();
             v
         };
+        lap[1] = start.elapsed().as_secs_f64();
         if !lacking().is_empty() {
             let _w = c.write(q.cancelled)?;
             let missing = lacking();
@@ -710,6 +722,7 @@ pub fn blobs(q: &Request, items: &[(String, String)], max: u64, too_big: &str) -
                 fetch(c.git, c.dir, q, &[("fetch.negotiationAlgorithm".into(), "noop".into())], &args)?;
             }
         }
+        lap[2] = start.elapsed().as_secs_f64();
         let broken = |e: String| {
             crate::applog::error("Git でのファイルの読み込み", &e);
             unusable("Git でファイルを読めない")
@@ -727,7 +740,168 @@ pub fn blobs(q: &Request, items: &[(String, String)], max: u64, too_big: &str) -
             out.push(Some(local(c.git, c.dir, &["cat-file", "blob", id]).map_err(broken)?));
         }
         Ok(out)
+    });
+    lap[3] = start.elapsed().as_secs_f64();
+    if lap[3] >= 3.0 && r.is_ok() {
+        let t = |a: f64, b: f64| format!("{:.1}", (b - a).max(0.0));
+        crate::applog::error(
+            "所要時間（記録のみ）",
+            &format!("ファイル {} 個の取得に {:.1} 秒（用意 {}・探す {}・受け取り {}・読む {}）", items.len(), lap[3], t(0.0, lap[0]), t(lap[0], lap[1]), t(lap[1], lap[2]), t(lap[2], lap[3])),
+        );
+    }
+    r
+}
+
+/// 先読みで 1 回に受け取る数（最初は少なくして、一覧の上のファイルをすぐ見られるように。
+/// あとは多めにまとめて、GitLab への要求を減らす。ID を並べてもコマンドラインの長さに収まる数）
+const PREFETCH_CHUNKS: [usize; 3] = [8, 40, 150];
+const PREFETCH_MAX_CHUNK: usize = 300;
+
+/// 先読みの結果
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Prefetched {
+    /// 中身のあるファイルの数（重なりは 1 つに数える）
+    pub total: usize,
+    /// 前から手元にあった数
+    pub had: usize,
+    /// 今回受け取った数
+    pub fetched: usize,
+    /// 途中で止まったときの理由
+    pub error: Option<String>,
+}
+
+/// 複数のファイル（コミット sha のファイル path）の中身を、手元に無いものだけ、並びの順に受け取っておく（MR の変更ファイルの先読み）。
+/// - 最初は少しずつ、あとはまとめて受け取る（GitLab への要求を減らす）
+/// - workers 本まで同時に受け取る。中身だけを受け取り参照は書き換えないので、同じ保存先へ同時に受け取ってよい
+///   （保存先への書き込みの順番待ちに入らないので、先読みの間もプレビューは待たされない）
+/// - 途中で失敗しても、受け取れた分は残して止める（error に理由。保存先は消さない）
+/// - done(手元にある数, 全体) で進み具合を知らせる
+pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &dyn Fn(usize, usize)) -> Result<Prefetched, GitError> {
+    let mut shas: Vec<&str> = items.iter().map(|i| i.0.as_str()).collect();
+    shas.sort_unstable();
+    shas.dedup();
+    with_repo(q, &shas, |c| {
+        // 中身の ID（並びの順・重なりなし）。同じフォルダは 1 回だけ読む
+        let ids = {
+            let mut trees = Trees::open(c.git, c.dir, q.cancelled)?;
+            let mut lists: HashMap<String, Vec<Entry>> = HashMap::new();
+            let mut dirs: HashMap<String, Option<String>> = HashMap::new();
+            let mut seen: HashSet<String> = HashSet::new();
+            let mut ids = Vec::new();
+            for (sha, path) in items {
+                let (dir, name) = path.rsplit_once('/').unwrap_or(("", path.as_str()));
+                let Some(tid) = tree_of(&mut trees, &mut lists, &mut dirs, sha, dir)? else { continue };
+                let found = listing(&mut trees, &mut lists, &tid)?.iter().find(|e| e.0 == "blob" && e.1 == name).map(|e| e.2.clone());
+                if let Some(id) = found.filter(|id| seen.insert(id.clone())) {
+                    ids.push(id);
+                }
+            }
+            ids
+        };
+        let missing = absent(c.git, c.dir, &ids)?;
+        let (total, had) = (ids.len(), ids.len() - missing.len());
+        done(had, total);
+        let mut chunks: Vec<&[String]> = Vec::new();
+        let mut rest = &missing[..];
+        while !rest.is_empty() {
+            let n = PREFETCH_CHUNKS.get(chunks.len()).copied().unwrap_or(PREFETCH_MAX_CHUNK).min(rest.len());
+            chunks.push(&rest[..n]);
+            rest = &rest[n..];
+        }
+        let stop = AtomicBool::new(false);
+        let next = AtomicUsize::new(0);
+        let (tx, rx) = std::sync::mpsc::channel::<Result<usize, GitError>>();
+        let (approved, auth, project, git, dir) = (q.approved, q.auth, q.project, c.git, c.dir);
+        let (mut got, mut error, mut cancelled) = (0usize, None, false);
+        std::thread::scope(|s| {
+            for _ in 0..workers.max(1).min(chunks.len()) {
+                let tx = tx.clone();
+                let (stop, next, chunks) = (&stop, &next, &chunks);
+                s.spawn(move || {
+                    let halted = || stop.load(Ordering::Relaxed);
+                    let quiet = |_: Option<u64>| {};
+                    let wq = Request { approved, auth, project, cancelled: &halted, progress: &quiet };
+                    while !halted() {
+                        let Some(ch) = chunks.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                        let mut args: Vec<String> = vec!["origin".into()];
+                        args.extend(ch.iter().cloned());
+                        // 受け取り方（中身の省略）は保存先の設定のまま。--filter を付けると設定を書き直すので、同時に動かすときは付けない
+                        let r = fetch_with(git, dir, &wq, &[("fetch.negotiationAlgorithm".into(), "noop".into())], &args, u64::MAX).map(|_| ch.len());
+                        if tx.send(r).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+            drop(tx);
+            loop {
+                match rx.recv_timeout(Duration::from_millis(100)) {
+                    Ok(Ok(n)) => {
+                        got += n;
+                        done(had + got, total);
+                    }
+                    Ok(Err(GitError::Cancelled)) => {}
+                    Ok(Err(GitError::Unusable(m) | GitError::Failed(m))) => {
+                        error.get_or_insert(m);
+                        stop.store(true, Ordering::Relaxed);
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+                if !cancelled && (q.cancelled)() {
+                    cancelled = true;
+                    stop.store(true, Ordering::Relaxed);
+                }
+            }
+        });
+        if cancelled {
+            return Err(GitError::Cancelled);
+        }
+        Ok(Prefetched { total, had, fetched: got, error })
     })
+}
+
+/// コミット sha のフォルダ dir の ID（その版に無ければ None）。読んだフォルダは覚えておく
+fn tree_of(t: &mut Trees, lists: &mut HashMap<String, Vec<Entry>>, dirs: &mut HashMap<String, Option<String>>, sha: &str, dir: &str) -> Result<Option<String>, GitError> {
+    let key = format!("{}:{}", sha, dir);
+    if let Some(v) = dirs.get(&key) {
+        return Ok(v.clone());
+    }
+    let v = if dir.is_empty() {
+        Some(format!("{}^{{tree}}", sha))
+    } else {
+        let (parent, name) = dir.rsplit_once('/').unwrap_or(("", dir));
+        match tree_of(t, lists, dirs, sha, parent)? {
+            Some(p) => listing(t, lists, &p)?.iter().find(|e| e.0 == "tree" && e.1 == name).map(|e| e.2.clone()),
+            None => None,
+        }
+    };
+    dirs.insert(key, v.clone());
+    Ok(v)
+}
+
+/// フォルダ spec の中身（一度読んだら覚えておく）
+fn listing<'m>(t: &mut Trees, lists: &'m mut HashMap<String, Vec<Entry>>, spec: &str) -> Result<&'m Vec<Entry>, GitError> {
+    if !lists.contains_key(spec) {
+        let v = t.read(spec)?;
+        lists.insert(spec.to_string(), v);
+    }
+    Ok(&lists[spec])
+}
+
+/// ids のうち、手元に中身が無いもの（並びはそのまま）。
+/// 手元にある中身の一覧と突き合わせる（無い中身を 1 つずつ聞くと、古い Git は取りに行こうとして止まるため。GitLab へは取りに行かない）
+fn absent(git: &Path, dir: &Path, ids: &[String]) -> Result<Vec<String>, GitError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let out = local(git, dir, &["cat-file", "--batch-all-objects", "--unordered", "--batch-check=%(objecttype) %(objectname)"]).map_err(|e| {
+        crate::applog::error("Git の中身の確認", &e);
+        unusable("Git で中身を確かめられない")
+    })?;
+    let text = String::from_utf8_lossy(&out);
+    let have: HashSet<&str> = text.lines().filter_map(|l| l.strip_prefix("blob ")).map(str::trim).collect();
+    Ok(ids.iter().filter(|i| !have.contains(i.as_str())).cloned().collect())
 }
 
 /// すべてのブランチのコミット（新しい順に per 件ずつの page ページ目）と、続きがあるか。

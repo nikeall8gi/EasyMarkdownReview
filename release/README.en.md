@@ -414,8 +414,8 @@ Open with ［ツール］ (Tools) → ［設定］ (Settings) or `Ctrl+,` and ch
 
 | Page | Main contents |
 | --- | --- |
-| 一般 (General) | User name (default comment author), language and language packs, edit mode, theme (default light; dark or follow Windows also available), memory (standard 8 GB / large 16 GB or more), GitLab cache (on/off, size, clear) |
-| サーバーデータ (Server data) | Receiving with Git (on/off, whether Git is installed), requests sent to GitLab at once (1 to 3 with a slider, default 1), GitLab cache (on/off), data kept on your PC and deleting it |
+| 一般 (General) | User name (default comment author), language and language packs, edit mode, theme (default light; dark or follow Windows also available), memory (standard 8 GB / large 16 GB or more), 使用 Core (Cores to use: how many tasks run at once, default 4, up to the number of cores in your PC), GitLab cache (on/off, size, clear) |
+| サーバーデータ (Server data) | Receiving with Git (on/off, whether Git is installed), requests sent to GitLab at once (1 to 3 with a slider, default 1), MR の先読み (MR prefetch, on/off, default on), GitLab cache (on/off), data kept on your PC and deleting it |
 | コメント分類 (Comment categories) | Category names, colors and order |
 | 過去の指摘 (Earlier comments) | Whether to search for earlier review files on open, the folder to save to and search, which side to attach to in a comparison (old / new) |
 | 表示・フォント (Display and fonts) | Fonts and sizes for the UI, text and preview (default Meiryo UI 14 / Cascadia Mono 15 / メイリオ 15; each list previews its fonts, and fonts not on this PC cannot be chosen), wrapping, showing line numbers, whitespace and line breaks, and which bars are shown |
@@ -511,6 +511,14 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.18.0 (December 2026)
+
+- When you select a GitLab merge request, the contents of its changed files are now **prefetched in the background, from the top of the list**. They are received in batches, so there are far fewer requests to GitLab and the preview shows at once. Progress appears at the bottom right, and ［中止］ (Stop) stops it. Turn it on or off with **［MR の先読み］ (MR prefetch)** in ［設定］ (Settings) → ［サーバーデータ］ (Server data)
+- Added **［使用 Core］ (Cores to use)** to ［設定］ (Settings) → ［一般］ (General). It is how many folder compares, searches and MR prefetches run at once. The default is 4, and you can choose up to the number of cores in your PC
+- In the MR preview shown as code, the number of unchanged lines kept around each change now follows "Diff コンテキストの行数" (Diff context lines) in ［設定］ (Settings) → ［比較］ (Compare). Before, it was always 3
+- Fixed unchanged lines after a change not being collapsed when "Diff コンテキストの行数" (Diff context lines) is 0, in both the text compare and the MR preview
+- Fixed the ∨ button next to ［比較］ (Compare) on the file selection screen, which was as wide as the ［比較］ button
 
 ### 1.15.5 (December 2026)
 

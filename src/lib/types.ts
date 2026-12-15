@@ -100,6 +100,8 @@ export interface AppInfo {
   largeMemoryAvailable: boolean;
   /** いま大容量モードで動いているか */
   largeMemory: boolean;
+  /** PC の論理 CPU の数（設定「使用 Core」の上限） */
+  cpuCount: number;
 }
 
 export type Side = 'left' | 'right' | 'single';
@@ -242,6 +244,20 @@ export interface GitLabMrNote {
 export interface GitLabMrThread {
   id: string;
   notes: GitLabMrNote[];
+}
+
+/** 先読みの結果 */
+export interface GitLabPrefetch {
+  /** 中身のあるファイルの数 */
+  total: number;
+  /** 前から手元にあった数 */
+  had: number;
+  /** 今回受け取った数 */
+  fetched: number;
+  /** 途中で止まったときの理由 */
+  error: string | null;
+  /** Git を使えず、先読みしなかった */
+  unused: boolean;
 }
 
 export interface GitLabMrDetail {

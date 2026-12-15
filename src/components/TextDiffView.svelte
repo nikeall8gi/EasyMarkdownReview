@@ -3,6 +3,7 @@
    * テキスト比較ビュー（WinMerge のファイル比較に相当）。
    * CodeMirror 6 の MergeView を使用：表示範囲だけを描画するので大きなファイルでも軽い。
    */
+  import { foldSame, refold } from '../lib/editor/foldSame';
   import { onMount, onDestroy, untrack } from 'svelte';
   import { MergeView, getChunks, type Chunk } from '@codemirror/merge';
   import {
@@ -416,6 +417,7 @@
       lnComp.of(app.settings.showLineNumbers ? lineNumbers() : []),
       bmGutter,
       bmField,
+      foldSame,
       bmLineDeco,
       commentGutter,
       highlightActiveLineGutter(),
@@ -496,9 +498,13 @@
       parent: host,
       highlightChanges: app.settings.inlineDiff,
       gutter: true,
-      collapseUnchanged: app.settings.collapseUnchanged ? { margin: app.settings.diffContext, minSize: Math.max(4, app.settings.diffContext * 2 + 1) } : undefined,
       diffConfig: diffConfig(),
     });
+    // 同じ行を畳む（前後に残す行数は「Diff コンテキストの行数」。ライブラリの畳みは 0 行のとき差分の後ろを畳めないので自前）
+    const built = mv;
+    const margin = app.settings.collapseUnchanged ? app.settings.diffContext : null;
+    refold(built.a, margin, () => built.b);
+    refold(built.b, margin, () => built.a);
     applyLanguages();
     mv.a.dom.dataset.dropSide = 'left';
     mv.b.dom.dataset.dropSide = 'right';
