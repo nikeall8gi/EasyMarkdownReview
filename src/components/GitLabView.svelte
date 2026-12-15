@@ -720,7 +720,10 @@
     prefetchFor = 0;
     if (!mr || !app.settings.gitlabPrefetch || !app.settings.gitCompare) return;
     // ツアー用のサンプル：通信せず、先読みが済んだ見本を出す
-    if (tab.demo) return void (prefetch = { iid: mr.mr.iid, done: changes.length, total: changes.length, state: 'done', note: '' });
+    if (tab.demo) {
+      markReady(pairItems(changes, mr));
+      return void (prefetch = { iid: mr.mr.iid, done: changes.length, total: changes.length, state: 'done', note: '' });
+    }
     const items = pairItems(changes, mr);
     prefetchSig = sigOf(items);
     prefetchFor = mr.mr.iid;
@@ -730,6 +733,7 @@
     prefetch = { iid, done: 0, total: null, state: 'run', note: '' };
     try {
       const r = await api.gitlabPrefetchFiles(tab.project, items, op, (p) => {
+        if (p.items?.length) markReady(p.items.map((i) => items[i]).filter(Boolean));
         if (prefetchJob.isCurrent(op) && prefetch) prefetch = { ...prefetch, done: p.done, total: p.total };
       });
       if (!prefetchJob.isCurrent(op)) return;
@@ -777,16 +781,34 @@
     prefetchJob.cancel();
     clearTimeout(refilterTimer);
   });
+  /** 先読みの状態（件数は出さない。どのファイルが済んだかは一覧の丸い印で分かる） */
   const prefetchText = $derived.by(() => {
     const p = prefetch;
     if (!p || p.iid !== tab.mr?.mr.iid) return '';
-    const n = (x: number) => x.toLocaleString('ja-JP');
-    const of = p.total === null ? '' : tl('{done} / {total}', { done: n(p.done), total: n(p.total) });
-    if (p.state === 'run') return p.total === null ? tl('先読みの準備中') : tl('先読み {of}', { of });
-    if (p.state === 'done') return tl('先読み済み {of}', { of });
-    if (p.state === 'stopped') return tl('先読みを中止 {of}', { of });
-    return tl('先読みを中断 {of}', { of });
+    if (p.state === 'run') return tl('先読み中');
+    if (p.state === 'stopped') return tl('先読みを中止しました');
+    if (p.state === 'failed') return tl('先読みを中断しました');
+    return '';
   });
+
+  // ------------------------------------------------------------------ 先読み済みの印
+  /** 手元に中身がそろったファイル（「コミット:パス」）。一覧の丸い印に使う */
+  const readySet = new Set<string>();
+  let readyVer = $state(0);
+  function markReady(items: [string, string][]) {
+    for (const [sha, path] of items) readySet.add(sha + ':' + path);
+    readyVer++;
+  }
+  /** 変更ファイルの左右がそろっているか（バイナリなど、先読みしないものは null） */
+  function isReady(c: GitLabMrChange): boolean | null {
+    void readyVer;
+    const mr = tab.mr;
+    if (!mr || isBinaryPath(c.newPath) || isBinaryPath(c.oldPath)) return null;
+    return pairItems([c], mr).every(([sha, path]) => readySet.has(sha + ':' + path));
+  }
+  /** 印を出すか（先読みが使えるときだけ） */
+  const showReady = $derived(app.settings.gitlabPrefetch && app.settings.gitCompare);
+
 
   // ------------------------------------------------------------------ MR のコメント（読み取りだけ）
   /** ［コメント取得］：押したときだけ、選択中の MR のコメントを取る（1 ページ 100 件ずつ順に） */
@@ -976,6 +998,7 @@
         if (l.binary || r.binary) throw new Error(tl('バイナリファイルは開けません：{name}', { name: r.name }));
         const v = { left: { text: l.text, path: l.path }, right: { text: r.text, path: r.path } };
         prevCache.set(key, v);
+        markReady(pairItems([c], mr));
         // 覚えておくのは最近の 50 ファイルまで（メモリを使いすぎない）
         if (prevCache.size > 50) prevCache.delete(prevCache.keys().next().value!);
         return v;
@@ -1515,6 +1538,10 @@
                     <td class="cut"><span class="kind k-{changeKind(c)}">{changeKindLabel(changeKind(c))}</span></td>
                     <td class="title" title={changeLabel(c)}>
                       <span class="fname">
+                        {#if showReady}
+                          {@const r = isReady(c)}
+                          {#if r !== null}<span class="pf" class:on={r} title={r ? tl('先読み済み（すぐ開けます）') : tl('まだ読み込んでいません')}></span>{/if}
+                        {/if}
                         <Icon name={isMd(c.newPath) || isMd(c.oldPath) ? 'fileMd' : 'file'} size={16} />
                         <span class="fpath">{changeLabel(c)}</span>
                       </span>
@@ -1559,7 +1586,7 @@
                 {:else if mrPrev?.error}
                   <div class="empty muted">{mrPrev.error}</div>
                 {:else if mrPrev}
-                  <div class="empty muted" role="status"><span class="spin"></span>{tl('ファイルを取得中')}{#if prefetch?.state === 'run' && prefetchText}<span class="small">（{prefetchText}）</span>{/if}</div>
+                  <div class="empty muted" role="status"><span class="spin"></span>{tl('ファイルを取得中')}</div>
                 {/if}
               </div>
             </section>
@@ -1576,7 +1603,7 @@
             <span class="muted small">{tl('ダブルクリック・Enter で比較を開きます')}</span>
             {#if prefetchText}
               <span class="prefetch small" class:bad={prefetch?.state === 'failed'} role="status" title={prefetch?.note || tl('MR を選ぶと、変更ファイルの中身を一覧の順に裏で受け取ります（設定で切り替え）')}>
-                {#if prefetch?.state === 'run'}<span class="spin"></span>{:else}<Icon name={prefetch?.state === 'done' ? 'check' : 'info'} size={14} />{/if}
+                {#if prefetch?.state === 'run'}<span class="spin"></span>{:else}<Icon name="info" size={14} />{/if}
                 {prefetchText}
                 {#if prefetch?.state === 'run'}<button class="btn subtle small" onclick={stopPrefetch}>{tl('中止')}</button>{/if}
               </span>
@@ -1840,6 +1867,19 @@
     background: var(--bg1);
   }
   /* 先読みの進み具合（右端に寄せる） */
+  /* 先読みの印：済み＝緑の縁の丸、まだ＝灰色の丸 */
+  .pf {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    box-sizing: border-box;
+    background: var(--stroke2);
+  }
+  .pf.on {
+    background: transparent;
+    border: 2px solid var(--success);
+  }
   .prefetch {
     display: inline-flex;
     align-items: center;

@@ -362,7 +362,17 @@ fn folder_compare_by_git_listing() {
     assert_eq!(client().read_files_as(PROJECT, &not_yet, false).unwrap_err().message, git::NOT_HERE);
     take();
     let t0 = Instant::now();
-    let p = client().prefetch_files(PROJECT, &items).unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u32>::new()));
+    let sink = seen.clone();
+    let p = client()
+        .with_progress(Some(std::sync::Arc::new(move |pr: api::Progress| sink.lock().unwrap().extend(pr.items))))
+        .prefetch_files(PROJECT, &items)
+        .unwrap();
+    // そろったファイルの番号は、追加・削除の反対側（NULL_SHA）以外のすべてを 1 回ずつ知らせる
+    let mut got = seen.lock().unwrap().clone();
+    got.sort_unstable();
+    let want: Vec<u32> = (0..items.len() as u32).filter(|&i| items[i as usize].0 != api::NULL_SHA).collect();
+    assert_eq!(got, want);
     println!("先読み {} 件: {:?}", p.fetched, t0.elapsed());
     // 右の「変更後」は全フォルダで同じ中身（1 つに数える）。同じ/a.md は受け取り済み
     assert_eq!((p.total, p.had, p.fetched, p.error.as_deref(), p.unused), (n + 2, 1, n + 1, None, false));

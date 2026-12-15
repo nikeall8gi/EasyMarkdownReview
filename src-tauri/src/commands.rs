@@ -94,7 +94,7 @@ pub async fn compare_folders(left: String, right: String, options: FolderCompare
         folder::compare_folders_with(Path::new(&left), Path::new(&right), &options, &mut |stage, done, total| {
             if last.elapsed().as_millis() >= 200 {
                 last = std::time::Instant::now();
-                let _ = on_progress.send(api::Progress { stage: stage.to_string(), done, total });
+                let _ = on_progress.send(api::Progress { stage: stage.to_string(), done, total, items: Vec::new() });
             }
             !api::is_cancelled(op)
         })
@@ -114,7 +114,7 @@ pub async fn search_folder(root: String, options: crate::search::SearchOptions, 
         crate::search::search_folder(Path::new(&root), &options, &mut |stage, done, total| {
             if last.elapsed().as_millis() >= 200 {
                 last = std::time::Instant::now();
-                let _ = on_progress.send(api::Progress { stage: stage.to_string(), done, total });
+                let _ = on_progress.send(api::Progress { stage: stage.to_string(), done, total, items: Vec::new() });
             }
             !api::is_cancelled(op)
         })

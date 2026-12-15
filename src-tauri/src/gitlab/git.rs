@@ -67,6 +67,67 @@ struct Repo {
     urgent: AtomicUsize,
     /// 先読み以外で受け取った中身の ID（先読みは飛ばす）
     fetched: Mutex<HashSet<String>>,
+    /// 動かしたままの Git（中身を読むたびに Git を起動しない）
+    batch: Mutex<Option<Batch>>,
+}
+
+/// 保存先ごとに動かしたままの Git（cat-file --batch）。ファイルを読むたびに Git を起動すると、
+/// 起動だけで 1 回 0.5〜1.5 秒かかる PC がある（ウイルス対策の検査など）ので、1 つを使い回す。
+/// 後から受け取った中身も、見つからないときに Git が探し直すので読める
+struct Batch {
+    stdin: ChildStdin,
+    out: BufReader<ChildStdout>,
+    _run: Running,
+}
+// Running は Windows のジョブのハンドルを持つだけ（捨てるときに閉じる）なので、別のスレッドで使ってよい
+unsafe impl Send for Batch {}
+
+/// 読んだ結果
+enum Obj {
+    Found(Vec<u8>),
+    TooBig,
+    Missing,
+}
+
+impl Batch {
+    fn spawn(git: &Path, dir: &Path) -> std::io::Result<Batch> {
+        let mut c = local_command(git, dir);
+        c.args(["cat-file", "--batch"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        let mut run = Running::spawn(c)?;
+        let (Some(stdin), Some(out)) = (run.child.stdin.take(), run.child.stdout.take()) else {
+            return Err(std::io::Error::other("Git を起動できない"));
+        };
+        Ok(Batch { stdin, out: BufReader::with_capacity(256 * 1024, out), _run: run })
+    }
+
+    /// spec（ID など）の中身。kind の種類でなければ Missing。max バイトを超えるときは読み捨てて TooBig
+    fn get(&mut self, spec: &str, kind: &str, max: u64) -> std::io::Result<Obj> {
+        self.stdin.write_all(format!("{}\n", spec).as_bytes())?;
+        self.stdin.flush()?;
+        let mut head = String::new();
+        if self.out.read_line(&mut head)? == 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "Git が止まった"));
+        }
+        let mut h = head.trim_end().split(' ');
+        let (_, k, size) = (h.next(), h.next(), h.next());
+        let Some(size) = size.and_then(|n| n.parse::<u64>().ok()) else { return Ok(Obj::Missing) }; // missing・ambiguous
+        // 中身のあとに改行が 1 つ付く
+        if size > max || k != Some(kind) {
+            std::io::copy(&mut (&mut self.out).take(size + 1), &mut std::io::sink())?;
+            return Ok(if k == Some(kind) { Obj::TooBig } else { Obj::Missing });
+        }
+        let mut body = vec![0u8; size as usize + 1];
+        self.out.read_exact(&mut body)?;
+        body.truncate(size as usize);
+        Ok(Obj::Found(body))
+    }
+}
+
+/// 動かしたままの Git をすべて止める（保存先を消す前に。開いたままのファイルは Windows では消せない）
+fn stop_batches() {
+    for (_, r) in REPOS.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        *r.batch.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
 }
 
 /// 画面で選んだファイルを受け取っている間の印（捨てると先読みを再開する）
@@ -711,61 +772,55 @@ pub fn blobs(q: &Request, items: &[(String, String)], max: u64, too_big: &str, f
     let mut shas: Vec<&str> = items.iter().map(|i| i.0.as_str()).collect();
     shas.sort_unstable();
     shas.dedup();
-    // 時間がかかったときは内訳をログに残す（用意＝保存先とコミットの一覧の受け取り・探す・受け取り＝中身の受け取り・読む）
+    // 時間がかかったときは内訳をログに残す（用意＝保存先とコミットの一覧の受け取り・探す・読む＝手元の中身・受け取り＝無い中身の受け取りと読み直し）
     let start = Instant::now();
     let mut lap = [0f64; 4];
     let r = with_repo(q, &shas, |c| {
         lap[0] = start.elapsed().as_secs_f64();
-        let ids: Vec<Option<String>> = {
-            let mut trees = Trees::open(c.git, c.dir, q.cancelled)?;
-            let mut ids = Vec::with_capacity(items.len());
-            for (sha, path) in items {
-                let (dir, name) = path.rsplit_once('/').unwrap_or(("", path.as_str()));
-                let found = trees.dir(sha, dir)?;
-                ids.push(found.and_then(|v| v.into_iter().find(|i| i.kind == "blob" && i.name == name)).map(|i| i.id));
-            }
-            ids
-        };
-        let have = |id: &str| local(c.git, c.dir, &["cat-file", "-e", id]).is_ok();
-        let lacking = || {
-            let mut v: Vec<String> = ids.iter().flatten().filter(|id| !have(id)).cloned().collect();
-            v.sort_unstable();
-            v.dedup();
-            v
-        };
+        // Git は動かしたままのものを使い回す（読むたびに起動しない）
+        let mut ids: Vec<Option<String>> = Vec::with_capacity(items.len());
+        for (sha, path) in items {
+            ids.push(c.blob_id(sha, path)?);
+        }
         lap[1] = start.elapsed().as_secs_f64();
-        if !lacking().is_empty() {
+        let mut out: Vec<Option<Vec<u8>>> = vec![None; ids.len()];
+        let mut missing: Vec<String> = Vec::new();
+        let read = |out: &mut Vec<Option<Vec<u8>>>, missing: &mut Vec<String>| -> Result<(), GitError> {
+            missing.clear();
+            for (i, id) in ids.iter().enumerate() {
+                let Some(id) = id else { continue };
+                if out[i].is_some() {
+                    continue;
+                }
+                match c.object(id, "blob", max)? {
+                    Obj::Found(b) => out[i] = Some(b),
+                    Obj::TooBig => return Err(GitError::Failed(too_big.to_string())),
+                    Obj::Missing => missing.push(id.clone()),
+                }
+            }
+            missing.sort_unstable();
+            missing.dedup();
+            Ok(())
+        };
+        read(&mut out, &mut missing)?;
+        lap[2] = start.elapsed().as_secs_f64();
+        if !missing.is_empty() {
             if !fetch {
                 return Err(GitError::Failed(NOT_HERE.to_string()));
             }
             // 画面で選んだファイルを最優先にする：受け取る間、先読みは次を受け取らない
             let _urgent = Urgent::new(&c.using.0.urgent);
             let _w = c.write(q.cancelled)?;
-            let missing = lacking();
+            // ID を指定して、その中身だけを受け取る（Git が足りない中身を取りに行くときと同じ方法）
+            let mut args: Vec<String> = vec!["--filter=blob:none".into(), "origin".into()];
+            args.extend(missing.iter().cloned());
+            self::fetch(c.git, c.dir, q, &[("fetch.negotiationAlgorithm".into(), "noop".into())], &args)?;
+            c.using.0.fetched.lock().unwrap_or_else(|e| e.into_inner()).extend(missing.iter().cloned());
+            read(&mut out, &mut missing)?;
             if !missing.is_empty() {
-                // ID を指定して、その中身だけを受け取る（Git が足りない中身を取りに行くときと同じ方法）
-                let mut args: Vec<String> = vec!["--filter=blob:none".into(), "origin".into()];
-                args.extend(missing.iter().cloned());
-                self::fetch(c.git, c.dir, q, &[("fetch.negotiationAlgorithm".into(), "noop".into())], &args)?;
-                c.using.0.fetched.lock().unwrap_or_else(|e| e.into_inner()).extend(missing);
+                crate::applog::error("Git でのファイルの読み込み", &format!("受け取った中身が見つからない: {}", missing.join(" ")));
+                return Err(unusable("Git でファイルを読めない"));
             }
-        }
-        lap[2] = start.elapsed().as_secs_f64();
-        let broken = |e: String| {
-            crate::applog::error("Git でのファイルの読み込み", &e);
-            unusable("Git でファイルを読めない")
-        };
-        let mut out = Vec::with_capacity(ids.len());
-        for id in &ids {
-            let Some(id) = id else {
-                out.push(None);
-                continue;
-            };
-            let size = local(c.git, c.dir, &["cat-file", "-s", id]).map_err(broken)?;
-            if String::from_utf8_lossy(&size).trim().parse::<u64>().unwrap_or(u64::MAX) > max {
-                return Err(GitError::Failed(too_big.to_string()));
-            }
-            out.push(Some(local(c.git, c.dir, &["cat-file", "blob", id]).map_err(broken)?));
         }
         Ok(out)
     });
@@ -774,7 +829,7 @@ pub fn blobs(q: &Request, items: &[(String, String)], max: u64, too_big: &str, f
         let t = |a: f64, b: f64| format!("{:.1}", (b - a).max(0.0));
         crate::applog::error(
             "所要時間（記録のみ）",
-            &format!("ファイル {} 個の取得に {:.1} 秒（用意 {}・探す {}・受け取り {}・読む {}）", items.len(), lap[3], t(0.0, lap[0]), t(lap[0], lap[1]), t(lap[1], lap[2]), t(lap[2], lap[3])),
+            &format!("ファイル {} 個の取得に {:.1} 秒（用意 {}・探す {}・読む {}・受け取り {}）", items.len(), lap[3], t(0.0, lap[0]), t(lap[0], lap[1]), t(lap[1], lap[2]), t(lap[2], lap[3])),
         );
     }
     r
@@ -805,24 +860,26 @@ pub struct Prefetched {
 /// - 画面で選んだファイルを受け取っている間は、次を受け取らずに待つ（受け取り中の分はそのまま）。
 ///   先読みより先に受け取られた中身は飛ばす
 /// - 途中で失敗しても、受け取れた分は残して止める（error に理由。保存先は消さない）
-/// - done(手元にある数, 全体) で進み具合を知らせる
-pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &dyn Fn(usize, usize)) -> Result<Prefetched, GitError> {
+/// - done(手元にある数, 全体, 新しく手元にそろった items の番号) で進み具合を知らせる
+pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &dyn Fn(usize, usize, &[usize])) -> Result<Prefetched, GitError> {
     let mut shas: Vec<&str> = items.iter().map(|i| i.0.as_str()).collect();
     shas.sort_unstable();
     shas.dedup();
     with_repo(q, &shas, |c| {
-        // 中身の ID（並びの順・重なりなし）。同じフォルダは 1 回だけ読む
+        // 中身の ID（並びの順・重なりなし）と、それぞれの ID を持つ items の番号。同じフォルダは 1 回だけ読む
+        let mut owners: HashMap<String, Vec<usize>> = HashMap::new();
         let ids = {
             let mut trees = Trees::open(c.git, c.dir, q.cancelled)?;
             let mut lists: HashMap<String, Vec<Entry>> = HashMap::new();
             let mut dirs: HashMap<String, Option<String>> = HashMap::new();
             let mut seen: HashSet<String> = HashSet::new();
             let mut ids = Vec::new();
-            for (sha, path) in items {
+            for (n, (sha, path)) in items.iter().enumerate() {
                 let (dir, name) = path.rsplit_once('/').unwrap_or(("", path.as_str()));
                 let Some(tid) = tree_of(&mut trees, &mut lists, &mut dirs, sha, dir)? else { continue };
-                let found = listing(&mut trees, &mut lists, &tid)?.iter().find(|e| e.0 == "blob" && e.1 == name).map(|e| e.2.clone());
-                if let Some(id) = found.filter(|id| seen.insert(id.clone())) {
+                let Some(id) = listing(&mut trees, &mut lists, &tid)?.iter().find(|e| e.0 == "blob" && e.1 == name).map(|e| e.2.clone()) else { continue };
+                owners.entry(id.clone()).or_default().push(n);
+                if seen.insert(id.clone()) {
                     ids.push(id);
                 }
             }
@@ -830,7 +887,10 @@ pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &
         };
         let missing = absent(c.git, c.dir, &ids)?;
         let (total, had) = (ids.len(), ids.len() - missing.len());
-        done(had, total);
+        let lacking: HashSet<&String> = missing.iter().collect();
+        let mut ready: Vec<usize> = ids.iter().filter(|id| !lacking.contains(id)).flat_map(|id| owners[id].iter().copied()).collect();
+        ready.sort_unstable();
+        done(had, total, &ready);
         let mut chunks: Vec<&[String]> = Vec::new();
         let mut rest = &missing[..];
         while !rest.is_empty() {
@@ -840,6 +900,7 @@ pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &
         }
         let stop = AtomicBool::new(false);
         let next = AtomicUsize::new(0);
+        // 受け取り終えたまとまりの番号
         let (tx, rx) = std::sync::mpsc::channel::<Result<usize, GitError>>();
         let (approved, auth, project, git, dir) = (q.approved, q.auth, q.project, c.git, c.dir);
         let repo = &c.using.0;
@@ -860,14 +921,15 @@ pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &
                         if halted() {
                             break;
                         }
-                        let Some(ch) = chunks.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                        let k = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(ch) = chunks.get(k) else { break };
                         // 先読みより先に受け取られた中身は飛ばす
                         let want: Vec<String> = {
                             let got = repo.fetched.lock().unwrap_or_else(|e| e.into_inner());
                             ch.iter().filter(|id| !got.contains(*id)).cloned().collect()
                         };
                         if want.is_empty() {
-                            if tx.send(Ok(ch.len())).is_err() {
+                            if tx.send(Ok(k)).is_err() {
                                 break;
                             }
                             continue;
@@ -875,7 +937,7 @@ pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &
                         let mut args: Vec<String> = vec!["origin".into()];
                         args.extend(want);
                         // 受け取り方（中身の省略）は保存先の設定のまま。--filter を付けると設定を書き直すので、同時に動かすときは付けない
-                        let r = fetch_with(git, dir, &wq, &[("fetch.negotiationAlgorithm".into(), "noop".into())], &args, u64::MAX).map(|_| ch.len());
+                        let r = fetch_with(git, dir, &wq, &[("fetch.negotiationAlgorithm".into(), "noop".into())], &args, u64::MAX).map(|_| k);
                         if tx.send(r).is_err() {
                             break;
                         }
@@ -885,9 +947,11 @@ pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &
             drop(tx);
             loop {
                 match rx.recv_timeout(Duration::from_millis(100)) {
-                    Ok(Ok(n)) => {
-                        got += n;
-                        done(had + got, total);
+                    Ok(Ok(k)) => {
+                        got += chunks[k].len();
+                        let mut now: Vec<usize> = chunks[k].iter().flat_map(|id| owners[id].iter().copied()).collect();
+                        now.sort_unstable();
+                        done(had + got, total, &now);
                     }
                     Ok(Err(GitError::Cancelled)) => {}
                     Ok(Err(GitError::Unusable(m) | GitError::Failed(m))) => {
@@ -1086,6 +1150,38 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    /// 動かしたままの Git で spec の中身を読む。Git が止まったら（無い中身を聞くと止まる版がある）起動し直して 1 回だけ聞き直し、
+    /// それでも読めなければ Missing
+    fn object(&self, spec: &str, kind: &str, max: u64) -> Result<Obj, GitError> {
+        let mut g = self.using.0.batch.lock().unwrap_or_else(|e| e.into_inner());
+        for _ in 0..2 {
+            if g.is_none() {
+                *g = Some(Batch::spawn(self.git, self.dir).map_err(|e| GitError::Unusable(format!("Git を起動できない（{}）", e)))?);
+            }
+            match g.as_mut().map(|b| b.get(spec, kind, max)) {
+                Some(Ok(o)) => return Ok(o),
+                _ => *g = None,
+            }
+        }
+        Ok(Obj::Missing)
+    }
+
+    /// コミット sha のファイル path の中身の ID（その版に無ければ None）
+    fn blob_id(&self, sha: &str, path: &str) -> Result<Option<String>, GitError> {
+        let mut spec = format!("{}^{{tree}}", sha);
+        let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+        for (i, seg) in segs.iter().enumerate() {
+            let Obj::Found(raw) = self.object(&spec, "tree", u64::MAX)? else { return Ok(None) };
+            let entries = parse_tree(&raw).ok_or_else(|| unusable("Git の一覧を読めない"))?;
+            let want = if i + 1 == segs.len() { "blob" } else { "tree" };
+            match entries.into_iter().find(|e| e.0 == want && e.1 == *seg) {
+                Some(e) => spec = e.2,
+                None => return Ok(None),
+            }
+        }
+        Ok(if segs.is_empty() { None } else { Some(spec) })
+    }
+
     /// 保存先へ書く（受け取る）間だけ持つ
     fn write(&self, cancelled: &dyn Fn() -> bool) -> Result<MutexGuard<'_, ()>, GitError> {
         lock(&self.using.0.write, cancelled)
@@ -1167,6 +1263,7 @@ fn run<R>(q: &Request, project: &str, key: &str, store: Store, shas: &[&str], us
     // 失敗したときは、壊れた・余計なものを残さない（次は最初から受け取り直す）。ほかの操作が使っている間は消さない
     if matches!(&r, Err(GitError::Unusable(_))) && using.alone() {
         let _w = using.0.write.lock().unwrap_or_else(|e| e.into_inner());
+        *using.0.batch.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let _ = remove_tree(&dir);
     }
     r
@@ -1276,6 +1373,7 @@ pub fn delete(id: Option<&str>) -> Result<u64, String> {
         Some(_) => return Err("削除するデータの指定が正しくありません".into()),
         None => stored().into_iter().map(|s| s.id).collect(),
     };
+    stop_batches();
     let mut freed = 0;
     for i in ids {
         let d = root().join(i);

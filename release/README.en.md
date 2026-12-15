@@ -512,6 +512,11 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ## 18. Changelog
 
+### 1.18.3 (December 2026)
+
+- Fixed slow opening of prefetched files. Git was started every time a local file was read, which took seconds per file on PCs where starting Git is slow. One Git process is now kept running and reused
+- In the MR changed file list, prefetched files now have a **green-rimmed circle** and the rest a **gray circle**. The count display was removed
+
 ### 1.18.2 (December 2026)
 
 - MR prefetch now puts the file you select first. Prefetch goes in order from the first file; when you select a file it has not reached, that file is fetched first. Prefetch waits meanwhile and then resumes where it left off

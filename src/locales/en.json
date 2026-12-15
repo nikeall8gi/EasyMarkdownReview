@@ -2037,15 +2037,14 @@
     "ダブルクリックで対応を記入、Ctrl・Shift+クリックで複数選んでまとめて操作": "Double-click to add a response. Ctrl/Shift+click to select several and act on them.",
     "コメントをすべて選択（一覧）": "Select all comments (list)",
     "選んだコメントを削除（一覧）": "Delete selected comments (list)",
-    "{done} / {total}": "{done} / {total}",
-    "先読みの準備中": "Preparing prefetch",
-    "先読み {of}": "Prefetching {of}",
-    "先読み済み {of}": "Prefetched {of}",
-    "先読みを中止 {of}": "Prefetch stopped {of}",
-    "先読みを中断 {of}": "Prefetch interrupted {of}",
     "MR を選ぶと、変更ファイルの中身を一覧の順に裏で受け取ります（設定で切り替え）": "When you select an MR, changed files are fetched in list order in the background (can be turned off in Settings)",
     "4 Core を使用": "Uses 4 cores",
     "順に": "In order",
+    "先読み中": "Prefetching",
+    "先読みを中止しました": "Prefetch stopped",
+    "先読みを中断しました": "Prefetch interrupted",
+    "先読み済み（すぐ開けます）": "Prefetched (opens right away)",
+    "まだ読み込んでいません": "Not loaded yet",
     "使用 Core": "Cores to use",
     "フォルダ比較・検索・MR の先読みを同時に進める数": "How many folder compares, searches and MR prefetches run at once",
     "この PC：{n} Core": "This PC: {n} cores",
@@ -2057,9 +2056,9 @@
     "コミットの指定が正しくありません": "Invalid commit",
     "Git で中身を確かめられない": "Git cannot check file contents",
     "MR のプレビューが遅い": "MR preview is slow",
-    "上から順に先読み、選んだファイルを最優先で取る": "Prefetches from the top; the file you select is fetched first",
+    "上から順に先読み、選んだファイルは最優先、済みは緑の丸": "Prefetches from the top; the file you select comes first. Green circles mark prefetched files",
     "フォルダ比較・検索・先読みをもっと速くしたい": "Make folder compare, search and prefetch faster",
     "設定 →「一般」の「使用 Core」を増やす（既定 4・ファイルは 2 倍の本数で読む）": "Raise Settings → General → Cores to use (default 4; files are read with twice as many threads)",
-    "1 クリックで下にプレビュー。中身は上から順に先読み。Enter で比較を開く。": "Click to preview below. Files are prefetched from the top. Enter opens the comparison."
+    "1 クリックで下にプレビュー。先読み済みは緑の丸。Enter で比較を開く。": "One click previews below. Green circles are prefetched. Enter opens the compare."
   }
 }

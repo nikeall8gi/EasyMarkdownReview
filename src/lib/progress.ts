@@ -10,6 +10,8 @@ export interface LoadProgress {
   done: number;
   /** 全体の数（GitLab が教えてくれないときは null） */
   total: number | null;
+  /** 新しくそろった項目の番号（MR の先読み：手元に中身がそろったファイル） */
+  items?: number[];
 }
 
 /** 残り時間を出し始めるまでの時間（最初は速さが安定しないため） */

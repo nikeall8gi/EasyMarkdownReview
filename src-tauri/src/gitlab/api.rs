@@ -371,6 +371,9 @@ pub struct Progress {
     pub stage: String,
     pub done: u64,
     pub total: Option<u64>,
+    /// 新しくそろった項目の番号（MR の先読み：手元に中身がそろったファイル。ほかは空）
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<u32>,
 }
 
 pub type ProgressFn = std::sync::Arc<dyn Fn(Progress) + Send + Sync>;
@@ -700,7 +703,7 @@ impl Client {
 
     fn report(&self, stage: &str, done: u64, total: Option<u64>) {
         if let Some(f) = &self.progress {
-            f(Progress { stage: stage.to_string(), done, total });
+            f(Progress { stage: stage.to_string(), done, total, items: Vec::new() });
         }
     }
 
@@ -1433,7 +1436,9 @@ impl Client {
     pub fn prefetch_files(&self, project: &str, items: &[(String, String)]) -> Result<PrefetchResult, ApiError> {
         let project = check_project(project)?;
         let mut want = Vec::with_capacity(items.len());
-        for (sha, path) in items {
+        // want の各項目が、items の何番目か
+        let mut want_at = Vec::with_capacity(items.len());
+        for (n, (sha, path)) in items.iter().enumerate() {
             let sha = sha.to_lowercase();
             if sha == NULL_SHA {
                 continue;
@@ -1442,12 +1447,20 @@ impl Client {
                 return Err(ApiError::from("コミットの指定が正しくありません".to_string()));
             }
             want.push((sha, check_path(path)?));
+            want_at.push(n);
         }
         if want.is_empty() {
             return Ok(PrefetchResult::default());
         }
         let stage = "ファイルを先読み中";
-        let got = self.by_git_as(project, stage, |q| super::git::prefetch(q, &want, crate::par::workers(), &|d, t| self.report(stage, d as u64, Some(t as u64))))?;
+        let got = self.by_git_as(project, stage, |q| {
+            super::git::prefetch(q, &want, crate::par::workers(), &|d, t, now| {
+                if let Some(f) = &self.progress {
+                    // 番号は、画面から渡された items の並びの番号に直す
+                    f(Progress { stage: stage.to_string(), done: d as u64, total: Some(t as u64), items: now.iter().map(|&i| want_at[i] as u32).collect() });
+                }
+            })
+        })?;
         Ok(match got {
             Some(p) => PrefetchResult { total: p.total, had: p.had, fetched: p.fetched, error: p.error, unused: false },
             None => PrefetchResult { unused: true, ..Default::default() },
