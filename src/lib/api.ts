@@ -147,7 +147,8 @@ export const api = {
     invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_all_commits', { project, page }),
   gitlabReadFile: (project: string, sha: string, path: string) => invoke<TextDoc>('gitlab_read_file', { project, sha, path }),
   /** 複数のファイル（比較の左右など）をまとめて取得する。Git ならまとめて 1〜2 回の受け取りで済む */
-  gitlabReadFiles: (project: string, items: [sha: string, path: string][]) => invoke<TextDoc[]>('gitlab_read_files', { project, items }),
+  /** localOnly：手元（Git の保存先）にある中身だけを読み、無ければ取りに行かずに失敗する */
+  gitlabReadFiles: (project: string, items: [sha: string, path: string][], localOnly = false) => invoke<TextDoc[]>('gitlab_read_files', { project, items, localOnly }),
   /** ファイルの中身を、手元に無いものだけ並びの順に先読みする（Git を使えるときだけ。op で中止できる） */
   gitlabPrefetchFiles: (project: string, items: [sha: string, path: string][], op: number, onProgress?: (p: LoadProgress) => void) =>
     invoke<GitLabPrefetch>('gitlab_prefetch_files', { project, items, op, onProgress: progressChannel(onProgress) }),

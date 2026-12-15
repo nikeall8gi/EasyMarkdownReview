@@ -357,6 +357,10 @@ fn folder_compare_by_git_listing() {
     }
     items.push((right.clone(), "同じ/a.md".to_string()));
     items.push((api::NULL_SHA.to_string(), "増えた/c.md".to_string()));
+    // 手元だけを読む読み方：まだ受け取っていない中身は取りに行かずに失敗する
+    let not_yet = vec![(left.clone(), "資料/章005/節 0.md".to_string())];
+    assert_eq!(client().read_files_as(PROJECT, &not_yet, false).unwrap_err().message, git::NOT_HERE);
+    take();
     let t0 = Instant::now();
     let p = client().prefetch_files(PROJECT, &items).unwrap();
     println!("先読み {} 件: {:?}", p.fetched, t0.elapsed());
@@ -365,10 +369,15 @@ fn folder_compare_by_git_listing() {
     let s = take();
     assert!(s.iter().all(|x| x.0.contains(".git/")), "{s:?}");
     println!("先読みの要求: {} 回", s.len());
+    // 先読みのあと、pack をまとめて引ける索引ができている
+    let store = git::stored().into_iter().find(|x| !x.project.ends_with("（ブランチの流れ）")).unwrap();
+    assert!(tmp.join("git").join(&store.id).join("objects").join("pack").join("multi-pack-index").is_file(), "索引が無い");
     assert!(s.len() <= 16, "要求が多い（{} 回）", s.len());
     assert_eq!(client().read_file(PROJECT, &left, "資料/章005/節 0.md").unwrap().text, "本文 5-0");
     assert_eq!(client().read_file(PROJECT, &right, "資料/章007/節 0.md").unwrap().text, "変更後");
     assert!(take().is_empty(), "先読みした中身を取りに行っている");
+    // 先読み済みなら、手元だけを読む読み方でも読める
+    assert_eq!(client().read_files_as(PROJECT, &not_yet, false).unwrap()[0].text, "本文 5-0");
     // もう一度：すべて手元にあるので通信しない
     let p = client().prefetch_files(PROJECT, &items).unwrap();
     assert_eq!((p.had, p.fetched), (n + 2, 0));

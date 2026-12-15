@@ -2057,7 +2057,7 @@
     "コミットの指定が正しくありません": "Invalid commit",
     "Git で中身を確かめられない": "Git cannot check file contents",
     "MR のプレビューが遅い": "MR preview is slow",
-    "上から順と選んだ所から先読み、下の 3 つも読んでおく": "Prefetches from the top and from the file you select, and reads the next 3 ahead",
+    "上から順に先読み、選んだファイルを最優先で取る": "Prefetches from the top; the file you select is fetched first",
     "フォルダ比較・検索・先読みをもっと速くしたい": "Make folder compare, search and prefetch faster",
     "設定 →「一般」の「使用 Core」を増やす（既定 4・ファイルは 2 倍の本数で読む）": "Raise Settings → General → Cores to use (default 4; files are read with twice as many threads)",
     "1 クリックで下にプレビュー。中身は上から順に先読み。Enter で比較を開く。": "Click to preview below. Files are prefetched from the top. Enter opens the comparison."
