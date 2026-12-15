@@ -29,6 +29,12 @@ pub fn workers() -> usize {
     CORES.load(Ordering::Relaxed).clamp(1, cpu_count())
 }
 
+/// ファイルを読む処理の本数（Core の 2 倍）。読む間はディスクやネットワークを待っていて Core をほとんど使わないので、
+/// 多めに同時に読むほうが速い（既定 4 なら 8 本＝前の版と同じ）
+pub fn io_workers() -> usize {
+    workers() * 2
+}
+
 /// items を f で処理し、元の順の結果を返す。tick(処理済みの数) が false を返したら新しい項目を取らずに止め、
 /// 処理しなかった項目は None にする
 pub fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync, mut tick: impl FnMut(u64) -> bool) -> Vec<Option<R>> {
@@ -40,7 +46,7 @@ pub fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync, mut tick: 
     let stop = AtomicBool::new(false);
     let (tx, rx) = mpsc::channel::<(usize, R)>();
     std::thread::scope(|s| {
-        for _ in 0..workers().min(items.len()) {
+        for _ in 0..io_workers().min(items.len()) {
             let tx = tx.clone();
             let (next, stop, f) = (&next, &stop, &f);
             s.spawn(move || {
