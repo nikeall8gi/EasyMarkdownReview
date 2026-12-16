@@ -167,6 +167,8 @@ describe('既定値（今回の変更）', () => {
     expect(d.singleSplitRatio).toBe(0.5);
     expect(mergeSettings({ singleSplitRatio: 0.3 }, 'a')).toMatchObject({ singleSplitRatio: 0.3, previewSplitRatio: 0.5 });
     expect(mergeSettings({ singleSplitRatio: 2 }, 'a').singleSplitRatio).toBe(0.85);
+    // 本文の幅：既定は横いっぱい、オフにしたときだけ抑える
+    expect([d.previewWide, mergeSettings({ previewWide: false }, 'a').previewWide]).toEqual([true, false]);
     expect(clampRatio(NaN, 0.4)).toBe(0.4);
   });
 });

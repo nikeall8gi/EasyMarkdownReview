@@ -45,6 +45,12 @@
 .pv-col {
   padding: 20px 28px 120px;
 }
+/* ［横いっぱい］をオフにしたとき：読みやすい幅に抑えて中央に置く */
+.pv-narrow .pv-col {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 20px 40px 120px;
+}
 
 .pv-side {
   display: grid;

@@ -48,5 +48,7 @@ export type FromPopup =
   | { type: 'addComment'; tabId: string; anchor: CommentAnchor; category: string; author: string; body: string }
   | { type: 'selectComment'; tabId: string; id: string }
   | { type: 'openLocal'; path: string }
+  /** 本文を横いっぱいに表示するか（本体の設定に保存し、両方の画面に反映する） */
+  | { type: 'wide'; wide: boolean }
   /** ポップアップで画面中央に表示している行（メインの差分ビューが追従する） */
   | { type: 'scroll'; tabId: string; side: 'left' | 'right' | 'single'; line: number };
