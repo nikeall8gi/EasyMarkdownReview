@@ -6,7 +6,7 @@ import { actorHeads, firstFit, fitAll, fitWidth, headVisible, naturalWidth } fro
 const view = { w: 1200, h: 800 };
 const svgOf = (html: string) => new JSDOM(html).window.document.querySelector('svg') as unknown as SVGSVGElement;
 
-describe('［拡大］を開いたときの見せ方', () => {
+describe('拡大表示を開いたときの見せ方', () => {
   it('500 行規模のシーケンス図は、全体ではなく幅に合わせる', () => {
     const nat = { w: 2725, h: 29352 };
     expect(fitAll(nat, view)).toBeLessThan(0.05);

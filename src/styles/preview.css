@@ -357,34 +357,7 @@
 .pv-root .mm-svg {
   overflow-x: auto;
   padding: 6px;
-}
-/* 図の右上の「拡大」（虫眼鏡）。図にマウスを乗せると表示 */
-.pv-root .mm-zoom {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  font-family: var(--ui-font);
-  font-size: 12px;
-  color: var(--fg1);
-  background: var(--bg1);
-  border: 1px solid var(--stroke1);
-  border-radius: 6px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-.pv-root .mermaid-block:hover > .mm-zoom,
-.pv-root .mm-zoom:focus-visible {
-  opacity: 1;
-}
-.pv-root .mm-zoom:hover {
-  background: var(--bg3);
+  cursor: zoom-in;
 }
 .pv-root .mm-guess {
   margin-top: 4px;
@@ -463,7 +436,7 @@
 .pv-root details.pv-old summary {
   cursor: pointer;
 }
-/* 見え消しの図：クリックで変更前の図と切り替える */
+/* 見え消しの図：Alt+B か、この表示のクリックで変更前の図と切り替える */
 .pv-root .pv-mmswap > .pv-swaphint {
   display: block;
   margin: 0 0 2px auto;
@@ -479,9 +452,6 @@
 .pv-root .pv-mmswap > .pv-swaphint:hover {
   color: var(--fg1);
   background: var(--bg3);
-}
-.pv-root .pv-mmswap .mm-svg {
-  cursor: pointer;
 }
 .pv-root .pv-mmswap > .pv-oldfig {
   display: none;

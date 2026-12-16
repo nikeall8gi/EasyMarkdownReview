@@ -39,8 +39,8 @@
   import { diffMermaidTerms, highlightSvg } from '../lib/mermaid/highlight';
   import { applyMarks, applyTextDiff, diffMermaidSvg, parseSvg } from '../lib/mermaid/svgDiff';
   import { naturalWidth } from '../lib/mermaid/view';
+  import { ScrollLink } from '../lib/scrollLink';
   import MermaidViewer from './MermaidViewer.svelte';
-  import { ICONS } from '../lib/icons';
   import { api, dirname, displayPath, gitlabDocPath, isTourPath, localFileUrl, parseGitlabDocPath, resolvePath } from '../lib/api';
   import type { CommentAnchor, ReviewComment, Side } from '../lib/types';
   import { dictItem, type FindQuery, type MenuItem, type ViewController } from '../lib/state/app.svelte';
@@ -285,7 +285,7 @@
             markRow(row, 'inline');
             node = wrap(row.right!, 'right', 'modified');
             if (row.left!.mermaid !== null && row.right!.mermaid !== null) {
-              // 見え消し：図をクリックすると変更前の図に切り替わる（もう一度クリックで戻る）
+              // 見え消し：Alt+B（または図の上の表示のクリック）で変更前の図に切り替わる
               node.classList.add('pv-mmswap');
               const hint = el('button', 'pv-swaphint');
               hint.setAttribute('type', 'button');
@@ -530,11 +530,10 @@
     if (r.svg) {
       const holder = el('div', 'mm-svg');
       holder.innerHTML = r.svg;
-      const zoom = el('button', 'mm-zoom');
-      zoom.setAttribute('type', 'button');
-      zoom.title = tl('拡大して表示（虫眼鏡）');
-      zoom.innerHTML = tl('<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="{zoomIn}"/></svg><span>拡大</span>', { zoomIn: ICONS.zoomIn });
-      block.append(zoom, holder);
+      // 図のクリック（キーボードでは Tab で選んで Enter）で拡大表示を開く
+      holder.tabIndex = 0;
+      holder.title = tl('クリックで拡大');
+      block.append(holder);
       setupScale(block, holder);
       const pair = mmPair.get(block);
       if (pair) await markMermaidDiff(block, holder, src, pair);
@@ -560,34 +559,37 @@
     holder.classList.add('mm-scaled');
     const bar = el('div', 'mm-hbar');
     bar.append(document.createElement('div'));
-    bar.addEventListener('scroll', () => (holder.scrollLeft = bar.scrollLeft));
-    holder.addEventListener('scroll', () => {
-      bar.scrollLeft = holder.scrollLeft;
-      syncOther(block, holder);
-    });
+    const link = linkOf(block);
+    for (const n of [holder, bar]) {
+      n.addEventListener('scroll', () => link.onScroll(n, () => scrollPeers(block)));
+      n.addEventListener('wheel', () => link.take(n), { passive: true });
+      n.addEventListener('pointerdown', () => link.take(n));
+    }
     block.append(bar);
   }
 
-  /** 連動で動かした図と、その位置（その動きを送り返して、左右が引き合わないようにする） */
-  const syncedX = new WeakMap<Element, number>();
-  /** 並列表示：図を横にスクロールしたら、反対側の同じ図も同じ割合だけ動かす */
-  function syncOther(block: HTMLElement, holder: HTMLElement) {
-    const at = syncedX.get(holder);
-    syncedX.delete(holder);
-    if (at !== undefined && Math.abs(at - holder.scrollLeft) <= 1) return;
+  /** 横スクロールの連動（並列表示では左右の組ごと、ほかは図ごとに 1 つ） */
+  const links = new WeakMap<Element, ScrollLink>();
+  function linkOf(block: Element): ScrollLink {
+    const key = block.closest('.pv-row') ?? block;
+    let link = links.get(key);
+    if (!link) links.set(key, (link = new ScrollLink()));
+    return link;
+  }
+
+  /** 一緒に横へ動かすもの：図とその下のスクロールバー。並列表示では反対側の同じ図も */
+  function scrollPeers(block: Element): Element[] {
     const cell = block.closest('.pv-cell');
     const row = cell?.closest('.pv-row');
-    if (!cell || !row) return;
-    const nth = [...cell.querySelectorAll('.mermaid-block')].indexOf(block);
-    const ratio = holder.scrollLeft / Math.max(1, holder.scrollWidth - holder.clientWidth);
-    for (const c of row.querySelectorAll('.pv-cell')) {
-      if (c === cell) continue;
-      const other = c.querySelectorAll('.mermaid-block')[nth]?.querySelector(':scope > .mm-svg');
-      const x = other ? Math.round(ratio * (other.scrollWidth - other.clientWidth)) : 0;
-      if (!other || Math.abs(other.scrollLeft - x) <= 1) continue;
-      syncedX.set(other, x);
-      other.scrollLeft = x;
+    const blocks = [block];
+    if (cell && row) {
+      const nth = [...cell.querySelectorAll('.mermaid-block')].indexOf(block);
+      for (const c of row.querySelectorAll('.pv-cell')) {
+        const other = c === cell ? null : c.querySelectorAll('.mermaid-block')[nth];
+        if (other) blocks.push(other);
+      }
     }
+    return blocks.flatMap((b) => [...b.querySelectorAll(':scope > .mm-svg, :scope > .mm-hbar')]);
   }
 
   /** 拡大率を変える前に見ていた所（マウスの下、なければ中央）を覚え、変えた後に同じ所へ戻す関数を返す */
@@ -608,7 +610,9 @@
       suppress();
       root.scrollTop += b.top + fy * b.height - y;
       const holder = target.closest('.mm-svg');
-      if (holder) holder.scrollLeft += b.left + fx * b.width - x;
+      if (!holder) return;
+      linkOf(holder.parentElement!).take(holder);
+      holder.scrollLeft += b.left + fx * b.width - x;
     };
   }
 
@@ -636,7 +640,21 @@
   function setSwapHint(node: HTMLElement, showOld: boolean) {
     node.classList.toggle('show-old', showOld);
     const hint = node.querySelector(':scope > .pv-swaphint');
-    if (hint) hint.textContent = showOld ? tl('変更前の図を表示中 ― クリックで変更後に戻す') : tl('変更後の図 ― クリックで変更前の図を表示');
+    if (hint) hint.textContent = showOld ? tl('変更前の図を表示中 ― Alt+B で変更後に戻す') : tl('変更後の図 ― Alt+B で変更前の図を表示');
+  }
+
+  /** Alt+B：見え消しの図を変更前／変更後に切り替える（マウスを乗せた図、なければ画面の中央に近い図） */
+  function toggleOldFigure() {
+    if (renderedMode !== 'inline' || !root.clientHeight) return;
+    const box = root.getBoundingClientRect();
+    const mid = box.top + box.height / 2;
+    const dist = (r: DOMRect) => Math.max(0, r.top - mid, mid - r.bottom);
+    const near = [...root.querySelectorAll<HTMLElement>('.pv-mmswap')]
+      .map((n) => ({ n, r: n.getBoundingClientRect() }))
+      .filter(({ r }) => r.height > 0 && r.bottom > box.top && r.top < box.bottom)
+      .sort((a, b) => dist(a.r) - dist(b.r))[0]?.n;
+    const node = root.querySelector<HTMLElement>('.pv-mmswap:hover') ?? near;
+    if (node) setSwapHint(node, !node.classList.contains('show-old'));
   }
 
   /** 図の拡大表示を開く（差分の印も含めてそのまま写す） */
@@ -756,21 +774,28 @@
 
   const slug = headingSlug;
 
+  function onKeyDown(e: KeyboardEvent) {
+    markInput();
+    const t = e.target as HTMLElement;
+    if (e.key !== 'Enter' || e.altKey || e.ctrlKey || !t.matches('.mm-svg')) return;
+    e.preventDefault();
+    openZoom(t.closest<HTMLElement>('.mermaid-block')!);
+  }
+
   function onClick(e: MouseEvent) {
     const t = e.target as Element;
-    const zoom = t.closest('.mm-zoom');
-    if (zoom) {
-      const block = zoom.closest<HTMLElement>('.mermaid-block');
-      if (block) openZoom(block);
-      return;
-    }
-    // 見え消し：図（または切り替えボタン）をクリックすると変更前／変更後の図を切り替える
-    const swap = t.closest<HTMLElement>('.pv-mmswap');
-    if (swap && !t.closest('a') && (t.closest('.pv-swaphint') || t.closest('.mm-svg'))) {
+    const swap = t.closest('.pv-swaphint')?.closest<HTMLElement>('.pv-mmswap');
+    if (swap) {
       setSwapHint(swap, !swap.classList.contains('show-old'));
       return;
     }
     const a = t.closest('a');
+    const fig = t.closest('.mm-svg')?.closest<HTMLElement>('.mermaid-block');
+    if (fig && !a) {
+      // 図の中の文字をドラッグで選んだときは開かない
+      if (!window.getSelection()?.toString()) openZoom(fig);
+      return;
+    }
     if (!a) return;
     e.preventDefault();
     const href = a.getAttribute('data-href') ?? a.getAttribute('href') ?? '';
@@ -851,7 +876,7 @@
         return { index: 0, total: 0 };
       }
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-        acceptNode: (n) => (n.parentElement?.closest('pre.mermaid-src, .pv-cbadge, .pv-head, .pv-swaphint, .mm-zoom, .mm-guess') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+        acceptNode: (n) => (n.parentElement?.closest('pre.mermaid-src, .pv-cbadge, .pv-head, .pv-swaphint, .mm-guess') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
       });
       let n: Node | null;
       while ((n = walker.nextNode()) && findRanges.length < 5000) {
@@ -887,6 +912,7 @@
     rootRo = new ResizeObserver(measureRoot);
     rootRo.observe(root);
     measureRoot();
+    window.addEventListener('emr-old-figure', toggleOldFigure);
     register?.({
       next: () => show(cur + 1),
       prev: () => show(cur < 0 ? changeEls.length - 1 : cur - 1),
@@ -922,6 +948,7 @@
   });
 
   onDestroy(() => {
+    window.removeEventListener('emr-old-figure', toggleOldFigure);
     rootRo?.disconnect();
     register?.(null);
     cancelAnimationFrame(viewRaf);
@@ -989,7 +1016,7 @@
           <span class="lg"><span class="box add"></span>{tl('追加した図形')}</span>
           <span class="lg"><span class="box del"></span>{tl('削除した図形')}</span>
           <span class="lg"><span class="box chg"></span>{tl('文字が変わった図形')}</span>
-          {#if renderedMode === 'inline'}<span class="lg muted">{tl('図をクリックで変更前の図')}</span>{/if}
+          {#if renderedMode === 'inline'}<span class="lg muted">{tl('Alt+B で変更前の図')}</span>{/if}
         </span>
       {/if}
       <span class="muted">{tl('変更 {modified} / 追加 {added} / 削除 {removed} ブロック', { modified: stats.modified, added: stats.added, removed: stats.removed })}</span>
@@ -1025,7 +1052,7 @@
     onclick={onClick}
     onscroll={onScroll}
     onwheel={markInput}
-    onkeydown={markInput}
+    onkeydown={onKeyDown}
     ontouchstart={markInput}
     onpointerdown={onPointerDown}
   ></div>
