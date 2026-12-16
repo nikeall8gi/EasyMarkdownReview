@@ -171,12 +171,12 @@ describe('左右の幅の調整', () => {
 
 describe('Mermaid 図の差分の案内', () => {
   const SRC = import.meta.glob('../src/**/*.svelte', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
-  it('凡例・ヘルプ・README で、図の印の意味・クリックで変更前の図・拡大を案内する', () => {
+  it('凡例・ヘルプ・README で、図の印の意味・Alt+B で変更前の図・クリックで拡大を案内する', () => {
     const pane = SRC['../src/components/PreviewPane.svelte'];
-    for (const k of ['追加した図形', '削除した図形', '文字が変わった図形', '図をクリックで変更前の図']) expect(pane, k).toContain(k);
+    for (const k of ['追加した図形', '削除した図形', '文字が変わった図形', 'Alt+B で変更前の図']) expect(pane, k).toContain(k);
     expect(SRC['../src/components/HelpView.svelte']).toContain('変わった文字だけ');
-    expect(SRC['../src/components/Tour.svelte']).toContain('［拡大］');
-    for (const k of ['変わった文字だけ', '変更前の図', '［拡大］', '別ウィンドウで表示中']) expect(DOCS['../release/README.md'], k).toContain(k);
+    expect(SRC['../src/components/Tour.svelte']).toContain('図のクリックで大きく');
+    for (const k of ['変わった文字だけ', '変更前の図', '`Alt+B`', '図をクリックすると大きく', '別ウィンドウで表示中']) expect(DOCS['../release/README.md'], k).toContain(k);
     // 「メイン」は何を指すか分かりにくいので、画面の文言には使わない
     const popup = SRC['../src/popup/PopupApp.svelte'];
     expect(popup).not.toContain('メインと連動');

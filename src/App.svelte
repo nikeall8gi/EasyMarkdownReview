@@ -209,6 +209,9 @@
       if (k === 'ArrowLeft') return (handled(), c?.copyToLeft?.(ctrl));
     }
 
+    // 見え消しの図を変更前／変更後に切り替える（プレビューが受け取る）
+    if (e.altKey && !ctrl && !e.shiftKey && e.code === 'KeyB') return (handled(), void window.dispatchEvent(new Event('emr-old-figure')));
+
     // --- 拡大・縮小
     const z = zoomDelta(e);
     if (z !== null) return (handled(), app.zoom(zoomTarget(), z));

@@ -30,7 +30,7 @@
     { sel: '[data-tour="search"]', pane: 'left', title: tl('フォルダの中を検索'), text: tl('Ctrl+Shift+F でフォルダの md を文字で探します。押すとその場所が開きます。') },
     { ch: tl('比べる'), sel: '[data-tour="tabs"]', title: tl('タブ'), text: tl('ドラッグで並べ替えられます。右クリックで左右へ移動・閉じるもできます。'), need: 'compare' },
     { sel: '[data-tour="bottompane"]', title: tl('下のプレビュー差分'), text: tl('見た目のままの差分を下に表示します。Ctrl+J で開いたり閉じたりできます。'), need: 'compare' },
-    { sel: '[data-tour="diffpane"]', title: tl('プレビュー差分'), text: tl('並列・見え消し・新のみを切替。左右の境目をドラッグで幅を変更。Ctrl+ホイールで図も拡大、長い図は［拡大］で。'), need: 'compare' },
+    { sel: '[data-tour="diffpane"]', title: tl('プレビュー差分'), text: tl('並列・見え消し・新のみを切替。左右の境目をドラッグで幅を変更。Ctrl+ホイールで図も拡大、図のクリックで大きく。'), need: 'compare' },
     { sel: '[data-tour="nav"]', title: tl('差分へ移動'), text: tl('Alt+↓ で次、Alt+↑ で前の差分へ移動します。'), need: 'compare' },
     { sel: '[data-tour="bookmark"]', title: tl('ブックマーク'), text: tl('行番号の左をクリックするか Ctrl+F2 で、気になる行に印を付けます。F2 で次の印へ移動します。'), need: 'compare' },
     { sel: '[data-tour="popup"]', title: tl('ポップアップ'), text: tl('プレビュー差分を別ウィンドウに出します。閉じると下に戻ります。'), need: 'compare' },

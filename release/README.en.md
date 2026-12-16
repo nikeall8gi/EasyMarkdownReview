@@ -403,9 +403,9 @@ Windows does not let apps pin themselves to the taskbar. Right-click the Start m
 - Mermaid diagrams in a document (flowcharts, sequence, class, state, ER, Gantt, block diagrams and more) are shown in the preview. The drawing library is bundled with the app and nothing is loaded from outside.
 - **Diagrams written for Mermaid v10 and v11 are shown as they are.** Old syntax and common mistakes (full-width symbols and brackets, a node named `end`, misspelled diagram types, Japanese branch names and so on) are corrected before drawing, and "構文を自動修正して表示しています" (Shown with automatic syntax fixes) appears above the diagram with what was fixed. **The original file is not changed.**
 - **In a comparison, only what changed is marked.** Both versions are drawn and compared: added boxes and lines are **bold**, removed ones are **dashed** (in the old diagram), and shapes whose text changed get an **orange border**. Inside shapes, **only the changed characters** get the same underline (added) and strike-through (deleted) as body text. For example, 課長が承認 → 部長が承認 marks only 課 and 部. Changing part of a diagram does not mark the whole diagram. The meaning of each mark is shown in the legend above the preview diff (the 図： part).
-- **In strike-through view, click a diagram to see it before the change.** Click again to go back to after the change.
-- **Open large diagrams with ［拡大］ (Zoom)** (magnifier). The button appears at the top right when you hover over a diagram. Tall diagrams open at the top, fitted to the width. Move with the wheel, by dragging or with keys such as `PageDown`, and zoom with `Ctrl` + wheel. `Esc` closes, `0` fits the whole diagram, `1` is 100% and `2` fits the width. The change marks are kept.
-- **In long sequence diagrams, participant names stay at the top.** In the ［拡大］ (Zoom) view you can tell whose line is whose however far down you read.
+- **In strike-through view, press `Alt+B` to see a diagram before the change.** Press it again to go back. It applies to the diagram under the mouse, or the one nearest the middle of the screen. Clicking the label above the diagram also switches it.
+- **Click a diagram to enlarge it.** Tall diagrams open at the top, fitted to the width. Move with the wheel, by dragging or with keys such as `PageDown`, and zoom with `Ctrl` + wheel. `Esc` closes, `0` fits the whole diagram, `1` is 100% and `2` fits the width. The change marks are kept.
+- **In long sequence diagrams, participant names stay at the top.** In the enlarged view you can tell whose line is whose however far down you read.
 - **To enlarge diagrams in the preview itself**, use `Ctrl` + wheel. Diagrams grow together with the text; move sideways with the scroll bar at the bottom edge or `Shift` + wheel. In side-by-side view both diagrams move together.
 - Mermaid has no timing or communication diagrams; use a Gantt chart or a numbered flowchart instead.
 - Sankey diagrams only accept letters and digits in names, by Mermaid's specification.
@@ -449,6 +449,7 @@ If lines of text are too long to read comfortably, turn off ［横いっぱい�
 | `Alt+↓` / `Alt+↑` | Next difference / previous difference |
 | `Alt+Home` / `Alt+End` | First difference / last difference |
 | `Alt+Enter` | Go to the current difference |
+| `Alt+B` | Switch a Mermaid diagram between before and after (strike-through view) |
 | `Alt+→` / `Alt+←` | Copy to right / copy to left (edit mode) |
 | `Ctrl+Alt+→` / `Ctrl+Alt+←` | Copy and go to the next difference (edit mode) |
 | `Ctrl+J` | Open / close the preview diff pane at the bottom |
@@ -515,6 +516,12 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.21.0 (December 2026)
+
+- Fixed enlarged diagrams shaking left and right and moving only a little at a time when scrolled sideways
+- Click a Mermaid diagram to enlarge it. The ［拡大］ (Zoom) button at the top right has been removed
+- In strike-through view, seeing a diagram before the change moved from clicking the diagram to `Alt+B`
 
 ### 1.20.0 (December 2026)
 

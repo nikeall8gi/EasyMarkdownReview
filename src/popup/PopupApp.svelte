@@ -79,6 +79,8 @@
       if (k === 'Home') return (done(), c?.first());
       if (k === 'End') return (done(), c?.last());
     }
+    // 見え消しの図を変更前／変更後に切り替える（プレビューが受け取る）
+    if (e.altKey && !ctrl && !e.shiftKey && e.code === 'KeyB') return (done(), void window.dispatchEvent(new Event('emr-old-figure')));
     const z = zoomDelta(e);
     if (z !== null) return (done(), (zoom = z === 'reset' ? 100 : Math.min(300, Math.max(50, zoom + z))));
     if (k === 'F3') return (done(), findOpen ? findbar?.find(e.shiftKey ? -1 : 1) : openFind());
