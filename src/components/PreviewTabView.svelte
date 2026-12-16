@@ -59,6 +59,7 @@
         comments={tab.comments}
         selectedCommentId={app.selectedCommentId}
         opts={app.previewOpts}
+        onWide={(w) => app.update('previewWide', w)}
         onAddComment={(a) => app.openCommentDialog(tab.id, a)}
         onSelectComment={(id) => (app.selectedCommentId = id)}
         onOpenLocal={(p) => app.openPreview(p)}

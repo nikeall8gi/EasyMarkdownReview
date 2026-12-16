@@ -406,7 +406,7 @@ Windows does not let apps pin themselves to the taskbar. Right-click the Start m
 - **In strike-through view, click a diagram to see it before the change.** Click again to go back to after the change.
 - **Open large diagrams with ［拡大］ (Zoom)** (magnifier). The button appears at the top right when you hover over a diagram. Tall diagrams open at the top, fitted to the width. Move with the wheel, by dragging or with keys such as `PageDown`, and zoom with `Ctrl` + wheel. `Esc` closes, `0` fits the whole diagram, `1` is 100% and `2` fits the width. The change marks are kept.
 - **In long sequence diagrams, participant names stay at the top.** In the ［拡大］ (Zoom) view you can tell whose line is whose however far down you read.
-- **To enlarge diagrams in the preview itself**, use `Ctrl` + wheel. Diagrams grow together with the text; move sideways with the scroll bar at the bottom edge or `Shift` + wheel.
+- **To enlarge diagrams in the preview itself**, use `Ctrl` + wheel. Diagrams grow together with the text; move sideways with the scroll bar at the bottom edge or `Shift` + wheel. In side-by-side view both diagrams move together.
 - Mermaid has no timing or communication diagrams; use a Gantt chart or a numbered flowchart instead.
 - Sankey diagrams only accept letters and digits in names, by Mermaid's specification.
 
@@ -429,6 +429,8 @@ Open with ［ツール］ (Tools) → ［設定］ (Settings) or `Ctrl+,` and ch
 | バージョン情報 (About) | Versions of the app, the bundled Mermaid and WebView2, and where data is stored (［フォルダを開く］ (Open folder) shows it in File Explorer) |
 
 You can also change text size with `Ctrl` + mouse wheel, or `Ctrl+=` / `Ctrl+-` / `Ctrl+0`. In the preview, diagrams change size too.
+
+If lines of text are too long to read comfortably, turn off ［横いっぱい］ (Full width) at the top right of the preview to limit the text width. Press it again to use the full width. It works in the single preview, strike-through and new-only views, and your choice is remembered. It is hidden when the pane is too narrow for it to make a difference.
 
 ### Switching and adding languages
 
@@ -513,6 +515,12 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.20.0 (December 2026)
+
+- Added ［横いっぱい］ (Full width) at the top right of the preview. Turn it off to limit the text to a comfortable width. It also works in comparisons, the MR preview and the separate window
+- In side-by-side view, scrolling an enlarged diagram sideways now moves the matching diagram on the other side too
+- The zoom of the separate window is now independent of the main window. Previously the two were multiplied, so the percentage shown could differ from the real size
 
 ### 1.19.0 (December 2026)
 

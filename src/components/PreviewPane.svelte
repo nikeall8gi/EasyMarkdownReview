@@ -17,6 +17,8 @@
     fontSize: number;
     /** 図の拡大率（%）。文字の大きさ（fontSize）には反映済み */
     zoom: number;
+    /** 単一・見え消し・新のみの本文を横いっぱいに表示する */
+    wide: boolean;
     mermaid: MO;
   }
 </script>
@@ -71,6 +73,8 @@
     split?: number;
     /** 左右の境界をドラッグし終えたとき（割合を保存する）。省略時は境界を動かせない */
     onSplit?: (ratio: number) => void;
+    /** ［横いっぱい］を切り替えたとき。省略時はボタンを出さない */
+    onWide?: (wide: boolean) => void;
   }
 
   let {
@@ -92,6 +96,7 @@
     onViewLine,
     split = 0.5,
     onSplit,
+    onWide,
   }: Props = $props();
 
   let root: HTMLDivElement;
@@ -110,6 +115,9 @@
   const curSplit = $derived(liveSplit ?? split);
   /** 本文の表示幅（スクロールバーを除く）と上端。境界つまみの位置に使う */
   let rootBox = $state({ top: 0, width: 0 });
+  /** 抑えた幅（preview.css の .pv-narrow と同じ）。欄がこれより狭いと切り替えても変わらないので、ボタンを出さない */
+  const NARROW = 980;
+  const canWiden = $derived(!!onWide && renderedMode !== 'side' && rootBox.width > NARROW);
   let rootRo: ResizeObserver | null = null;
 
   function measureRoot() {
@@ -553,8 +561,33 @@
     const bar = el('div', 'mm-hbar');
     bar.append(document.createElement('div'));
     bar.addEventListener('scroll', () => (holder.scrollLeft = bar.scrollLeft));
-    holder.addEventListener('scroll', () => (bar.scrollLeft = holder.scrollLeft));
+    holder.addEventListener('scroll', () => {
+      bar.scrollLeft = holder.scrollLeft;
+      syncOther(block, holder);
+    });
     block.append(bar);
+  }
+
+  /** 連動で動かした図と、その位置（その動きを送り返して、左右が引き合わないようにする） */
+  const syncedX = new WeakMap<Element, number>();
+  /** 並列表示：図を横にスクロールしたら、反対側の同じ図も同じ割合だけ動かす */
+  function syncOther(block: HTMLElement, holder: HTMLElement) {
+    const at = syncedX.get(holder);
+    syncedX.delete(holder);
+    if (at !== undefined && Math.abs(at - holder.scrollLeft) <= 1) return;
+    const cell = block.closest('.pv-cell');
+    const row = cell?.closest('.pv-row');
+    if (!cell || !row) return;
+    const nth = [...cell.querySelectorAll('.mermaid-block')].indexOf(block);
+    const ratio = holder.scrollLeft / Math.max(1, holder.scrollWidth - holder.clientWidth);
+    for (const c of row.querySelectorAll('.pv-cell')) {
+      if (c === cell) continue;
+      const other = c.querySelectorAll('.mermaid-block')[nth]?.querySelector(':scope > .mm-svg');
+      const x = other ? Math.round(ratio * (other.scrollWidth - other.clientWidth)) : 0;
+      if (!other || Math.abs(other.scrollLeft - x) <= 1) continue;
+      syncedX.set(other, x);
+      other.scrollLeft = x;
+    }
   }
 
   /** 拡大率を変える前に見ていた所（マウスの下、なければ中央）を覚え、変えた後に同じ所へ戻す関数を返す */
@@ -904,7 +937,7 @@
   const drawKey = $derived(
     [opts.breaks, opts.blinkMode, opts.mermaid.dark, opts.mermaid.look, opts.mermaid.layout, opts.mermaid.fontFamily, opts.mermaid.autoFix].join('|'),
   );
-  const sizeKey = $derived(`${opts.zoom}|${opts.fontSize}`);
+  const sizeKey = $derived(`${opts.zoom}|${opts.fontSize}|${opts.wide}`);
 
   // 拡大率が画面に反映される前に、見ている所を覚える
   $effect.pre(() => {
@@ -946,7 +979,7 @@
 
 <div class="pv-wrap">
   {#if renderedMode !== 'single'}
-    <div class="pv-legend">
+    <div class="pv-legend" class:roomy={canWiden}>
       <span class="lg"><span class="sw ins">{tl('追加')}</span><span class="lg-ul">{tl('下線')}</span><span class="lg-noul">{tl('色付き')}</span></span>
       {#if renderedMode !== 'new'}<span class="lg"><span class="sw del">{tl('削除')}</span>{tl('取消線')}</span>{/if}
       <span class="lg"><span class="bar"></span>{tl('変更のある段落')}</span>
@@ -962,8 +995,15 @@
       <span class="muted">{tl('変更 {modified} / 追加 {added} / 削除 {removed} ブロック', { modified: stats.modified, added: stats.added, removed: stats.removed })}</span>
     </div>
   {/if}
+  <div class="pv-tools" class:float={renderedMode === 'single'} data-tour="pv-tools">
+    {#if canWiden}
+      <button class="btn subtle small" class:on={opts.wide} aria-pressed={opts.wide} onclick={() => onWide?.(!opts.wide)} title={opts.wide ? tl('本文を読みやすい幅に抑える') : tl('本文を横いっぱいに広げる')}><Icon name="fullWidth" size={16} />{tl('横いっぱい')}</button>
+    {/if}
+    {#if headings.length}
+      <button class="btn subtle small" class:on={tocOpen} onclick={() => (tocOpen = !tocOpen)} title={tl('目次')}><Icon name="toc" size={16} />{tl('目次')}</button>
+    {/if}
+  </div>
   {#if headings.length}
-    <button class="btn subtle small toc-btn" class:on={tocOpen} onclick={() => (tocOpen = !tocOpen)} title={tl('目次')}><Icon name="toc" size={16} />{tl('目次')}</button>
     {#if tocOpen}
       <nav class="toc card">
         {#each headings as h}
@@ -977,6 +1017,7 @@
   <div
     class="pv-root"
     class:mode-side={renderedMode === 'side'}
+    class:pv-narrow={!opts.wide}
     class:diff-only={diffOnly && renderedMode !== 'single'}
     style="--pv-size:{opts.fontSize}px;--pv-zoom:{opts.zoom / 100};--pv-l:{curSplit}fr;--pv-r:{1 - curSplit}fr"
     bind:this={root}
@@ -1080,11 +1121,21 @@
   .box.chg {
     border-color: var(--mmchg);
   }
-  .toc-btn {
+  .pv-legend.roomy {
+    padding-right: 220px;
+  }
+  .pv-tools {
     position: absolute;
     top: 2px;
     right: 14px;
     z-index: 4;
+    display: flex;
+    gap: 4px;
+  }
+  /* 凡例の無い単一表示では本文の上に重なるので、下の文字が透けないようにする */
+  .pv-tools.float {
+    background: var(--bg1);
+    border-radius: 6px;
   }
   .toc {
     position: absolute;

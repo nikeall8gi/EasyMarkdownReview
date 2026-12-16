@@ -46,7 +46,8 @@
   let bc: BroadcastChannel;
 
   const mode = $derived(st ? (st.compare ? (localMode ?? (st.mode === 'single' ? 'side' : st.mode)) : 'single') : 'single');
-  const opts = $derived(st ? { ...st.opts, fontSize: Math.round((st.opts.fontSize * zoom) / 100), zoom: (st.opts.zoom * zoom) / 100 } : null);
+  // 倍率は本体と別（本体の倍率と掛け合わせると、右上の % と実際の大きさが合わなくなる）
+  const opts = $derived(st ? { ...st.opts, fontSize: Math.round((st.opts.fontSize * zoom) / st.opts.zoom), zoom } : null);
 
   // FindDialog などはアクティブタブのコントローラーを使うので、ポップアップ用の ID を割り当てる
   app.activeId = 'popup';
@@ -159,7 +160,7 @@
       <input type="checkbox" bind:checked={syncScroll} />{st?.compare === false ? tl('ソースとスクロール連動') : tl('テキスト比較とスクロール連動')}
     </label>
     <button class="btn subtle icon small" title={tl('検索 (Ctrl+F)')} onclick={openFind}><Icon name="search" size={16} /></button>
-    <button class="btn subtle small" title={tl('文字サイズを元に戻す (Ctrl+0)')} onclick={() => (zoom = 100)}>{zoom}%</button>
+    <button class="btn subtle small" title={tl('文字と図の大きさを元に戻す (Ctrl+0)')} onclick={() => (zoom = 100)}>{zoom}%</button>
   </header>
   <main>
     {#if st && opts && (st.single || (st.left && st.right))}
@@ -168,6 +169,7 @@
           diffOnly={!!st.compare && diffOnly}
           {split}
           onSplit={saveSplit}
+          onWide={(wide) => send({ type: 'wide', wide })}
           onViewLine={(side, line) => syncScroll && st?.tabId && send({ type: 'scroll', tabId: st.tabId, side, line })}
           follow={syncScroll ? follow : null}
           {mode}

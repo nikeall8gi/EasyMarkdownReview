@@ -35,6 +35,7 @@
     { sel: '[data-tour="bookmark"]', title: tl('ブックマーク'), text: tl('行番号の左をクリックするか Ctrl+F2 で、気になる行に印を付けます。F2 で次の印へ移動します。'), need: 'compare' },
     { sel: '[data-tour="popup"]', title: tl('ポップアップ'), text: tl('プレビュー差分を別ウィンドウに出します。閉じると下に戻ります。'), need: 'compare' },
     { sel: '.cmdbar [data-tour="views"]', title: tl('表示の切り替え'), text: tl('プレビュー・ソース・分割を Ctrl+1/2/3 で切替。分割はスクロールが連動し、境目のドラッグで幅を変更。'), need: 'preview' },
+    { sel: '[data-tour="pv-tools"]', title: tl('本文の幅と目次'), text: tl('広い画面では［横いっぱい］で本文の幅を切り替え。［目次］で見出しへ移動します。'), need: 'preview' },
     { sel: '[data-tour="patch"]', title: tl('差分を patch で出力'), text: tl('左から右への差分を git diff と同じ形で保存。▾ で β の機能を切り替えます。'), need: 'compare' },
     { sel: '[data-tour="merge3"]', title: tl('3 者比較'), text: tl('元・自分・相手を並べ、誰が何を変えたかを色で示します。衝突は使う側を選んで保存。'), need: 'merge3' },
     { ch: tl('コメント'), sel: '[data-tour="comment"]', title: tl('コメントを追加'), text: tl('本文を右クリック →「コメントを追加」でも書けます。'), need: 'compare' },

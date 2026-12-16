@@ -416,6 +416,7 @@
       else if (m.type === 'addComment') app.saveComment(m.tabId, m.anchor, { category: m.category, author: m.author, body: m.body }, null);
       else if (m.type === 'selectComment') app.selectedCommentId = m.id;
       else if (m.type === 'openLocal') app.openPreview(m.path);
+      else if (m.type === 'wide') app.update('previewWide', m.wide);
       // ポップアップでスクロールしたら、メインの差分ビュー（と下のプレビュー差分）を同じ箇所へ
       else if (m.type === 'scroll' && m.tabId === app.activeId) app.controllers.get(m.tabId)?.scrollToLine?.(m.side, m.line);
     };

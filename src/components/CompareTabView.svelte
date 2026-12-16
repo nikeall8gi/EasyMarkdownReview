@@ -128,6 +128,7 @@
         mode={tab.view === 'inline' || tab.view === 'new' ? tab.view : 'side'}
         split={app.settings.previewSplitRatio}
         onSplit={(r) => app.update('previewSplitRatio', r)}
+        onWide={(w) => app.update('previewWide', w)}
         left={tab.left}
         right={tab.right}
         comments={tab.comments}
