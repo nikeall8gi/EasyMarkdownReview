@@ -199,7 +199,7 @@
     if (v === app.settings.gitlabUrl) return;
     app.settings.gitlabUrl = v;
     // Rust 側が URL を読むので、すぐに保存する
-    await api.saveSettings($state.snapshot(app.settings));
+    await app.saveSettingsNow();
     urlInput = v;
     checkMsg = '';
     await refreshStatus();
@@ -217,7 +217,9 @@
 
   async function deleteToken() {
     if (!(await app.confirm(tl('アクセストークンを削除しますか？'), tl('Windows の資格情報マネージャーから削除します'), tl('削除')))) return;
-    status = await api.gitlabDeleteToken();
+    // 失敗したときは、画面の上にエラーを出す
+    const r = await run(tl('削除中'), () => api.gitlabDeleteToken());
+    if (r) status = r;
   }
 
   async function login() {
@@ -233,7 +235,8 @@
   }
 
   async function logout() {
-    status = await api.gitlabLogout();
+    const r = await run(tl('ログアウト中'), () => api.gitlabLogout());
+    if (r) status = r;
   }
 
   async function check() {
@@ -780,6 +783,11 @@
   onDestroy(() => {
     prefetchJob.cancel();
     clearTimeout(refilterTimer);
+    // タブを切り替えたら、読み込み中の取得（MR など）も止める。
+    // 残すと、後から届いた結果が、切り替えた先で開いた別の MR の表示を上書きする
+    job.cancel();
+    epoch++;
+    mrLoading = null;
   });
   /** 先読みの状態（件数は出さない。どのファイルが済んだかは一覧の丸い印で分かる） */
   const prefetchText = $derived.by(() => {

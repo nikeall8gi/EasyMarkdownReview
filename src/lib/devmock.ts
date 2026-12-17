@@ -524,6 +524,8 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     case 'read_text_file':
       await loadLarge(String(args.path));
       return doc(String(args.path));
+    case 'file_modified':
+      return 0;
     case 'write_text_file':
       files[String(args.path)] = String(args.text);
       return Date.now();
@@ -591,18 +593,30 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
     }
     case 'load_settings':
       return settings;
-    case 'save_settings':
-      settings = args.settings as Record<string, unknown>;
-      return null;
+    case 'update_settings':
+      settings = { ...settings, ...(args.patch as Record<string, unknown>) };
+      return settings;
+    case 'take_store_warnings':
+      return [];
     case 'default_user_name':
       return 'yamada';
     case 'load_review':
       return reviews[String(args.key)] ?? {};
     case 'list_reviews':
       return Object.entries(reviews).map(([key, v]) => ({ ...(v as object), key })).filter((v) => ((v as { comments?: unknown[] }).comments ?? []).length);
-    case 'save_review':
-      reviews[String(args.key)] = args.data;
-      return null;
+    case 'merge_review': {
+      const key = String(args.key);
+      const del = new Set(args.deletes as string[]);
+      const list = (((reviews[key] as { comments?: { id: string }[] } | undefined)?.comments ?? []) as { id: string }[]).filter((c) => !del.has(c.id));
+      for (const u of args.upserts as { id: string }[]) {
+        if (del.has(u.id)) continue;
+        const i = list.findIndex((c) => c.id === u.id);
+        if (i >= 0) list[i] = u;
+        else list.push(u);
+      }
+      reviews[key] = { version: 1, key, comments: list };
+      return list;
+    }
     case 'export_markdown':
       console.info(String(args.content));
       return 'C:\\Docs\\review.md';

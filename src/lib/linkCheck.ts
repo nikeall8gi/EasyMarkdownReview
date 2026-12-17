@@ -80,7 +80,8 @@ const decode = (s: string) => {
 /** 外部（URL・メール）や、確かめられないリンクか */
 export function isExternal(target: string): boolean {
   if (/^[a-z]:[\\/]/i.test(target)) return false;
-  return /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('//');
+  // //host・\\host（UNC）はほかのサーバー。確かめに行くと Windows が自動で接続する
+  return /^[a-z][a-z0-9+.-]*:/i.test(target) || /^[\\/]{2}/.test(target) || /^(%5c|%2f){2}/i.test(target);
 }
 
 export interface LinkIO {
@@ -88,8 +89,8 @@ export interface LinkIO {
   pathKind(path: string): Promise<'file' | 'dir' | 'none'>;
   /** 見出しを確かめるために、リンク先の Markdown を読む（読めなければ null） */
   readText(path: string): Promise<string | null>;
-  /** 相対パスを文書のフォルダから絶対パスにする */
-  resolve(rel: string): string;
+  /** 相対パスを文書のフォルダから絶対パスにする（ほかのサーバーの共有なら null：確かめに行かない） */
+  resolve(rel: string): string | null;
 }
 
 const MD = /\.(md|markdown|mdown|mkd|mkdn|mdx)$/i;
@@ -130,6 +131,7 @@ export async function checkLinks(text: string, io: LinkIO | null): Promise<Notat
     // ルートからのパス（/docs/a.md）は、どこが先頭か分からないので確かめない
     if (!io || pathPart.startsWith('/')) continue;
     const abs = io.resolve(decode(pathPart));
+    if (abs === null) continue;
     let k = kinds.get(abs);
     if (!k) kinds.set(abs, (k = io.pathKind(abs).catch(() => 'none' as const)));
     const kind = await k;

@@ -386,13 +386,14 @@ pub async fn gitlab_server_data_delete(id: Option<String>) -> Result<u64, String
 
 /// PC に保存した GitLab の一覧（キャッシュ）の大きさ・件数
 #[tauri::command]
-pub fn gitlab_cache_info() -> super::diskcache::CacheInfo {
-    super::diskcache::info()
+pub async fn gitlab_cache_info() -> Result<super::diskcache::CacheInfo, String> {
+    // 数万ファイルあると時間がかかるので、画面のスレッドでは数えない
+    tauri::async_runtime::spawn_blocking(super::diskcache::info).await.map_err(|e| e.to_string())
 }
 
 /// PC に保存した GitLab の一覧（キャッシュ）をすべて消す。戻り値は消した大きさ（バイト）
 #[tauri::command]
-pub fn gitlab_cache_clear() -> u64 {
+pub async fn gitlab_cache_clear() -> Result<u64, String> {
     api::clear_memory_cache();
-    super::diskcache::clear()
+    tauri::async_runtime::spawn_blocking(super::diskcache::clear).await.map_err(|e| e.to_string())
 }

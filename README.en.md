@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> The app's screens are available **in Japanese and English**. Switch with 表示 (View) → Language, or Settings → General (it follows Windows by default). Other languages can be added with a JSON language pack.
+> The app's screens are available **in Japanese and English**. Switch with View → Language, or Settings → General (it follows Windows by default). Other languages can be added with a JSON language pack.
 
 ## Features
 
@@ -57,16 +57,17 @@ The app is not code-signed, so Windows may show "Windows protected your PC". Cli
 
 ## Getting started
 
-1. Right-click the old file → **左側として選択** (select as left), then right-click the new file → **比較** (compare)
-2. Right-click a passage → **コメントを追加** (add comment), or press `Ctrl+M`
-3. Click **Markdown で書き出し** (export as Markdown) in the right pane
+1. In File Explorer, right-click the old file → **左側として選択** (Select as left), then right-click the new file → **比較** (Compare). The File Explorer menu is in Japanese
+2. Right-click a passage → **Add comment**, or press `Ctrl+M`
+3. Click **Export as Markdown** in the right pane
 
-On first launch, ヘルプ (Help) → 画面ツアー (screen tour) walks you through the screen.
+On first launch, Help → Screen tour walks you through the screen.
 
 ## What it can do
 
-- **Text compare** with the same keys as WinMerge, plus a **rendered preview diff** side by side or as a redline in a single view
-- **Mermaid diagrams**: v12 is bundled, diagrams written for v10 and v11 also render, and common syntax mistakes are fixed automatically before drawing. The file itself is never changed
+- **Text compare** with the same keys as WinMerge, plus a **rendered preview diff** side by side, as a redline, or new only (`Ctrl+2` / `Ctrl+3` / `Ctrl+4`). ［横いっぱい］ (Full width) switches the text between the full width and a narrower, easier-to-read width
+- **Mermaid diagrams**: v12 is bundled, diagrams written for v10 and v11 also render, and common syntax mistakes are fixed automatically before drawing. The file itself is never changed. Click a diagram to enlarge it, and press `Alt+B` in redline view to see it before the change. Side by side, scrolling an enlarged diagram sideways moves the same diagram on the other side
+- **Single-file preview** with source and preview side by side; drag the divider to change their widths (double-click for halves)
 - **Folder compare** with filters by extension and name, and CSV export
 - **Review comments** with categories, authors and status. Re-import an exported list to carry findings over to the next version
 - **GitLab** (self-managed 15.7 or later): file history, branch graph, merge requests, folder compare between commits, and comparing different branches and files on each side. Requests are sent one at a time, to keep the load on your server low

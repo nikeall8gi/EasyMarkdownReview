@@ -1,11 +1,11 @@
 [package]
 name = "easy-markdown-review"
-version = "1.21.0"
+version = "1.21.1"
 description = "EasyMarkdownReview - Markdown をプレビューで比較・レビューする軽量アプリ"
 authors = ["EasyMarkdownReview contributors"]
 license = "MIT"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.89"
 
 
 [lib]

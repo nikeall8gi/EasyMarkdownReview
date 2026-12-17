@@ -41,6 +41,7 @@
   import { chooseDiffConfig } from '../lib/diff/lineDiff';
   import { highlightFor, initialLanguage, languageFor } from '../lib/editor/langFor';
   import { indentExtensions } from '../lib/editor/indent';
+  import { mapCommentLines } from '../lib/editor/commentLines';
   import type { CommentAnchor, ReviewComment } from '../lib/types';
   import Icon from './Icon.svelte';
   import { dragSplitX } from '../lib/splitDrag';
@@ -440,6 +441,9 @@
         if (u.focusChanged && u.view.hasFocus) lastFocused = u.view;
         if (u.docChanged) {
           const view = u.view;
+          // 行が増減したら、コメントの行番号も本文に合わせて動かす
+          const moved = mapCommentLines(tab.comments, side, u.startState.doc, u.state.doc, u.changes);
+          if (moved.length) app.moveCommentLines(tab.id, moved);
           clearTimeout(syncTimer[side]);
           syncTimer[side] = setTimeout(() => flushSide(side, view), 250);
         }
@@ -530,8 +534,8 @@
   function updateCounts() {
     const n = chunks().length;
     if (current >= n) current = n - 1;
-    tab.diffCount = n;
-    tab.diffIndex = current;
+    // 受け取った tab は直接書き換えず、アプリの状態を通して変える（Svelte の ownership の警告を出さない）
+    if (tab.diffCount !== n || tab.diffIndex !== current) app.patchTab(tab, { diffCount: n, diffIndex: current });
   }
 
   function goTo(i: number, focus = true) {
@@ -748,7 +752,7 @@
       return v.state.doc.lineAt(v.lineBlockAtHeight(h).from).number;
     };
     const next = { left: lineAt(mv.a), right: lineAt(mv.b) };
-    if (tab.sync?.left !== next.left || tab.sync?.right !== next.right) tab.sync = next;
+    if (tab.sync?.left !== next.left || tab.sync?.right !== next.right) app.patchTab(tab, { sync: next });
   }
 
   /** 指定した側の行が画面中央に来るようにスクロールする */
@@ -889,6 +893,12 @@
       bookmarks: () => allBookmarks().map(({ side, line, text }) => ({ side, line, text })),
       gotoBookmark(side, line) {
         if (mv) gotoBookmark(side === 'left' ? mv.a : mv.b, line);
+      },
+      flushEdits() {
+        if (!mv) return;
+        for (const k of Object.keys(syncTimer)) clearTimeout(syncTimer[k]);
+        flushSide('left', mv.a);
+        flushSide('right', mv.b);
       },
     };
     app.controllers.set(tab.id, ctl);

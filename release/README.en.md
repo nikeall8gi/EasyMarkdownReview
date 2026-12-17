@@ -107,7 +107,7 @@ When no tab is open, the **start screen** shows cards for common tasks and your 
 - Type the left (1st) and right (2nd) paths, or pick them with ［参照］ (Browse). The ▼ at the right of each box (or `↓`) lists recent paths, with the file name in large type and the folder below it. Typing narrows the list to items containing that text.
 - A side set to ［読み取り専用］ (Read-only) is never edited.
 - For folders, choose Markdown only or all files, and whether to include subfolders.
-- For files, choose how the comparison opens (text compare / side by side / strike-through).
+- For files, choose how the comparison opens (text compare / side by side / redline).
 - `Enter` compares and `Esc` closes. Hover over an item to see its `Alt` key (for example `Alt+M` for ［比較］ (Compare)).
 
 ## 5. Comparing (reading the differences)
@@ -120,7 +120,10 @@ The compare screen shows **the text compare (diff view) at the top and the previ
 - The thin column on the left (location pane) shows where the differences are in the whole document. Click it to jump there.
 - Moving between differences uses the same keys as WinMerge: `Alt+↓` next, `Alt+↑` previous, `Alt+Home` first, `Alt+End` last.
 - Drag the border between the two sides to change the widths of left (old) and right (new). Double-click it to go back to half and half.
-- The **down-arrow button** on the toolbar (［差分を patch で出力］ (Export as patch), or ［ファイル］ (File) → ［差分を patch で出力…］) saves the change from left (old) to right (new) as a **patch** (the same format as `git diff`). It works for any file, not just Markdown. The headers (`diff --git`, `index`), the function name after `@@` and the way Japanese paths are written all match `git diff`, and the character encoding (such as Shift_JIS) and line endings stay as they are in the file, so `git apply` can use it as is. Paths are from the root of the git repository, or just the file name outside a repository. The compare options that ignore differences are not used.
+- **Code colors**: the language is chosen from the file extension, and keywords are blue, strings red, comments green and so on. More than 140 languages are supported, including Python, C/C++, shell, PowerShell, bat, JavaScript, Java, C#, Go, Rust, SQL and YAML. Everything is built into the app, so nothing is downloaded. Turn it on or off with ［表示］ (View) → ［シンタックス ハイライト］ (Syntax highlighting).
+  - To change which extension uses which language, write one "extension=language" per line in ［設定］ (Settings) → ［コードの色分け］ (Code colors), for example `inc=C++` or `log=なし` (none).
+  - Languages that are missing **can be added later**. Put a JSON file for each language in the folder opened with ［言語の定義フォルダを開く］ (Open language definitions folder) and click ［読み直す］ (Reload). The JSON lists the extensions, keywords, comment marks and string quotes; see `_見本.json.txt` (sample) in the folder. Added languages take priority over built-in ones for the same extension.
+- The **down-arrow button** on the toolbar (［差分を patch で出力］ (Export diff as patch), or ［ファイル］ (File) → ［差分を patch で出力…］) saves the change from left (old) to right (new) as a **patch** (the same format as `git diff`). It works for any file, not just Markdown. The headers (`diff --git`, `index`), the function name after `@@` and the way Japanese paths are written all match `git diff`, and the character encoding (such as Shift_JIS) and line endings stay as they are in the file, so `git apply` can use it as is. Paths are from the root of the git repository, or just the file name outside a repository. The compare options that ignore differences are not used.
 
 ### Bottom: preview diff pane
 
@@ -131,14 +134,15 @@ Choose how to show it in the pane header.
 | Header button | Key | Shows |
 | --- | --- | --- |
 | 並列 (Side by side) | `Ctrl+2` | Old and new previews side by side, aligned paragraph by paragraph |
-| 見え消し (Strike-through) | `Ctrl+3` | One page of the new version with deleted text kept in strike-through, the way edits are marked on paper |
+| 見え消し (Redline) | `Ctrl+3` | One page of the new version with deleted text kept in strike-through, the way edits are marked on paper |
+| 新のみ (New only) | `Ctrl+4` | Only the new version, with changed words and added paragraphs marked (deleted text is not shown) |
 | ✕ (Close) | `Ctrl+1` | Close the pane and show only the text compare |
 
-- Added text is **red and underlined**, deleted text has a **red strike-through**, and changed paragraphs get a **red bar** on the side. You can make additions green in Settings. In Mermaid diagrams, only the changed boxes and lines, and the changed characters inside shapes, are marked. See [12. Mermaid diagrams](#12-mermaid-diagrams).
+- Added text is **red and underlined**, deleted text has a **red strike-through**, and changed paragraphs get a **red bar** on the side. You can make additions green in Settings, and turn the underline off with ［追加した文字の下線］ (Underline added text) in ［設定］ (Settings) → ［比較］ (Compare). In Mermaid diagrams, only the changed boxes and lines, and the changed characters inside shapes, are marked. See [12. Mermaid diagrams](#12-mermaid-diagrams).
 - **差分箇所のみ (Changes only)**: when on, unchanged parts fold into "⋯ 変更のないブロック n 個 ⋯" (n unchanged blocks) and only the changed parts are shown.
 - **スクロールを連動 (Sync scrolling)**: when on, scrolling the text at the top or moving between differences makes the preview below show the same place, and scrolling the preview moves the text too.
 - Drag the border between top and bottom to change the height of the bottom pane.
-- In side-by-side view, drag the border between the two sides to change the widths of left (old) and right (new). Double-click it to go back to half and half. It is adjusted separately from the text compare above and is remembered for next time. The pop-up window works the same way.
+- In side-by-side view, drag the border between the two sides to change the widths of left (old) and right (new). Double-click it to go back to half and half. It is adjusted separately from the text compare above and is remembered for next time. The pop-out window works the same way.
 
 ![How scroll sync works](images/en/scroll-sync.svg)
 
@@ -151,13 +155,13 @@ Change these from the ［ツール］ (Tools) menu or ［設定］ (Settings) �
 - ［表示］ (View): show whitespace, line breaks, in-line differences and line numbers, and wrap long lines
 - Flashing of the changed spot (default: no flashing), and a color scheme that shows additions in green
 
-### Three-way comparison
+### 3-way compare
 
 When two people edit the same document separately, show both edits next to the original and see who changed what.
 
-![Three-way comparison](images/en/merge3.svg)
+![3-way compare](images/en/merge3.svg)
 
-- Open it from **［ファイル］ (File) → ［3 者比較（元・自分・相手）］ (Three-way comparison)**, then pick or drop a file into each of the three slots. Dropping three files at once also opens it.
+- Open it from **［ファイル］ (File) → ［3 者比較（元・自分・相手）］ (3-way compare)**, then pick or drop a file into each of the three slots. Dropping three files at once also opens it.
 - As in WinMerge, the order is **left = mine, middle = original, right = theirs**. Use ▾ in a heading to swap them.
 - Colors
   - **Blue**: changed only by you
@@ -165,18 +169,18 @@ When two people edit the same document separately, show both edits next to the o
   - **Purple**: changed the same way by both
   - **Red**: changed differently by both (a conflict)
 - Changed characters inside a line are marked. Unchanged parts are folded, keeping 3 lines around each change. `Alt+↓` / `Alt+↑` move to the next or previous change.
-- For each conflict, choose **［自分］ (Mine), ［相手］ (Theirs), ［両方］ (Both) or ［元のまま］ (Original)**, then save or copy the result from **［マージ結果］ (Merge result)**. Conflicts you have not decided get the same `<<<<<<<` markers as Git.
+- For each conflict, choose **［自分］ (Mine), ［相手］ (Theirs), ［両方］ (Both) or ［元のまま］ (Keep base)**, then save or copy the result from **［マージ結果］ (Merge result)**. Conflicts you have not decided get the same `<<<<<<<` markers as Git.
 - **［2 つで比較］ (Compare two)** opens original and mine, original and theirs, or mine and theirs in the usual comparison.
 
 ## 6. Preview in a separate window
 
-Use ［ポップアップ］ (Pop-up) on the toolbar or `Ctrl+Shift+P` to show the preview in its own window. With two monitors you can compare on one and read the preview on the other.
+Use the new-window button on the toolbar (［別ウィンドウ］ (New window) above the preview diff) or `Ctrl+Shift+P` to show the preview in its own window. With two monitors you can compare on one and read the preview on the other.
 
-- Switch between **並列 (Side by side) / 見え消し (Strike-through)** at the top of the window.
+- Switch between **並列 (Side by side) / 見え消し (Redline) / 新のみ (New only)** at the top of the window.
 - **差分箇所のみ (Changes only)**: show only the changed parts, or the whole document.
-- **テキスト比較とスクロール連動 (Sync with text compare)**: when on, the pop-up and the text compare in the main window show the same place, and scrolling either one moves the other. For a single-file preview it becomes ［ソースとスクロール連動］ (Sync with source) and follows the source and preview in the main window.
-- You can add comments in the pop-up too. They are saved in the main window.
-- While the pop-up is open, the preview diff at the bottom of the compare screen is hidden and shows "別ウィンドウで表示中" (Shown in a separate window). Close the pop-up (or use ［ここに戻す］ (Bring back here)) and the preview diff returns.
+- **テキスト比較とスクロール連動 (Sync with text compare)**: when on, the pop-out and the text compare in the main window show the same place, and scrolling either one moves the other. For a single-file preview it becomes ［ソースとスクロール連動］ (Sync with source) and follows the source and preview in the main window.
+- You can add comments in the pop-out too. They are saved in the main window.
+- While the pop-out is open, the preview diff at the bottom of the compare screen is hidden and shows "別ウィンドウで表示中" (Shown in a separate window). Close the pop-out (or use ［ここに戻す］ (Bring back here)) and the preview diff returns.
 
 ## 7. Adding comments and exporting them
 
@@ -188,10 +192,11 @@ Use ［ポップアップ］ (Pop-up) on the toolbar or `Ctrl+Shift+P` to show t
 
 In the comment list on the right you can:
 
-- filter by category and status (未対応 Open / 対応済み Done)
-- click to jump to the spot, tick Done, and edit or delete (right-click)
-- **record the response**: double-click (or right-click → ［編集・対応を記入］ (Edit / record response)) to set Open / Done and write **what was done** (how it was fixed, or the answer). It appears in the 対応 (Response) column of the list and the export.
+- filter by category and status (未対応 Open / 対応済み Resolved)
+- click to jump to the spot, tick Resolved, and edit or delete (right-click)
+- **record the response**: double-click (or right-click → ［編集・対応を記入］ (Edit / add response)) to set Open / Resolved and write **what was done** (how it was fixed, or the answer). It appears in the 対応 (Response) column of the list and the export.
 - **［Markdown で書き出し］ (Export as Markdown)** (`Ctrl+Shift+E`): turn the list into a Markdown table and save it to a file or copy it to the clipboard, ready to paste into Git, a wiki or a ticket.
+- **Work on several at once**: `Ctrl`+click adds one comment at a time and `Shift`+click selects a range. ［全選択］ (All) or `Ctrl+A` selects every comment shown. With two or more selected, a bar above the list lets you **mark them resolved or open, export or copy only those, or delete them**. The same actions are on the right-click menu. `Delete` deletes the selected comments (after asking) and `Esc` clears the selection. Comments hidden by a filter are not included.
 
 Comments are saved automatically and come back when you open the same file (or the same pair of files).
 
@@ -201,10 +206,10 @@ Read an exported file (`name_review_date.md`; `名前_レビュー_日付.md` wh
 
 ![Review cycle](images/en/review-cycle.svg)
 
-- Use the **import button** (↑ icon) below the comment list: pick one of the files found, or **［ファイルを選んで取り込む…］ (Choose a file…)** / **［フォルダを選んで探す…］ (Search a folder…)**.
+- Use the **import button** (↑ icon) below the comment list: pick one of the files found, or **［ファイルを選んで取り込む…］ (Select a file to import…)** / **［フォルダを選んで探す…］ (Select a folder to search…)**.
 - In a comparison, the same menu lets you choose whether the comments go on the **left (old) or right (new)**. Each quoted passage is searched for again in the new document; if it is not found, the comment goes on its original line number.
 - The same comment is never imported twice. Importing again updates **only the status and the response** from the file, so if someone edits the Status and Response columns of the table directly (状態 / 対応 in files exported in Japanese), those changes are picked up.
-- In Settings → ［過去の指摘］ (Earlier comments) you can choose to **search automatically when a file is opened**, the **folder to save to and search** (also where exports are saved), and **which side to attach to in a comparison**.
+- In Settings → ［過去の指摘］ (Past review comments) you can choose to **search automatically when a file is opened**, the **folder to save to and search** (also where exports are saved), and **which side to attach to in a comparison**.
 
 ### Review results table
 
@@ -214,33 +219,33 @@ Collect the comments from many documents into one table, for wrapping up a revie
 
 - Open it from **［ツール］ (Tools) → ［レビュー結果の一覧表］ (Review results table)**, from the ▾ of ［開く］ (Open) on the toolbar, or with the table button below the comment list.
 - **［この PC のコメント］ (Comments on this PC)**: collects the comments written on this PC, from every document.
-- **［フォルダのレビュー md］ (Review files in a folder)**: collects the exported `name_review_date.md` (or Japanese `名前_レビュー_日付.md`) files from the folder you choose. When the same document was exported several times, the newest file is used.
+- **［フォルダのレビュー md］ (Review .md files in a folder)**: collects the exported `name_review_date.md` (or Japanese `名前_レビュー_日付.md`) files from the folder you choose. When the same document was exported several times, the newest file is used.
 - Filter by status, category, author or text, and click a column heading to sort.
 - **［CSV 出力…］ (Export CSV)** saves the rows shown as a CSV file that Excel can open.
 - Double-click a row to open the document and select that comment. Files opened from GitLab cannot be reopened.
 
-### Notation check
+### Writing check
 
 The app finds small, recurring issues such as inconsistent spellings, mixed writing styles and long sentences. It runs only on your PC and sends nothing.
 
-![Notation check](images/en/notation-check.svg)
+![Writing check](images/en/notation-check.svg)
 
 ![Glossary, writing style and hard-to-read sentences](images/en/notation-style.svg)
 
-- Click **［表記チェック］ (Notation check)** above the comment list, or use **［ツール］ (Tools) → ［表記チェック］**. In a comparison the right (new) side is checked, and you can switch to the left (old) side.
+- Click **［表記チェック］ (Writing check)** above the comment list, or use **［ツール］ (Tools) → ［表記チェック］**. In a comparison the right (new) side is checked, and you can switch to the left (old) side.
 - What is checked
   - **Inconsistent spellings**: when a document mixes forms such as 「サーバ」 and 「サーバー」, or 「全て」 and 「すべて」, it suggests the more common one. Nothing is shown if only one form is used.
   - **Punctuation**: when 「、」 and 「，」, or 「。」 and 「．」 are mixed.
   - **Full-width letters and digits** and **half-width katakana**: 「ＡＢＣ１２３」 becomes half-width, 「ｶﾀｶﾅ」 becomes full-width.
-  - **Dictionary**: open the list with **［辞書］ (Dictionary)** in the notation check pane, enter the wrong and right forms and a note, and click **［辞書に追加］ (Add)**. The app always reports them. You can also select text, right-click and choose ［辞書に追加…］ (Add to the dictionary), or use **［ツール］ (Tools) → ［表記の辞書］ (Notation dictionary)**. Click a row to edit it, × to remove it. Under ［表記チェック］ in the settings you can edit the whole dictionary as text, one "wrong,right" pair per line. Use it for your organization's preferred terms. A note in the 3rd column is added to the comment. → and = are not separators, so they can be part of a term. Quote a term that contains a comma with "…"
-  - **Glossary (CSV)**: choose your organization's glossary file under ［表記チェック］ → ［用語集（CSV）］ (Glossary) in the settings. Write one "form to avoid,correct form,note" per line. If the first line has headings such as 「誤」 (wrong), 「正」 (right) and 「説明」 (note), those columns are used. As in the dictionary, only "," and tab separate columns, so 「、」, 「／」, → and similar can be part of a term. Write each form to avoid on its own line. CSV files saved from Excel can be read, and thousands of entries do not slow the check down. The note is added to the comment. To start a new one, click ［テンプレート作成…］ (Create template): a CSV with the headings and sample rows is saved and used as the glossary right away. Open it in Excel, add your terms and click ［読み直し］ (Reload).
+  - **Dictionary**: open the list with **［辞書］ (Dictionary)** in the writing check pane, enter the wrong and right forms and a note, and click **［辞書に追加］ (Add)**. The app always reports them. You can also select text, right-click and choose ［辞書に追加…］ (Add the selection to the dictionary), or use **［ツール］ (Tools) → ［表記の辞書］ (Writing dictionary)**. Click a row to edit it, × to remove it. Under ［表記チェック］ in the settings you can edit the whole dictionary as text, one "wrong,right" pair per line. Use it for your organization's preferred terms. A note in the 3rd column is added to the comment. → and = are not separators, so they can be part of a term. Quote a term that contains a comma with "…"
+  - **Glossary (CSV)**: choose your organization's glossary file under ［表記チェック］ → ［用語集（CSV）］ (Glossary (CSV)) in the settings. Write one "form to avoid,correct form,note" per line. If the first line has headings such as 「誤」 (wrong), 「正」 (right) and 「説明」 (note), those columns are used. As in the dictionary, only "," and tab separate columns, so 「、」, 「／」, → and similar can be part of a term. Write each form to avoid on its own line. CSV files saved from Excel can be read, and thousands of entries do not slow the check down. The note is added to the comment. To start a new one, click ［テンプレート作成…］ (Create template): a CSV with the headings and sample rows is saved and used as the glossary right away. Open it in Excel, add your terms and click ［読み直し］ (Reload).
   - **Mixed writing style**: when 「です・ます」 (polite) and 「だ・である」 (plain) endings are mixed, the endings of the less common style are shown. Body text and list items are counted separately.
   - **Hard-to-read sentences**: long sentences (by default, more than 100 characters), sentences with many commas (by default, 4 or more) and double negatives such as 「ないわけではない」. The limits can be changed in the settings. These become 「提案」 (suggestion) comments.
   - **Broken links**: when the file or image of a relative link, or the heading of a `#heading` link, does not exist. The app only checks whether the file is on your PC and never connects to URLs. For GitLab documents only headings in the same document are checked. Broken links become 「指摘」 (issue) comments.
 - Code (\`…\` and code blocks), URLs, link targets and HTML comments are not checked. In Mermaid diagrams, only the node names and arrow labels are checked, by the word checks (dictionary, glossary, spelling variants and so on).
 - To check again after editing the document or the glossary, click **↻ (Check again)** at the top of the pane.
 - Click an item to list where it occurs, then click a place to **select that text and jump to its line**. In the preview-only view it jumps to the paragraph.
-- The button at the right, or **［すべてコメントにする］ (Add all as comments)**, adds one 「誤字脱字」 (typo) comment per place. Places already commented get a ✓ and are never added twice.
+- The button at the right, or **［すべてコメントにする］ (Comment on all)**, adds one 「誤字脱字」 (typo) comment per place. Places already commented get a ✓ and are never added twice.
 - The results update as soon as you edit the document.
 
 ## 8. Find, replace, bookmarks and go to line
@@ -253,7 +258,7 @@ The app finds small, recurring issues such as inconsistent spellings, mixed writ
 | Bookmarks | `Ctrl+F2` / `F2` / `Shift+F2` | Toggle / next / previous (`Ctrl+Shift+F2` clears all) |
 | Select in-line difference | `F4` | Selects the changed characters in the current difference |
 | Go to line | `Ctrl+G` | Type a line number to jump to it |
-| Search in folder | `Ctrl+Shift+F` | Search the files in a folder from ［検索］ (Search) in the left pane |
+| Search in folder | `Ctrl+Shift+F` | Search the files in a folder from ［検索］ (Find) in the left pane |
 
 **Bookmarks** mark lines so you can come back to them later.
 
@@ -271,7 +276,7 @@ Search the md files in the opened folder for text.
 
 ![Search in folder](images/en/folder-search.svg)
 
-- Click **［検索］ (Search)** in the left pane, or press `Ctrl+Shift+F`. You can also right-click a folder in the folder tree and choose **［このフォルダの中を検索］ (Search in this folder)**.
+- Click **［検索］ (Find)** in the left pane, or press `Ctrl+Shift+F`. You can also right-click a folder in the folder tree and choose **［このフォルダの中を検索］ (Search in this folder)**.
 - Type the text and press `Enter`. You can turn on **Aa** (match case), **ab** (whole word) and **.\*** (regular expression).
 - Choose which files to search: Markdown only, all files, or the extensions you list. Subfolders can be included.
 - Results are listed by file. Click one to **open the document with that text selected**. Press `F3` to go to the next match.
@@ -283,14 +288,14 @@ Choose two folders to list each file as **差異 (Different) / 左のみ (Left o
 
 - **Folder levels**: folders are shown as headings with their contents **indented**. Turn off **［ツリー表示］ (Tree view)** on the toolbar for a flat list. Click ▾ on a heading to collapse it and ▸ to expand it, or use `←` and `→`.
 - **Opening and closing**: double-click a folder row to open or close it. The toolbar buttons, or **［表示］ (View) → ［サブフォルダの展開］ (Expand subfolders)**, open all folders, only those with differences, or only identical ones. ［すべてのサブフォルダを折りたたむ］ closes them all.
-- **Narrowing to a folder**: right-click → ［このフォルダだけを比較］ (Compare this folder only) compares inside it in the same tab. **［親フォルダ］ (Parent folder)** (or `Backspace`) goes back up one level. Local folders go up as far as the root folders (the folders you first chose); GitLab goes up to the top of the repository.
+- **Narrowing to a folder**: right-click → ［このフォルダだけを比較］ (Compare only this folder) compares inside it in the same tab. **［親フォルダ］ (Parent folder)** (or `Backspace`) goes back up one level. Local folders go up as far as the root folders (the folders you first chose); GitLab goes up to the top of the repository.
 - **Which results to show**: click the **eye icon** on the toolbar or open **［表示］ (View)** in the menu bar, then untick different, left-only, right-only or identical items to hide those rows. Tick **［空フォルダの表示］ (Show empty folders)** to also show folders with no files to compare.
 - **Result marks**: shown at the bottom left of each folder and file icon. A green circle with a check means identical, a red circle with an exclamation mark means different, and a blue circle with an arrow means the item exists on one side only. Files inside one-sided folders are listed too.
 - **Number of items**: shown at the bottom as `項目：120`, or `項目：120 / 650` when some are hidden.
 
 Type in the **［名前で絞り込み］ (Filter by name)** box at the top to show only items whose file name, or relative path including folders (for example `仕様/設計書.md`), contains the text. Case-insensitive. `*` matches any text and `?` any single character, as in `仕様*.md`. Separate words with spaces to show only items that contain all of them. It combines with the choices in ［表示］ (View), and `Esc` clears it.
 
-The **down-arrow button** on the toolbar (［差分を patch で出力］ (Export as patch)) saves the differences of the shown files (different, left only, right only) as one patch that `git apply` can use. The filter and the check boxes apply as on screen. For a folder that exists on one side only, every file inside it is included, even those whose names start with ".". Binary files such as images are only noted as different, and differences only in line endings are left out. Rename detection, binary contents and line-ending-only differences can be turned on as beta features from the ▾ next to the button, ［ツール］ (Tools) → ［patch］ or ［設定］ (Settings) → ［patch］. This is not available in GitLab folder compare; open the file comparison and export from there.
+The **down-arrow button** on the toolbar (［差分を patch で出力］ (Export diff as patch)) saves the differences of the shown files (different, left only, right only) as one patch that `git apply` can use. The filter and the check boxes apply as on screen. For a folder that exists on one side only, every file inside it is included, even those whose names start with ".". Binary files such as images are only noted as different, and differences only in line endings are left out. Rename detection, binary contents and line-ending-only differences can be turned on as beta features from the ▾ next to the button, ［ツール］ (Tools) → ［patch］ or ［設定］ (Settings) → ［patch］. This is not available in GitLab folder compare; open the file comparison and export from there.
 
 **Drag the right edge of a column header** to change the column width. Double-click to reset it. When the list becomes wider than the screen, it scrolls sideways.
  **［拡張子］ (Extension)** box to its left chooses which files to compare: **Markdown only / All files / Specify extensions…**. For "Specify extensions…", type `md, txt, csv` separated by commas or spaces and press `Enter`. Changing the extensions re-compares only those files; other files are not read.
@@ -303,7 +308,7 @@ Compare files on your in-house GitLab **without cloning** (only the files you ne
 
 ### First-time setup (connection settings)
 
-1. In ［接続設定］ (Connection settings), enter the **GitLab URL** (the address you use to open GitLab in a browser).
+1. In ［接続設定］ (Connection), enter the **GitLab URL** (the address you use to open GitLab in a browser).
 2. Choose how to sign in.
    - **Access token**: in GitLab, create a token with the `read_api` and `read_repository` scopes under User settings → Access tokens, paste it and click ［保存］ (Save). It is stored in Windows **Credential Manager**, so you don't need to enter it again.
    - **ID and password**: sign in with your GitLab user ID and password. **The ID and password are not saved**; you are signed out when the app closes. If you use two-factor authentication, or your administrator has disabled this method, use an access token.
@@ -313,12 +318,12 @@ Compare files on your in-house GitLab **without cloning** (only the files you ne
 
 **［更新］ (Refresh)** at the top fetches branches, folders, history and merge requests from GitLab again. Use it when new commits land on a branch. Nothing is refreshed automatically.
 
-If **Git** is installed on Windows, branches, folders, file contents and the branch graph are received with Git. It is faster than the API and lighter on the server. The API is used only for projects, file history, merge requests, and when Git is not available. To keep the load on the GitLab server low, API requests are sent one at a time across the whole app (raise it to 3 with the slider in ［設定］ (Settings) → ［サーバーデータ］ (Server data)), and only the folders you open are read. When GitLab answers that it is busy (HTTP 429 or 503), the whole app stops sending for the number of seconds GitLab asks for, then continues. If GitLab asks for more than a minute, the app tells you instead of waiting. Lists of folders with the same contents are remembered and never fetched twice, even for another commit. Any long fetch can be stopped at once with ［中止］ (Cancel) at the bottom of the window.
+If **Git** is installed on Windows, branches, folders, file contents and the branch graph are received with Git. It is faster than the API and lighter on the server. The API is used only for projects, file history, merge requests, and when Git is not available. To keep the load on the GitLab server low, API requests are sent one at a time across the whole app (raise it to 3 with the slider in ［設定］ (Settings) → ［サーバーデータ］ (Server data)), and only the folders you open are read. When GitLab answers that it is busy (HTTP 429 or 503), the whole app stops sending for the number of seconds GitLab asks for, then continues. If GitLab asks for more than a minute, the app tells you instead of waiting. Lists of folders with the same contents are remembered and never fetched twice, even for another commit. Any long fetch can be stopped at once with ［中止］ (Stop) at the bottom of the window.
 
 ### Comparing from a file's history
 
 1. Click **［一覧］ (List)** next to ［プロジェクト］ (Project) and choose one of the projects you belong to. You can filter by name. You can also enter the project as `group/subgroup/repo` and click ［開く］ (Open). Projects you have opened before are suggested. The file list appears first, and the branch list is loaded after it.
-2. In ［ファイル比較］ (Compare files), choose a file in the folder tree on the left. Each folder is fetched one level at a time when you open it, and opening a folder clears the history of the file chosen before. Changing ［ブランチ］ (Branch) switches to that branch's tree and history. The ［ブランチ］ button opens a list of all branches; narrow it with the box at the top of the list and pick one (no typing in). The boxes above the tree filter by extension (including "Specify extensions…") and by name.
+2. In ［ファイル比較］ (File compare), choose a file in the folder tree on the left. Each folder is fetched one level at a time when you open it, and opening a folder clears the history of the file chosen before. Changing ［ブランチ］ (Branch) switches to that branch's tree and history. The ［ブランチ］ button opens a list of all branches; narrow it with the box at the top of the list and pick one (no typing in). The boxes above the tree filter by extension (including "Specify extensions…") and by name.
 3. The commits that changed the file are listed on the right under ［選択中のファイルの履歴］ (History of the selected file), newest first. **Choose the commits to compare in the 左 (Left) and 右 (Right) columns** and click ［比較］ (Compare). The default is "previous ⇔ latest".
    - **［このブランチのみ］ (This branch only)** is checked at first, so only the commits that are **not in the ［基準］ (Base) branch** are shown (the base is the default branch, such as main, at first). Clear it to see the whole history. This keeps changes made on main out of the history after you merge main into your branch. Merge rows such as "main を取り込み" stay, because they may contain conflict fixes. For a branch made from develop and so on, change ［基準］. The list is empty after rebasing onto main, after merging without squash, or for files you have not changed on the branch; then the base branch and the current branch are filled in as 左 and 右.
    - Switch to **［ブランチの流れ］ (Branch graph)** at the top right to see commits from all branches as a **graph of branches and merges** (main, develop, feature, release, hotfix and so on). Commits are listed **newest first** (a child is always above its parent). Each feature branch has its own color. Branch tips get a name label, and **commits that changed the selected file are a filled ●**. You can choose 左 and 右 here too. It shows 100 commits at a time; ［さらに読み込む］ (Load more) shows the next ones.
@@ -326,21 +331,21 @@ If **Git** is installed on Windows, branches, folders, file contents and the bra
    - With **"選択中のブランチのみ" (Selected branch only)** checked, only the commits in the current branch are shown (everything reached from its tip through its parents, including commits brought in by merges). It picks from what has already been loaded, so no extra requests are made.
    - **Drag the right edge of a column header** to change the column width. Double-click to reset it.
    - The **second row of the list** filters by date (for example `2024/05`), author and content (title, hash, branch name). It searches what is already loaded, so it does not talk to GitLab. ［解除］ (Clear) resets it.
-   - You can also type a hash (short is fine), branch name or tag directly into ［左（旧）］ (Left, old) and ［右（新）］ (Right, new).
+   - You can also type a hash (short is fine), branch name or tag directly into ［左（旧）］ (Left (old)) and ［右（新）］ (Right (new)).
    - ［手元のファイルと比較…］ (Compare with a local file…) compares a file on your PC with the GitLab file.
-   - ［右のプレビュー］ (Preview the right commit) lets you read the document at that commit.
+   - ［右のプレビュー］ (Right preview) lets you read the document at that commit.
 
 ### Comparing different branches, files or commits on each side
 
 You can compare things that **differ in branch, file and commit on each side**, such as `docs/仕様.md` in one commit of release/1.0 against `docs/新仕様.md` in another commit of feature/x.
 
-1. Switch to ［左右個別指定］ (Choose each side).
+1. Switch to ［左右個別指定］ (Per-side selection).
 2. For left (old) and right (new), choose **［ブランチ］ (Branch) → ［ファイル］ (File) → ［コミット］ (Commit)** in that order from the lists. No typing in.
-   - Choose ［ファイル］ by browsing folders; only the folders you open are read. Narrow by name with the box at the top, or use ［サブフォルダも検索］ (Search subfolders too) to search the whole branch. When you choose a file on the left and the right is empty, the same file is filled in on the right. On a side with no file chosen yet, the list opens at the top folder.
+   - Choose ［ファイル］ by browsing folders; only the folders you open are read. Narrow by name with the box at the top, or use ［サブフォルダも検索］ (Include subfolders) to search the whole branch. When you choose a file on the left and the right is empty, the same file is filled in on the right. On a side with no file chosen yet, the list opens at the top folder.
    - **Changing ［ブランチ］ empties the file and commit on that side.** Nothing from the previous branch is kept, so choose the file again.
    - ［コミット］ lists the commits on that branch that changed the file, newest first. The default is the latest. **［このブランチのみ］ (This branch only)** at the top is checked at first, so both sides show only the commits that are not in the ［基準］ (Base) branch. **Each side has its own ［基準］**, remembered for each branch. When there are none, the latest of the branch is used. If the file does not exist in the branch, a message says so. Drag the right edge of a column header to change the column width.
    - **Copy to the other side**: **［右へ］ (To the right)** and **［左へ］ (To the left)** next to ［ブランチ］ and ［ファイル］ copy only that box. Copying only the branch keeps the file on the other side. **［すべて右へ］** and **［すべて左へ］** in the heading copy the branch, file and commit together.
-   - **Folders can be compared too.** Click **［選択］ (Choose)** to the right of a folder in the list to choose that folder instead of a file. The folder is not opened, so nothing is requested from GitLab. You can also open the folder and click **［このフォルダを選択］ (Choose this folder)** above the list. At the top folder it becomes ［リポジトリ全体を選択］ (Choose the whole repository). The two folders may have different names or locations. ［コミット］ lists the commits that changed the folder; if none is chosen, the latest of the branch is used. The comparison shows the branch name when the latest is used, or the hash when you choose an older commit.
+   - **Folders can be compared too.** Click **［選択］ (Select)** to the right of a folder in the list to choose that folder instead of a file. The folder is not opened, so nothing is requested from GitLab. You can also open the folder and click **［このフォルダを選択］ (Select this folder)** above the list. At the top folder it becomes ［リポジトリ全体を選択］ (Select whole repository). The two folders may have different names or locations. ［コミット］ lists the commits that changed the folder; if none is chosen, the latest of the branch is used. The comparison shows the branch name when the latest is used, or the hash when you choose an older commit.
    - **To compare only the changes on your own branch**, choose main on the left and your branch on the right, with the same file or folder, and leave both commits at the latest. Merge the latest main into your branch first, so that only your changes appear; otherwise changes made on main appear too. If you do not want to merge, use ［マージリクエスト］ (Merge requests), which compares from the point where the branch started.
 3. Click ［比較］ (Compare). When both sides are folders, the button becomes ［フォルダ比較］ (Folder compare) and opens the same screen as GitLab folder compare, matching files by their path relative to each folder. The left and right folders can be changed in the bar at the top. ［親フォルダ］ (Parent folder) goes back only as far as the chosen folders. ［左右入れ替え］ (Swap sides) swaps the two sides.
 
@@ -349,10 +354,10 @@ You can compare things that **differ in branch, file and commit on each side**, 
 ### Viewing a merge request's changes
 
 1. Switch to ［マージリクエスト］ (Merge requests) to list open merge requests. You can switch to ［マージ済み］ (Merged) or ［すべて］ (All) and search by title. Each row shows the **author (name and @username), created date and updated date** (merged date for merged ones), and the **number of comments** (the number next to the speech-bubble icon). The count comes with the list, so no extra requests are made.
-2. Choose one to see the changed files (modified, added, deleted, renamed) **with numbers**, and the count in the list header. While filtered it shows "shown / total". **Double-click** to open the comparison "merge base ⇔ latest in the merge request". Click the **merge request title** above the list to open the merge request page of GitLab in your default browser. Only the GitLab in the connection settings is opened. If GitLab fails to compute the diff for a large merge request, the changed files are worked out again from a comparison of the merge base and the latest commit. **There is no limit on the number of files.** GitLab stops its diff when the number of files (1,000 by default), the total changed lines (50,000 by default) or the total diff size (about 5 MB by default) goes over its limit, so this can happen with fewer than 1,000 files. When that happens, GitLab is not asked to compute the diff at all; as in folder compare, Git fetches only the list of file names and the app compares the lists on your PC to find every file. The same is done when more than 500 files changed. If Git cannot be used, only the folders whose contents changed are read one by one. Files in folders added or deleted as a whole are all listed too. A notice appears above the list in that case. The list scrolls to the end even with 100,000 files. ［Markdown を一括で開く］ (Open all Markdown) opens every changed Markdown file in tabs.
+2. Choose one to see the changed files (modified, added, deleted, renamed) **with numbers**, and the count in the list header. While filtered it shows "shown / total". **Click** a file to show its **preview diff below the list**. Move to the next file with `↑` `↓`, and choose side by side, redline or new only. For Markdown, ［プレビュー］ (Preview) and ［コード］ (Code) at the top right switch between the rendered view and the source (a side-by-side text compare). Other files (`.py`, `.cpp` and so on) are always shown as code. With the ［差分のみ］ (Changes only) switch at the top right on, only the changed parts are shown; off shows the whole file. It works for both views. For code, the number of lines kept around each change is the "Diff context lines" in ［設定］ (Settings) → ［比較］ (Compare), the same as the text compare (3 by default, 0 shows only the changed lines). In the preview too, `Alt+↓` `Alt+↑` `Alt+Home` `Alt+End` move between differences and `Ctrl`+wheel changes the text size. Drag the border between the list and the preview to change the height (double-click to reset); it is kept for next time. Untick ［プレビュー］ (Preview) at the bottom right to hide it. Files you have seen are remembered and not fetched again. When you choose an MR, the contents of the changed files are **prefetched in the background, from the top of the list**. In the column left of each file name, a **green ●** means it is ready and opens at once without asking GitLab, and a **gray ●** means not yet. Choosing a file that is not ready fetches it first. While prefetching, "先読み中" (Prefetching) and ［中止］ (Stop) appear at the bottom right. **Double-click** (or press `Enter`) to open the comparison "merge base ⇔ latest in the merge request". Click the **merge request title** above the list to open the merge request page of GitLab in your default browser. Only the GitLab in the connection settings is opened. If GitLab fails to compute the diff for a large merge request, the changed files are worked out again from a comparison of the merge base and the latest commit. **There is no limit on the number of files.** GitLab stops its diff when the number of files (1,000 by default), the total changed lines (50,000 by default) or the total diff size (about 5 MB by default) goes over its limit, so this can happen with fewer than 1,000 files. When that happens, GitLab is not asked to compute the diff at all; as in folder compare, Git fetches only the list of file names and the app compares the lists on your PC to find every file. The same is done when more than 500 files changed. If Git cannot be used, only the folders whose contents changed are read one by one. Files in folders added or deleted as a whole are all listed too. A notice appears above the list in that case. The list scrolls to the end even with 100,000 files. ［Markdown を一括で開く］ (Open all Markdown) opens every changed Markdown file in tabs.
 3. ［CSV 出力…］ (Export CSV…) asks where to save and writes the shown list (file number, changed file, status) as CSV. The numbers match the screen, and when filtered by extension or name only the shown files are written. It opens directly in Excel. File names starting with `=` and the like get a leading `'` so Excel does not treat them as formulas.
 4. **［コメント取得］ (Get comments)** reads the merge request's comments. Comments on diff lines are attached to those lines when you open the comparison, and appear in the comment list with a **GitLab** badge. Replies go into the response field, and resolved threads are marked done. The changed-file list shows the number of comments per file. Drag the right edge of a column header to change the column width (double-click to reset it).
-   - After fetching, the switch above the list changes to **［コメント］ (Comments)** and the comments are listed by thread, with replies right below. Comments on the whole MR (not on a line) come first.
+   - After fetching, the switch above the list changes to **［コメント］ (Comment)** and the comments are listed by thread, with replies right below. Comments on the whole MR (not on a line) come first.
    - Filter with **［すべて］ (All), ［未解決］ (Unresolved), ［解決済み］ (Resolved)** and by file, and search by author or text. **［CSV 出力…］ (Export CSV…)** saves the shown comments.
    - **Click a file name** (or double-click the comment) to open the comparison of that file, select the comment and jump to its line. Click ［変更ファイル］ (Changed files) to go back to the file list.
    - Comments are fetched only when you click the button. Click it again to fetch them again. The same comment is never added twice.
@@ -365,7 +370,7 @@ You can compare things that **differ in branch, file and commit on each side**, 
 Check whether **whole folders disappeared or appeared** between merge requests or commits.
 
 1. Choose a merge request in ［マージリクエスト］ (Merge requests) and click **［フォルダ比較］ (Folder compare)**. It compares the changed folder (one level above the folder shared by the changed files) at the merge base and at the latest commit.
-   - In ［ファイル比較］ (Compare files), choose the ［左（旧）］ and ［右（新）］ commits and click ［フォルダ比較］. It compares the folder of the chosen file, or the whole repository if no file is chosen. You can also right-click a folder in the tree → ［フォルダ比較（左右のコミット）］ (Folder compare between the two commits).
+   - In ［ファイル比較］ (File compare), choose the ［左（旧）］ and ［右（新）］ commits and click ［フォルダ比較］. It compares the folder of the chosen file, or the whole repository if no file is chosen. You can also right-click a folder in the tree → ［フォルダ比較（左右のコミット）］ (Folder compare (left/right commits)).
 2. The result appears on the same screen as [9. Comparing folders](#9-comparing-folders), as Different / Left only / Right only / Identical. **All folder levels are open from the start.** A folder row marked "左のみ" (Left only) was removed and "右のみ" (Right only) was added. **Only folders whose files are all identical are closed into one row** (フォルダ内はすべて同一, all identical). Double-click a folder row to open or close it; double-click a file row to open the comparison of the two commits.
    - **Only folders whose contents changed are read.** GitLab gives every folder an ID derived from its contents, so folders with the same ID on both sides are not opened. Even with hundreds of thousands of files, it finishes quickly when little has changed.
    - With Git, **everything inside removed and added folders is compared from the start**, so opening a folder needs no request. Filtering by name also searches inside closed folders.
@@ -374,7 +379,7 @@ Check whether **whole folders disappeared or appeared** between merge requests o
    - **［CSV 出力…］ (Export CSV)** at the top right saves the shown list with number, relative path and result. Filters and sort order stay as on screen, and files in closed folders are included. It opens directly in Excel.
 3. Change the folder in the **address bar** at the top and press `Enter` to compare again. For the two sides, choosing from the list that appears (the commits and branches you opened) compares again right away.
 
-For large fetches (changed files, folder compare, file lists), a **progress bar** in the status bar at the bottom shows "fetched / total, percent and time left". It stays out of the window body so lists do not shift. ［中止］ (Cancel) stops it so you can carry on at once. Fetches that are no longer needed, for example after changing branches or closing a list, stop automatically. For lists over 10,000 items GitLab does not return a total, so the left shows only the count and the right estimates percent and time left from it. For merge requests over the diff limit, the number of folders checked is shown.
+For large fetches (changed files, folder compare, file lists), a **progress bar** in the status bar at the bottom shows "fetched / total, percent and time left". It stays out of the window body so lists do not shift. ［中止］ (Stop) stops it so you can carry on at once. Fetches that are no longer needed, for example after changing branches or closing a list, stop automatically. For lists over 10,000 items GitLab does not return a total, so the left shows only the count and the right estimates percent and time left from it. For merge requests over the diff limit, the number of folders checked is shown.
 
 Only file and folder lists are fetched from GitLab, and files are compared by whether their contents match exactly. Differences in line endings or whitespace count as "different". There is no modified-date column.
 
@@ -396,14 +401,14 @@ In ［設定］ (Settings) → ［Windows 連携］ (Windows integration) you ca
 | フォルダツリーで開く (Open in folder tree) | Show it in the tree on the left |
 
 On Windows 11 these are under "Show more options" (`Shift+F10`).
-Windows does not let apps pin themselves to the taskbar. Right-click the Start menu icon and choose "Pin to taskbar".
+To pin the app to the taskbar, try ［タスクバーにピン留め］ (Pin to taskbar) in ［設定］ (Settings) → ［Windows 連携］ (Windows integration). If Windows does not allow it, right-click "EasyMarkdownReview" in the Start menu and choose "Pin to taskbar".
 
 ## 12. Mermaid diagrams
 
 - Mermaid diagrams in a document (flowcharts, sequence, class, state, ER, Gantt, block diagrams and more) are shown in the preview. The drawing library is bundled with the app and nothing is loaded from outside.
 - **Diagrams written for Mermaid v10 and v11 are shown as they are.** Old syntax and common mistakes (full-width symbols and brackets, a node named `end`, misspelled diagram types, Japanese branch names and so on) are corrected before drawing, and "構文を自動修正して表示しています" (Shown with automatic syntax fixes) appears above the diagram with what was fixed. **The original file is not changed.**
 - **In a comparison, only what changed is marked.** Both versions are drawn and compared: added boxes and lines are **bold**, removed ones are **dashed** (in the old diagram), and shapes whose text changed get an **orange border**. Inside shapes, **only the changed characters** get the same underline (added) and strike-through (deleted) as body text. For example, 課長が承認 → 部長が承認 marks only 課 and 部. Changing part of a diagram does not mark the whole diagram. The meaning of each mark is shown in the legend above the preview diff (the 図： part).
-- **In strike-through view, press `Alt+B` to see a diagram before the change.** Press it again to go back. It applies to the diagram under the mouse, or the one nearest the middle of the screen. Clicking the label above the diagram also switches it.
+- **In redline view, press `Alt+B` to see a diagram before the change.** Press it again to go back. It applies to the diagram under the mouse, or the one nearest the middle of the screen. Clicking the label above the diagram also switches it.
 - **Click a diagram to enlarge it.** Tall diagrams open at the top, fitted to the width. Move with the wheel, by dragging or with keys such as `PageDown`, and zoom with `Ctrl` + wheel. `Esc` closes, `0` fits the whole diagram, `1` is 100% and `2` fits the width. The change marks are kept.
 - **In long sequence diagrams, participant names stay at the top.** In the enlarged view you can tell whose line is whose however far down you read.
 - **To enlarge diagrams in the preview itself**, use `Ctrl` + wheel. Diagrams grow together with the text; move sideways with the scroll bar at the bottom edge or `Shift` + wheel. In side-by-side view both diagrams move together.
@@ -416,11 +421,13 @@ Open with ［ツール］ (Tools) → ［設定］ (Settings) or `Ctrl+,` and ch
 
 | Page | Main contents |
 | --- | --- |
-| 一般 (General) | User name (default comment author), language and language packs, edit mode, theme (default light; dark or follow Windows also available), memory (standard 8 GB / large 16 GB or more), 使用 Core (Cores to use: how many tasks run at once, default 4, up to the number of cores in your PC), GitLab cache (on/off, size, clear) |
+| 一般 (General) | User name (default comment author), language and language packs, edit mode, theme (default light; dark or follow Windows also available), memory (standard 8 GB / large 16 GB or more), 使用 Core (Cores to use: how many tasks run at once, default 4, up to the number of cores in your PC) |
 | サーバーデータ (Server data) | Receiving with Git (on/off, whether Git is installed), requests sent to GitLab at once (1 to 3 with a slider, default 1), MR の先読み (MR prefetch, on/off, default on), GitLab cache (on/off), data kept on your PC and deleting it |
 | コメント分類 (Comment categories) | Category names, colors and order |
-| 過去の指摘 (Earlier comments) | Whether to search for earlier review files on open, the folder to save to and search, which side to attach to in a comparison (old / new) |
+| 過去の指摘 (Past review comments) | Whether to search for earlier review files on open, the folder to save to and search, which side to attach to in a comparison (old / new) |
+| 表記チェック (Writing check) | What ［表記チェック］ (Writing check) looks for (long sentences, sentences with many commas), the wording dictionary, loading a glossary (CSV) and creating its template |
 | 表示・フォント (Display and fonts) | Fonts and sizes for the UI, text and preview (default Meiryo UI 14 / Cascadia Mono 15 / メイリオ 15; each list previews its fonts, and fonts not on this PC cannot be chosen), wrapping, showing line numbers, whitespace and line breaks, and which bars are shown |
+| コードの色分け (Code colors) | Syntax highlighting on/off, which language each extension uses, adding languages (put JSON files in the `syntax` folder and press ［読み直す］ (Reload)) |
 | 比較 (Compare) | How a comparison opens, flashing, colors, ignore options such as whitespace, diff context, what folder compare includes |
 | patch | Beta features (rename detection, binary contents, line-ending-only differences). All off by default |
 | Mermaid 図 (Mermaid diagrams) | Automatic fixes on or off, diagram look |
@@ -430,7 +437,7 @@ Open with ［ツール］ (Tools) → ［設定］ (Settings) or `Ctrl+,` and ch
 
 You can also change text size with `Ctrl` + mouse wheel, or `Ctrl+=` / `Ctrl+-` / `Ctrl+0`. In the preview, diagrams change size too.
 
-If lines of text are too long to read comfortably, turn off ［横いっぱい］ (Full width) at the top right of the preview to limit the text width. Press it again to use the full width. It works in the single preview, strike-through and new-only views, and your choice is remembered. It is hidden when the pane is too narrow for it to make a difference.
+If lines of text are too long to read comfortably, turn off ［横いっぱい］ (Full width) at the top right of the preview to limit the text width. Press it again to use the full width. It works in the single preview, redline and new-only views, and your choice is remembered. It is hidden when the pane is too narrow for it to make a difference.
 
 ### Switching and adding languages
 
@@ -449,21 +456,25 @@ If lines of text are too long to read comfortably, turn off ［横いっぱい�
 | `Alt+↓` / `Alt+↑` | Next difference / previous difference |
 | `Alt+Home` / `Alt+End` | First difference / last difference |
 | `Alt+Enter` | Go to the current difference |
-| `Alt+B` | Switch a Mermaid diagram between before and after (strike-through view) |
+| `Alt+B` | Switch a Mermaid diagram between before and after (redline view) |
 | `Alt+→` / `Alt+←` | Copy to right / copy to left (edit mode) |
 | `Ctrl+Alt+→` / `Ctrl+Alt+←` | Copy and go to the next difference (edit mode) |
 | `Ctrl+J` | Open / close the preview diff pane at the bottom |
-| `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Text only / preview diff below (side by side) / preview diff below (strike-through) |
+| `Ctrl+1` / `Ctrl+2` / `Ctrl+3` / `Ctrl+4` | Text only / preview diff below (side by side) / preview diff below (redline) / preview diff below (new only) |
 | `F5` | Reload (compare again) |
 | `F4` | Select in-line difference |
 | `Ctrl+F2` / `F2` / `Shift+F2` | Toggle bookmark / next / previous |
 | `Ctrl+M` | Add comment |
 | `Ctrl+Shift+E` | Export the comment list as Markdown |
+| `Ctrl` / `Shift` + click | Select several comments (comment list) |
+| `Ctrl+A` / `Delete` | Select all comments / delete the selected comments (comment list) |
 | `Ctrl+F` / `F3` / `Shift+F3` | Find / find next / find previous |
 | `Ctrl+H` | Replace (edit mode) |
 | `Ctrl+G` | Go to line |
 | `Backspace` | Up one folder (folder compare) |
 | `Ctrl+S` | Save (edit mode) |
+| `Tab` / `Shift+Tab` | Indent / unindent the selected lines (edit mode; with only a cursor, types a tab) |
+| `Alt` + drag | Rectangular selection (a cursor on each line; press `Tab` to indent them) |
 | `Ctrl+Shift+P` | Open the preview in a separate window |
 | `Ctrl+B` / `Ctrl+Shift+M` | Show or hide the folder tree / comment list |
 | `Ctrl+W` / `Ctrl+Tab` | Close tab / next tab |
@@ -477,17 +488,19 @@ If lines of text are too long to read comfortably, turn off ［横いっぱい�
 | Comments | `%LOCALAPPDATA%\EasyMarkdownReview\reviews\` (one per file or pair of files) |
 | Remembered "Select as left" | `%LOCALAPPDATA%\EasyMarkdownReview\select_left.txt` |
 | Added language packs | `%LOCALAPPDATA%\EasyMarkdownReview\languages\`. Open it with the folder button in Settings → General |
+| Added code-color languages | `%LOCALAPPDATA%\EasyMarkdownReview\syntax\*.json`. Open it from ［設定］ (Settings) → ［コードの色分け］ (Code colors) |
 | Error log | `%LOCALAPPDATA%\EasyMarkdownReview\logs\error.log`. Written only when an error occurs, and moved to `error.old.log` when it exceeds 1 MB. Open it from ［設定］ (Settings) → ［バージョン情報］ (About) |
 | GitLab access token | Windows Credential Manager ("EasyMarkdownReview:gitlab:…") |
 | Proxy that reached GitLab | `%LOCALAPPDATA%\EasyMarkdownReview\gitlab-route.json`. Only the proxy address, no credentials. Delete it to search again on the next request |
-| GitLab cache | `%LOCALAPPDATA%\EasyMarkdownReview\cache\gitlab\`. Lists of changed files and folders for merge requests you have opened (file names and paths only, no file contents). Only entries for the same commit hashes are used, so an old list is never shown. Damaged entries are deleted and fetched again automatically. Up to 256 MB (standard) or 1 GB (large), removing the oldest first. Clear it in ［設定］ (Settings) → ［一般］ (General) |
+| GitLab cache | `%LOCALAPPDATA%\EasyMarkdownReview\cache\gitlab\`. Lists of changed files and folders for merge requests you have opened (file names and paths only, no file contents). Only entries for the same commit hashes are used, so an old list is never shown. Damaged entries are deleted and fetched again automatically. Up to 256 MB (standard) or 1 GB (large), removing the oldest first. Clear it in ［設定］ (Settings) → ［サーバーデータ］ (Server data) |
+| Data received with Git | `%LOCALAPPDATA%\EasyMarkdownReview\git\`. Lists of file names and IDs, the contents of files you opened, and the commits of the branch graph. Up to 2 GB (standard) or 8 GB (large), removing projects not used for the longest time first. Delete it per project at any time in ［設定］ (Settings) → ［サーバーデータ］ (Server data) |
 
 Everything is stored only on your own PC. GitLab passwords are not saved. Tokens, passwords and document text are never written to the error log.
 
 ## 16. Security (network access)
 
 - The app **does not access the internet**. The contents of the documents you open are never sent outside.
-- The only exception is the **GitLab integration**. It connects only to the one GitLab server in ［接続設定］ (Connection settings), and only after you allow it in an approval dialog before the first request. The approval lasts until the app closes. Only the project name, paths, commit hashes, branch names and credentials are sent; document contents and comments are not. Redirects from GitLab to other sites are not followed.
+- The only exception is the **GitLab integration**. It connects only to the one GitLab server in ［接続設定］ (Connection), and only after you allow it in an approval dialog before the first request. The approval lasts until the app closes. Only the project name, paths, commit hashes, branch names and credentials are sent; document contents and comments are not. Redirects from GitLab to other sites are not followed.
 - External images, scripts and embedded pages in documents are not shown. The status bar shows "外部通信：遮断中" (Network: blocked) and the number of blocked requests. While GitLab access is approved it shows "外部通信：GitLab のみ許可中" (Network: GitLab only).
 - External links (`https://…`) in a document open in your default browser **only if you click "許可" (Allow) in a confirmation dialog**.
 - Images in the same folder (such as `![figure](images/a.png)`) are shown.
@@ -500,28 +513,44 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want the screen in English | Choose English in 表示 (View) → Language. To change the right-click menu text too, add it again in Settings → Windows integration |
 | Cannot edit, replace or save | The default is read-only. Use the lock button on the toolbar or ［ツール］ (Tools) → ［編集モード］ (Edit mode) |
 | A diagram is not shown | The error and the original text are shown above the diagram. Check that automatic fixes are on in ［設定］ (Settings) → ［Mermaid 図］ (Mermaid diagrams) |
-| Cannot connect to GitLab | Check the URL in ［接続設定］ (Connection settings), the address you open in a browser. For "証明書を確認できません" (Cannot verify the certificate), check with your IT department that the in-house certificate is registered in Windows; for "サーバーに接続できません" (Cannot connect to the server), check the proxy settings |
+| Cannot connect to GitLab | Check the URL in ［接続設定］ (Connection), the address you open in a browser. For "証明書を確認できません" (Cannot verify the certificate), check with your IT department that the in-house certificate is registered in Windows; for "サーバーに接続できません" (Cannot connect to the server), check the proxy settings |
 | GitLab history says the file is not in this commit | The file was deleted or renamed in that commit, or the commit is on another branch without the file. Choose a commit marked ● |
 | GitLab says "多すぎて取得できません" (Too many to fetch) | There are more than 300,000 files and folders (2,000,000 in large memory mode). Enter the folder to compare (for example `docs/仕様`) in the ［フォルダ］ (Folder) box at the top and press `Enter`. On a PC with 16 GB or more, setting Settings → メモリ (Memory) to 大容量 (Large) raises the limit |
-| A GitLab fetch takes long | The progress bar in the status bar shows the count and time left. Click ［中止］ (Cancel) to stop it |
-| GitLab sometimes takes 1–2 minutes to respond | Your company network may have dropped a connection that was idle. The app reconnects after one minute without traffic. If it is still slow, the error log (Settings → Version info) records how many seconds connecting and waiting for the response took |
+| A GitLab fetch takes long | The progress bar in the status bar shows the count and time left. Click ［中止］ (Stop) to stop it |
+| GitLab sometimes takes 1–2 minutes to respond | Your company network may have dropped a connection that was idle. The app reconnects after one minute without traffic. If it is still slow, the error log (Settings → About) records how many seconds connecting and waiting for the response took |
 | Only the first GitLab request after starting is slow | Automatic proxy detection may be taking long. The app remembers the proxy that worked and uses it right away from the next start, without searching. If the proxy changes and the connection fails, it searches again on the spot. The error log records how long proxy detection took and which route was used |
 | I want the error details | ［設定］ (Settings) → ［バージョン情報］ (About) → エラーログ (Error log) → ［ファイルを開く］ (Open file). GitLab responses (HTTP status and body) are recorded too |
-| GitLab says "認証に失敗しました" (Authentication failed) | Check the access token's expiry and scope (`read_api`), or sign in again in ［接続設定］ (Connection settings) |
+| GitLab says "認証に失敗しました" (Authentication failed) | Check the access token's expiry and scope (`read_api`), or sign in again in ［接続設定］ (Connection) |
 | "GitLab が混んでいます" (GitLab is busy) | GitLab cannot accept requests right now. The app waits the number of seconds GitLab asks for and then continues. If GitLab asks for more than a minute, the app tells you; wait a little and try again. If many people use the app at the same time, lower the number of requests sent at once in ［設定］ (Settings) → ［サーバーデータ］ (Server data) |
 | Opening GitLab folders or branches is slow | Open ［設定］ (Settings) → ［サーバーデータ］ (Server data). If Git is not installed, click ［Git をダウンロード］ (Download Git), install it and click ［再確認］ (Check again). If the `read_repository` permission is missing, create a token that has it |
 | The preview at the bottom is missing | Press `Ctrl+J` (the middle of the three buttons at the right end of the toolbar). Comparisons of non-Markdown files open with it closed |
-| The preview does not follow scrolling | Turn on ［スクロールを連動］ (Sync scrolling) in the bottom pane (［テキスト比較とスクロール連動］ (Sync with text compare) in the pop-up) |
-| Text is too small or too large | `Ctrl` + mouse wheel, or ［設定］ (Settings) → ［表示・フォント］ (Display and fonts) |
+| The preview does not follow scrolling | Turn on ［スクロールを連動］ (Sync scrolling) in the bottom pane (［テキスト比較とスクロール連動］ (Sync with text compare) in the pop-out) |
+| Text is too small or too large | `Ctrl` + mouse wheel, or ［設定］ (Settings) → ［表示・フォント］ (Display & fonts) |
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
 
+### 1.21.1 (December 2026)
+
+- Images and links that point to another server's share (`\\server\share`) are no longer read in the preview. Opening a document never connects to another computer
+- Comments, settings and recent files are no longer lost when two windows are open. Only what you changed is saved
+- A damaged data file is now kept under another name instead of being removed, and you are told about it
+- Replacing one side of a comparison now asks first if that side has unsaved changes. Overwriting a file changed elsewhere asks too
+- Comments stay on their lines when you add or remove lines while editing
+- In 3-way compare, changing how the files are compared now clears the conflict choices
+- Right-click ［辞書に追加…］ (Add to dictionary) in the pop-out now opens the dictionary in the main window
+- The comment box no longer closes when you click outside it while typing
+- When the file selection screen cannot open a file, the screen now stays open
+- Data received with Git is now limited to 2 GB (standard) or 8 GB (large), removing projects not used for the longest time first
+- Access tokens saved for https are no longer sent to an http server
+- The installer is now shown in English on English Windows
+- Menu and toolbar names, and the words in the guide and its diagrams, now match the screen
+
 ### 1.21.0 (December 2026)
 
 - Fixed enlarged diagrams shaking left and right and moving only a little at a time when scrolled sideways
-- Click a Mermaid diagram to enlarge it. The ［拡大］ (Zoom) button at the top right has been removed
-- In strike-through view, seeing a diagram before the change moved from clicking the diagram to `Alt+B`
+- Click a Mermaid diagram to enlarge it. The ［拡大］ (Zoom in) button at the top right has been removed
+- In redline view, seeing a diagram before the change moved from clicking the diagram to `Alt+B`
 
 ### 1.20.0 (December 2026)
 
@@ -531,15 +560,15 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ### 1.19.0 (December 2026)
 
-- The diagram ［拡大］ (Zoom) view now opens tall diagrams at the top, fitted to the width. The wheel moves up and down and `Ctrl` + wheel zooms (previously the wheel zoomed). Scroll bars and a ［幅に合わせる］ (Fit width) button were added
-- In the ［拡大］ (Zoom) view, participant names of long sequence diagrams stay at the top as you read down
+- The diagram ［拡大］ (Zoom in) view now opens tall diagrams at the top, fitted to the width. The wheel moves up and down and `Ctrl` + wheel zooms (previously the wheel zoomed). Scroll bars and a ［幅に合わせる］ (Fit width) button were added
+- In the ［拡大］ (Zoom in) view, participant names of long sequence diagrams stay at the top as you read down
 - Enlarging the preview with `Ctrl` + wheel now enlarges Mermaid diagrams too, and keeps the place you were looking at
-- The single preview, strike-through view and new-only view now use the full width of the window, including the MR preview and the separate window
+- The single preview, redline view and new-only view now use the full width of the window, including the MR preview and the separate window
 - In split view of a single file, drag the divider between source and preview to resize them. Double-click to go back to halves; the width is remembered
 
 ### 1.18.5 (December 2026)
 
-- Fixed the buttons at the top of a narrow left panel overlapping the ［検索］ (Search) label. When the panel is narrow, the folder and search tabs show icons only
+- Fixed the buttons at the top of a narrow left panel overlapping the ［検索］ (Find) label. When the panel is narrow, the folder and search tabs show icons only
 
 ### 1.18.4 (December 2026)
 
@@ -575,12 +604,33 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 - Fixed unchanged lines after a change not being collapsed when "Diff コンテキストの行数" (Diff context lines) is 0, in both the text compare and the MR preview
 - Fixed the ∨ button next to ［比較］ (Compare) on the file selection screen, which was as wide as the ［比較］ button
 
+### 1.17.0 (December 2026)
+
+- **Several comments can be selected** in the comment list. `Ctrl`+click adds one, `Shift`+click selects a range, and ［全選択］ (All) or `Ctrl+A` selects them all
+- Selected comments can be **marked resolved or open, or deleted, all at once**, and **only the selected ones can be exported or copied as Markdown**. `Delete` deletes them
+
+### 1.16.1 (December 2026)
+
+- The top right of the MR preview is now a **［差分のみ］ (Changes only) switch**. On shows only the changed parts, off shows the whole file. It works for the rendered preview as well as code
+- Whether added text is underlined can now be chosen with **［追加した文字の下線］ (Underline added text)** in ［設定］ (Settings) → ［比較］ (Compare). When off, additions are shown with color and background only
+
+### 1.16.0 (December 2026)
+
+- Added **［新のみ］ (New only)** (`Ctrl+4`) to the preview diff. It shows only the new document, without deleted text
+- In GitLab merge requests, **clicking a changed file shows its preview diff below the list**. `↑` `↓` move through the files and `Enter` opens the comparison. Markdown can switch between the rendered view and code; other files are shown as code, with ［差分のみ］ (Changes only) or the whole file. Drag the border to change the height. `Alt+↓` and similar keys and `Ctrl`+wheel work in the preview too. Binary files such as images are not fetched
+- When opening a comparison of GitLab files such as a merge request, both versions are now received together. Git receives half as often, so it opens faster
+- In edit mode, several lines or a box selection (`Alt`+drag) can be indented and unindented with `Tab` / `Shift+Tab`
+- Fixed swapping left and right in edit mode marking the files as changed (*) even though nothing was edited
+- The text compare, source view and MR code view now **color code by file extension**. Set it in ［設定］ (Settings) → ［コードの色分け］ (Code colors). More than 140 languages are supported, keywords are blue, and missing languages **can be added later** with a JSON file
+- A single non-Markdown file now opens in the source view
+- Files opened from the File Explorer right-click menu now open in a **new window** by default. You can go back to opening them as tabs in the current window in ［設定］ (Settings) → ［Windows 連携］ (Windows integration)
+
 ### 1.15.5 (December 2026)
 
-- Added **［辞書］ (Dictionary)** to the notation check pane. You can see the dictionary any time and add, edit or remove pairs right there. You can also add from the right-click menu of selected text (［辞書に追加…］) or of a result (［辞書に登録…］)
-- Added **↻ (Check again)** to the notation check pane
+- Added **［辞書］ (Dictionary)** to the writing check pane. You can see the dictionary any time and add, edit or remove pairs right there. You can also add from the right-click menu of selected text (［辞書に追加…］) or of a result (［辞書に登録…］)
+- Added **↻ (Check again)** to the writing check pane
 - Text in Mermaid diagrams (node names, arrow labels and so on) is now checked by the dictionary, glossary and spelling variants
-- Fixed the side selector in the notation check and the comment list, where the text overlapped the chevron at the right
+- Fixed the side selector in the writing check and the comment list, where the text overlapped the chevron at the right
 
 ### 1.15.4 (December 2026)
 
@@ -592,7 +642,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 - Exported Markdown can be imported whichever language it was written in (Japanese or English)
 - Comment categories (Issue, Question…), GitLab change types and review list statuses no longer show in Japanese in English. Categories you have not renamed follow the language when you switch it
 - In English, a long file name in the compare header no longer pushes out the button, and labels in a narrow preview diff bar no longer wrap onto two lines
-- The notation check dictionary now separates terms with "," (or a tab) instead of "→", so → and = can be part of a term, and a 3rd column can hold a note. Existing "wrong → right" lines are converted to "wrong,right" at startup
+- The writing check dictionary now separates terms with "," (or a tab) instead of "→", so → and = can be part of a term, and a 3rd column can hold a note. Existing "wrong → right" lines are converted to "wrong,right" at startup
 
 ### 1.15.2 (December 2026)
 
@@ -605,7 +655,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 - In English, the screen tour and guide samples (documents, GitLab history, search results) are now in English too
 - The "N open" count in the comment list moved from the heading to next to the filter, so the heading is no longer cut off
 - The English README and its diagrams are now in English
-- Find in folder and folder compare now read several files at once, which is much faster on shared folders. [Cancel] still stops right away
+- Find in folder and folder compare now read several files at once, which is much faster on shared folders. [Stop] still stops right away
 - Notifications now follow the Fluent 2 toast layout, with the body text easier to read
 - The guide's Shortcuts page now uses two columns so descriptions no longer wrap every few words, and the FAQ cards no longer leave large gaps
 - Fixed the overlapping table picture and the icons that broke lines on the guide's Comment page
@@ -619,7 +669,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ### 1.14.4 (December 2026)
 
-- Added **Create template** for the glossary. ［テンプレート作成…］ (Create template) in ［設定］ (Settings) → ［表記チェック］ (Notation check), or ［ツール］ (Tools) → ［用語集のテンプレート作成…］ (Create glossary template), saves a CSV with the headings and sample rows and uses it as the glossary right away
+- Added **Create template** for the glossary. ［テンプレート作成…］ (Create template) in ［設定］ (Settings) → ［表記チェック］ (Writing check), or ［ツール］ (Tools) → ［用語集のテンプレート作成…］ (Create glossary template), saves a CSV with the headings and sample rows and uses it as the glossary right away
 - Requests to GitLab are now sent one at a time by default instead of three. This is the lightest on the server. To make it faster, raise it to 3 with the slider in ［設定］ (Settings) → ［サーバーデータ］ (Server data)
 
 ### 1.14.3 (December 2026)
@@ -634,7 +684,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 - The branch list is fetched all at once without paging, even with hundreds of branches. Once received, folders open without any request
 - Up to 3 requests are now sent to GitLab at once across the whole app. Both sides of a comparison are read at the same time, so comparisons open faster
 - Lists received with Git can now be read by several operations at once
-- Removed the duplicate "loading" text at the top right of the GitLab screen. Progress and Cancel are shown at the bottom
+- Removed the duplicate "loading" text at the top right of the GitLab screen. Progress and Stop are shown at the bottom
 - Shortened the GitLab connection settings text
 
 ### 1.14.1 (December 2026)
@@ -647,18 +697,18 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ### 1.14.0 (December 2026)
 
-- The notation check now finds **mixed writing styles** (です・ます / だ・である) and **hard-to-read sentences** (long sentences, many commas, double negatives)
+- The writing check now finds **mixed writing styles** (です・ます / だ・である) and **hard-to-read sentences** (long sentences, many commas, double negatives)
 - Load your organization's **glossary (CSV)** to report wording other than the agreed terms. The dictionary also accepts "wrong[Tab]right" pasted from a table
 
 ### 1.13.0 (December 2026)
 
-- Added **search in folder**. ［検索］ (Search) in the left pane (`Ctrl+Shift+F`) finds text in the md files of a folder and opens the place you click
-- The notation check now also finds **broken links and images**, where the file or heading does not exist
-- Added the **three-way comparison**. It shows the original, mine and theirs side by side and colors who changed what. Choose a side for each conflict and save the merge result
+- Added **search in folder**. ［検索］ (Find) in the left pane (`Ctrl+Shift+F`) finds text in the md files of a folder and opens the place you click
+- The writing check now also finds **broken links and images**, where the file or heading does not exist
+- Added the **3-way compare**. It shows the original, mine and theirs side by side and colors who changed what. Choose a side for each conflict and save the merge result
 
 ### 1.12.0 (December 2026)
 
-- Added the **notation check**. It finds inconsistent spellings, full-width letters and digits, half-width katakana, mixed punctuation and dictionary terms, and jumps to the text when clicked. You can also add them as comments in one go
+- Added the **writing check**. It finds inconsistent spellings, full-width letters and digits, half-width katakana, mixed punctuation and dictionary terms, and jumps to the text when clicked. You can also add them as comments in one go
 
 ### 1.11.0 (December 2026)
 
@@ -672,18 +722,18 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 - Lists opened from the menu bar or toolbar now stay open when you tick an item, so you can tick several in a row
 - These lists now close when the pointer leaves them
-- Fixed the compare button in ［左右個別指定］ (Choose each side) being out of view until you scrolled when the history was long. It now also stays visible at the bottom in small windows
+- Fixed the compare button in ［左右個別指定］ (Per-side selection) being out of view until you scrolled when the history was long. It now also stays visible at the bottom in small windows
 
 ### 1.9.0 (December 2026)
 
 - GitLab folder compare now uses Git to compare everything at once, including the files inside one-sided folders. There is no need to press ［ファイルを表示］ (Show files) and wait
-- Folder compare now opens all folder levels from the start, and double-clicking a folder opens or closes it. To compare one folder only, right-click → ［このフォルダだけを比較］ (Compare this folder only)
+- Folder compare now opens all folder levels from the start, and double-clicking a folder opens or closes it. To compare one folder only, right-click → ［このフォルダだけを比較］ (Compare only this folder)
 - Folder compare now looks more like WinMerge. The result filters moved to ［表示］ (View) on the toolbar and menu, together with tree view, expanding subfolders and empty folders
 - Folder and file icons in folder compare have a mark at the bottom left for identical, different and so on. The number of items is shown at the bottom
 - Comparing local folders now also lists the files inside one-sided folders
 - The CSV also includes files in closed folders
 - The folder box is now a full-width address bar. For deep folders, the end of the path stays visible
-- In ［左右個別指定］ (Choose each side), added ［右へ］［左へ］ to copy the branch or the file to the other side, and ［すべて右へ］［すべて左へ］ to copy everything
+- In ［左右個別指定］ (Per-side selection), added ［右へ］［左へ］ to copy the branch or the file to the other side, and ［すべて右へ］［すべて左へ］ to copy everything
 - Narrowing to a folder or going back up no longer asks GitLab for the latest commit of each branch again
 
 ### 1.8.1 (December 2026)
@@ -691,7 +741,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 - Fixed Git being skipped with "ファイルが多すぎる" (Too many files) in repositories with more than 300,000 files and folders. Git is now used for folder compare, merge requests, one-sided folders and file lists alike
 - Opening a folder with more than 100 items also uses Git
 - Merge requests that copy or delete whole folders open much faster. Even 100,000 files take only a few requests to GitLab
-- Git is now also used for merge requests with more than 500 changed files, and for ［サブフォルダも検索］ (Search subfolders) in ［左右個別指定］
+- Git is now also used for merge requests with more than 500 changed files, and for ［サブフォルダも検索］ (Include subfolders) in ［左右個別指定］
 - The changed-file list scrolls to the end even with 100,000 files
 - Fixed an error when pressing ［ファイルを表示］ (Show files) on a folder with about 100,000 files in folder compare
 - When Git cannot be used, the reason now appears first in the progress display
@@ -707,17 +757,17 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 - Stopped WebView2, a Windows component, from fetching your account name and photo from a Microsoft server while the app is running
 - A GitLab project can be chosen from ［一覧］ (List)
-- In ［左右個別指定］ (Choose each side) of GitLab, each side has its own ［基準］ (Base) branch. If the file does not exist in the chosen branch, a message says so
+- In ［左右個別指定］ (Per-side selection) of GitLab, each side has its own ［基準］ (Base) branch. If the file does not exist in the chosen branch, a message says so
 - In the branch graph, each feature branch has its own color, and all colors are softer
-- Folder compare is faster. Comparing 50,000 local files takes about half the time, with progress and ［中止］ (Cancel). In GitLab, folders with the same contents are not fetched again
+- Folder compare is faster. Comparing 50,000 local files takes about half the time, with progress and ［中止］ (Stop). In GitLab, folders with the same contents are not fetched again
 - When opening a GitLab project, the file list appears without waiting for the branch list. Any GitLab fetch can be canceled at once
 - Fixed `F5` doing nothing in the GitLab view. It now fetches again, the same as ［更新］ (Refresh)
 - Notifications appear at the bottom right with a close button, and confirmation dialogs are easier to read
 - Fixed disabled blue buttons looking clickable
 - The screen tour has chapter buttons to jump to the part you want
-- Added "このブランチのみ" (This branch only) to the file history and ［左右個別指定］ (Choose each side) of GitLab, to leave out the changes made on main even after merging main into the branch. It is on by default; clear it to see the whole history as before
-- In ［左右個別指定］ (Choose each side) of GitLab, the button for choosing a folder is easier to find, and ［選択］ (Choose) in the list picks a folder without opening it
-- In ［左右個別指定］ (Choose each side) of GitLab, you can choose a branch and a folder on each side and compare the folders, even when the two folders are different
+- Added "このブランチのみ" (This branch only) to the file history and ［左右個別指定］ (Per-side selection) of GitLab, to leave out the changes made on main even after merging main into the branch. It is on by default; clear it to see the whole history as before
+- In ［左右個別指定］ (Per-side selection) of GitLab, the button for choosing a folder is easier to find, and ［選択］ (Select) in the list picks a folder without opening it
+- In ［左右個別指定］ (Per-side selection) of GitLab, you can choose a branch and a folder on each side and compare the folders, even when the two folders are different
 - After choosing a merge request, click its title to open the merge request page of GitLab in the browser
 - Fixed the selection being invisible on changed lines in the text compare
 - For merge requests over GitLab's diff limit, GitLab is no longer asked to compute the diff; changed folders are checked from the start, so large merge requests open faster
@@ -727,12 +777,12 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 - Lists of changed files and folders for merge requests you have opened are saved on your PC, so they open at once next time without asking GitLab. Damaged entries are fetched again automatically, and the cache can be cleared in ［設定］ (Settings) → ［一般］ (General)
 - The notice for merge requests over GitLab's diff limit now makes clear that the limit can be the number of lines or the size, not only the number of files
 - When choosing a merge request with many changes, the previous one no longer stays on screen until loading finishes. It is selected at once and the right side shows that it is loading
-- Fixed the whole text in a Mermaid box (such as a note) turning red when a line was added; only the changed characters are marked. In the strike-through view, removed characters are also shown in the diagram with a strike-through
+- Fixed the whole text in a Mermaid box (such as a note) turning red when a line was added; only the changed characters are marked. In the redline view, removed characters are also shown in the diagram with a strike-through
 - A comparison that includes a non-Markdown file opens with the preview diff at the bottom closed. Open it with the button or `Ctrl+J`
 - The difference in a comparison can be exported as a patch (the same format as `git diff`), for any file type including Shift_JIS files. In a local folder comparison, the differences of the shown files can be exported together as one patch
 - Added beta features to ［設定］ (Settings) → ［patch］: rename detection, binary contents and line-ending-only differences. They are off by default
 - Added "選択中のブランチのみ" (Selected branch only) to the branch graph, to show only the commits in the current branch
-- Column widths in folder compare and in the commit lists of ［左右個別指定］ (Choose each side) can also be changed by dragging the right edge of a column header
+- Column widths in folder compare and in the commit lists of ［左右個別指定］ (Per-side selection) can also be changed by dragging the right edge of a column header
 - The merge request list shows the number of comments on each MR. The count comes with the list, so no extra requests are made
 - In a merge request's changed-file list, drag the right edge of a column header to change the column width
 
@@ -790,13 +840,13 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 - Fewer and faster requests to GitLab. Connections are reused and lists are paged through once each in a lighter way
 - In Choose each side, files are now chosen by browsing folders. The list for the whole branch is fetched only when ［サブフォルダも探す］ (Search subfolders too) is clicked
 - For merge requests with more than 1,000 changes, only folders whose contents changed are read to find every file
-- ［中止］ (Cancel) now works at once. A cancelled fetch no longer starts running in the background when another fetch begins
+- ［中止］ (Stop) now works at once. A cancelled fetch no longer starts running in the background when another fetch begins
 - Reworded the term 版 (version) to コミット (commit) and similar
 - GitLab requests that take 3 seconds or more are now recorded in the error log
 
 ### 1.1.0 (December 2026)
 
-- In split view of a single file, the source and preview now scroll together. The pop-up follows the source position too
+- In split view of a single file, the source and preview now scroll together. The pop-out follows the source position too
 - The start screen is laid out to fit the window without scrolling
 - How to use (F1) now explains with short sentences and pictures
 - Shorter descriptions in Settings, and picture cards for options that choose a look

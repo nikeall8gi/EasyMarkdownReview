@@ -270,7 +270,7 @@
       </div>
       <!-- 未対応の数は見出しではなくここに出す（見出しのタブの名前を縮めないため） -->
       <div class="strow">
-        <label class="all" title={tl('表示中のコメントをすべて選択（Ctrl+A）')}>
+        <label class="all" title={tl('表示中のコメントをすべて選択 (Ctrl+A)')}>
           <input type="checkbox" checked={allPicked} indeterminate={sel.length > 0 && !allPicked} disabled={!ids.length} onchange={pickAll} />{tl('全選択')}
         </label>
         <select class="select small" bind:value={filterStatus} aria-label={tl('状態で絞り込み')}>

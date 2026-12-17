@@ -7,6 +7,9 @@ use std::time::{Duration, Instant};
 
 /// 自動で待つ長さの上限。これより長く待つよう言われたら、待たずに知らせる（画面を長く止めない）
 pub const MAX_WAIT: Duration = Duration::from_secs(60);
+/// 止めておく長さの上限。サーバーがもっと長く言っても、ここまでで一度送り直す
+/// （アプリを閉じるまで通信できなくならないように。止めている間は送らないので、サーバーの負担は増えない）
+pub const MAX_PAUSE: Duration = Duration::from_secs(15 * 60);
 /// 混んでいると言われたときに、送り直す回数
 pub const RETRIES: u32 = 2;
 
@@ -32,7 +35,7 @@ pub fn is_busy_text(err: &str) -> bool {
 pub fn delay(retry_after: Option<&str>, tries: u32) -> Duration {
     retry_after
         .and_then(|v| v.trim().parse::<u64>().ok())
-        .map(|s| Duration::from_secs(s.clamp(1, 24 * 3600)))
+        .map(|s| Duration::from_secs(s.clamp(1, MAX_PAUSE.as_secs())))
         .unwrap_or(Duration::from_secs(if tries == 0 { 10 } else { 30 }))
 }
 
@@ -103,6 +106,8 @@ mod tests {
         assert_eq!(delay(Some("3"), 0), Duration::from_secs(3));
         assert_eq!(delay(Some(" 0 "), 0), Duration::from_secs(1));
         assert_eq!(delay(None, 0), Duration::from_secs(10));
+        // 長すぎる指示は 15 分まで
+        assert_eq!(delay(Some("86400"), 0), MAX_PAUSE);
         assert_eq!(delay(Some("Wed, 21 Oct 2026 07:28:00 GMT"), 1), Duration::from_secs(30));
     }
 

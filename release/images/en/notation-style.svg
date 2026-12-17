@@ -23,13 +23,13 @@
   <text x="44" y="84" class="b">Avoid</text><text x="172" y="84" class="b">Use</text><text x="290" y="84" class="b">Note</text>
   <line x1="34" y1="92" x2="414" y2="92" stroke="#d1d1d1"/>
   <g class="s">
-    <text x="44" y="116">log in, log on</text><text x="172" y="116">sign in</text><text x="290" y="116">Match the screen</text>
-    <text x="44" y="144">below-mentioned</text><text x="172" y="144">following</text>
+    <text x="44" y="116">log in</text><text x="172" y="116">sign in</text><text x="290" y="116">Match the screen</text>
+    <text x="44" y="144">log on</text><text x="172" y="144">sign in</text>
     <text x="44" y="172">application form</text><text x="172" y="172">request form</text><text x="290" y="172">From FY2026</text>
   </g>
   <line x1="164" y1="66" x2="164" y2="186" stroke="#e0e0e0"/>
   <line x1="282" y1="66" x2="282" y2="186" stroke="#e0e0e0"/>
-  <text x="40" y="208" class="xs">Excel CSV is fine · separate wordings to avoid with “、”</text>
+  <text x="40" y="208" class="xs">Excel CSV is fine · separate columns with “,” or a tab · one pair per row</text>
 
   <path d="M430 124 C 470 124, 480 96, 512 96" fill="none" stroke="#0f6cbd" stroke-width="2" marker-end="url(#ar)"/>
 

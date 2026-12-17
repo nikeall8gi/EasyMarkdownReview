@@ -24,7 +24,23 @@
   let localMode = $state<'side' | 'inline' | 'new' | null>(null);
   let zoom = $state(100);
   let selected = $state<string | null>(null);
-  let dialog = $state<CommentAnchor | null>(null);
+  /**
+   * 入力中のコメント。開いたときの文書（タブ）と選択肢を覚えておき、
+   * 入力中に本体で別のタブへ切り替えても、入力を消さず・別の文書に付けない
+   */
+  let dialog = $state<{
+    anchor: CommentAnchor;
+    tabId: string;
+    file: string;
+    categories: PopupState['categories'];
+    userName: string;
+    authors: string[];
+    extraCategories: string[];
+  } | null>(null);
+  function openDialog(a: CommentAnchor) {
+    if (!st?.tabId) return;
+    dialog = { anchor: a, tabId: st.tabId, file: basename(fileOf(a)), categories: $state.snapshot(st.categories), userName: st.userName, authors: [...st.authors], extraCategories: [...st.extraCategories] };
+  }
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   let findOpen = $state(false);
   let findbar = $state<FindDialog | null>(null);
@@ -99,7 +115,7 @@
 
   function commentHere() {
     const a = app.controller()?.commentAtCursor?.();
-    if (a && st?.tabId) dialog = a;
+    if (a) openDialog(a);
   }
 
   function onWheel(e: WheelEvent) {
@@ -114,11 +130,16 @@
       const m = ev.data;
       if (m.type === 'state') {
         if (st?.tabId !== m.state.tabId) localMode = null;
-        st = m.state;
+        st = keepSame(st, m.state);
       } else if (m.type === 'select') selected = m.id;
       else if (m.type === 'follow' && m.tabId === st?.tabId) follow = { left: m.left, right: m.right };
     };
     send({ type: 'hello' });
+    // ポップアップには辞書の欄が無いので、［辞書に追加…］は本体のウィンドウで開く
+    app.openDictionary = (from?: string) => {
+      send({ type: 'openDictionary', text: from ?? '' });
+      app.toast(tl('本体のウィンドウで辞書を開きました'), 'info', 2500);
+    };
     const bye = () => send({ type: 'bye' });
     window.addEventListener('beforeunload', bye);
     window.addEventListener('wheel', onWheel, { passive: false });
@@ -132,6 +153,19 @@
       bc.close();
     };
   });
+
+  /**
+   * 本体の変更のたびに全体を描き直さないよう、中身の変わっていない部分は前のものを使い続ける
+   * （プレビューは文書・コメント・表示の設定が変わったときだけ描き直す）
+   */
+  function keepSame(prev: PopupState | null, next: PopupState): PopupState {
+    if (!prev || prev.tabId !== next.tabId) return next;
+    const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+    for (const k of ['left', 'right', 'single', 'comments', 'opts'] as const) {
+      if (same(prev[k], next[k])) (next as unknown as Record<string, unknown>)[k] = prev[k];
+    }
+    return next;
+  }
 
   const fileOf = (a: CommentAnchor) => (a.side === 'left' ? st?.left?.path : a.side === 'right' ? st?.right?.path : st?.single?.path) ?? '';
 </script>
@@ -152,9 +186,9 @@
         <input type="checkbox" bind:checked={diffOnly} />{tl('差分箇所のみ')}
       </label>
       <div class="nav">
-        <button class="btn subtle icon small" title={tl('前の変更 (Alt+↑)')} onclick={() => app.controller()?.prev()}><Icon name="up" size={16} /></button>
-        <span class="cnt">{counts.total ? `${counts.index >= 0 ? counts.index + 1 : '-'} / ${counts.total}` : tl('変更なし')}</span>
-        <button class="btn subtle icon small" title={tl('次の変更 (Alt+↓)')} onclick={() => app.controller()?.next()}><Icon name="down" size={16} /></button>
+        <button class="btn subtle icon small" title={tl('前の差分 (Alt+↑)')} onclick={() => app.controller()?.prev()}><Icon name="up" size={16} /></button>
+        <span class="cnt">{counts.total ? `${counts.index >= 0 ? counts.index + 1 : '-'} / ${counts.total}` : tl('差分なし')}</span>
+        <button class="btn subtle icon small" title={tl('次の差分 (Alt+↓)')} onclick={() => app.controller()?.next()}><Icon name="down" size={16} /></button>
       </div>
     {/if}
     <span class="sp"></span>
@@ -181,7 +215,7 @@
           comments={st.comments}
           selectedCommentId={selected}
           {opts}
-          onAddComment={(a) => (dialog = a)}
+          onAddComment={openDialog}
           onSelectComment={(id) => {
             selected = id;
             if (st?.tabId) send({ type: 'selectComment', tabId: st.tabId, id });
@@ -204,17 +238,17 @@
   </main>
 </div>
 
-{#if dialog && st?.tabId}
-  {@const a = dialog}
+{#if dialog}
+  {@const d = dialog}
   <CommentDialog
-    anchor={a}
+    anchor={d.anchor}
     editing={null}
-    categories={st.categories}
-    author={st.userName}
-    authors={st.authors}
-    extraCategories={st.extraCategories}
-    fileLabel={basename(fileOf(a))}
-    onSave={(input) => st?.tabId && send({ type: 'addComment', tabId: st.tabId, anchor: $state.snapshot(a), ...input })}
+    categories={d.categories}
+    author={d.userName}
+    authors={d.authors}
+    extraCategories={d.extraCategories}
+    fileLabel={d.file}
+    onSave={(input) => send({ type: 'addComment', tabId: d.tabId, anchor: $state.snapshot(d.anchor), ...input })}
     onClose={() => (dialog = null)}
   />
 {/if}

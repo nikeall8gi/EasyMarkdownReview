@@ -105,7 +105,7 @@
       icon: 'windows',
       items: [
         [tl('エクスプローラーの右クリックに出てきません'), tl('設定 →「Windows 連携」で追加、Windows 11 は「その他のオプションを確認」の中')],
-        [tl('タスクバーにピン留めできません'), tl('起動中のタスクバーのアイコンを右クリック →「タスクバーにピン留めする」')],
+        [tl('タスクバーにピン留めできません'), tl('スタートメニューの「EasyMarkdownReview」を右クリック →［タスクバーにピン留めする］')],
       ],
     },
     {
@@ -262,7 +262,7 @@
           <div class="col l"><span class="ttl"><span class="dot">①</span>{tl('フォルダツリー')}</span><span>{tl('ダブルクリックで開く')}</span></div>
           <div class="col c">
             <span class="ttl"><span class="dot">②</span>{tl('比較・プレビュー')}</span>
-            <div class="cstack"><span class="cbox">{tl('上：テキスト比較')}</span><span class="cbox pv">{tl('下：プレビュー差分（Ctrl+J）')}</span></div>
+            <div class="cstack"><span class="cbox">{tl('上：テキスト比較')}</span><span class="cbox pv">{tl('下：プレビュー差分 (Ctrl+J)')}</span></div>
           </div>
           <div class="col r"><span class="ttl"><span class="dot">③</span>{tl('コメント一覧')}</span><span>{tl('クリックで該当箇所へ')}</span></div>
         </div>

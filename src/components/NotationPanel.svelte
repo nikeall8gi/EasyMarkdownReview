@@ -5,7 +5,7 @@
    * リンクと画像の切れ（ファイル・見出しが見つからない）も同じ一覧に出す（PC の中のファイルがあるかを見るだけ）。
    * 文体の混在・読みにくい文（長い文・読点の多い文・二重否定）・用語集（CSV）の言い換えも出す。
    */
-  import { api, dirname, isVirtualPath, resolvePath } from '../lib/api';
+  import { api, dirname, isVirtualPath, resolveLocalPath } from '../lib/api';
   import { app, type DocTab } from '../lib/state/app.svelte';
   import { checkLinks, LINK_NOTE } from '../lib/linkCheck';
   import { checkNotation, isSentenceKind, KIND_LABEL, notationCommentBody, snippet, type NotationHit, type NotationIssue, type NotationOptions } from '../lib/notation';
@@ -59,7 +59,7 @@
       linkIssues = [];
       return;
     }
-    const io = isVirtualPath(path) || !path ? null : { pathKind: api.pathKind, readText: (p: string) => api.readTextFile(p).then((d) => d.text), resolve: (rel: string) => resolvePath(dirname(path), rel) };
+    const io = isVirtualPath(path) || !path ? null : { pathKind: api.pathKind, readText: (p: string) => api.readTextFile(p).then((d) => d.text), resolve: (rel: string) => resolveLocalPath(dirname(path), rel) };
     const id = setTimeout(() => {
       void checkLinks(t, io).then((r) => {
         if (my === linkSeq) linkIssues = r;

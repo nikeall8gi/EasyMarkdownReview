@@ -108,10 +108,10 @@
       app.toast(String(e), 'error');
     }
   }
-  const saveNow = () => void api.saveSettings($state.snapshot(app.settings)).catch(() => {});
+  const saveNow = () => void app.saveSettingsNow();
   async function setCache(on: boolean) {
     s.gitlabCache = on;
-    await api.saveSettings($state.snapshot(app.settings)).catch(() => {});
+    await app.saveSettingsNow();
   }
 
   /** 分類のページを切り替える（1 ページに 1 分類だけを表示） */
@@ -353,7 +353,7 @@
             async (v) => {
               s.memoryMode = v as typeof s.memoryMode;
               // すぐ保存して、実際に有効になったモードを表示し直す
-              await api.saveSettings($state.snapshot(app.settings)).catch(() => {});
+              await app.saveSettingsNow();
               info = await api.appInfo().catch(() => info);
             },
             tl('メモリ'),
@@ -585,7 +585,7 @@
           {@render cards(
             [
               { v: 'text', art: 'view-text', label: tl('テキストのみ') },
-              { v: 'side', art: 'view-side', label: tl('＋プレビュー並列') },
+              { v: 'side', art: 'view-side', label: tl('＋プレビュー並列（既定）') },
               { v: 'inline', art: 'view-inline', label: tl('＋見え消し') },
             ],
             s.defaultCompareView,
@@ -713,7 +713,7 @@
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>{tl('右クリックで開いたとき')}</strong><span>{tl('「プレビュー」「比較」で開く先（右側待ちの比較は今のウィンドウ）')}</span></div>
+          <div class="lbl"><strong>{tl('右クリックで開いたとき')}</strong><span>{tl('「プレビューで開く」「比較」で開く先（右側待ちの比較は今のウィンドウ）')}</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.shellOpenWindow} onchange={save} aria-label={tl('右クリックで開いたとき')}>
               <option value="new">{tl('新しいウィンドウ')}</option>

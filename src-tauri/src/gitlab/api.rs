@@ -340,20 +340,25 @@ pub fn doc_path(project: &str, sha: &str, file_path: &str) -> String {
     format!("gitlab:{}:{}:{}", sha, project, file_path)
 }
 
+/// ハッシュの先頭 8 文字（文字の境界で切る）
+fn short_sha(sha: &str) -> String {
+    sha.chars().take(8).collect()
+}
+
 /// 画面用の表示名: `ファイル名@短いハッシュ`
 pub fn doc_name(sha: &str, file_path: &str) -> String {
     let name = file_path.rsplit('/').next().unwrap_or(file_path);
     if sha == NULL_SHA {
         return format!("{}（なし）", name);
     }
-    format!("{}@{}", name, &sha[..sha.len().min(8)])
+    format!("{}@{}", name, short_sha(sha))
 }
 
 /// その版にファイルが無いときの説明
 pub fn not_in_version(sha: &str, file_path: &str) -> String {
     format!(
         "このコミット（{}）に「{}」はありません。このコミットで削除・名前変更されたか、このファイルを含まないブランチのコミットです",
-        &sha[..sha.len().min(8)],
+        short_sha(sha),
         file_path
     )
 }
@@ -1829,6 +1834,9 @@ mod tests {
         assert_eq!(doc_path("g/r", sha, "docs/a.md"), format!("gitlab:{}:g/r:docs/a.md", sha));
         assert_eq!(doc_name(sha, "docs/a.md"), "a.md@01234567");
         assert_eq!(doc_name(NULL_SHA, "docs/a.md"), "a.md（なし）");
+        // 16 進でない値・多バイト文字でも落ちない
+        assert_eq!(doc_name("ああああああああああ", "a.md"), "a.md@ああああああああ");
+        assert!(not_in_version("é1234567890", "a.md").contains("é1234567"));
     }
 
     #[test]

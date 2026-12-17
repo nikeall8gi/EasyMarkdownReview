@@ -6,7 +6,7 @@
    * - 衝突ごとに使う側を選び、マージ結果を保存・コピーできる（選んでいない衝突は Git と同じ印を入れる）
    * - 変わっていない所は前後 3 行を残して畳む（大きな文書でも軽く）
    */
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api, dirname, displayPath, isVirtualPath } from '../lib/api';
   import { app, MERGE3_LABEL, type DocState, type Merge3Side, type Merge3Tab, type ViewController } from '../lib/state/app.svelte';
   import { normalizeLine } from '../lib/diff/lineDiff';
@@ -32,6 +32,18 @@
   const counts = $derived(merge3Counts(chunks));
   const conflicts = $derived(chunks.flatMap((c, i) => (c.kind === 'conflict' ? [i] : [])));
   const unresolved = $derived(conflicts.filter((i) => !tab.picks[i]).length);
+  // 比べ方（空白・大文字小文字の無視）を変えて、まとまりの分け方が変わったら、衝突の選択を外して知らせる
+  // （選択はまとまりの番号で覚えているので、そのままだと別の箇所に付いてしまう）
+  $effect(() => {
+    const layout = chunks.map((c) => `${c.kind}:${c.base}:${c.mine}:${c.theirs}`).join(';');
+    untrack(() => {
+      if (tab.pickLayout !== undefined && tab.pickLayout !== layout && Object.keys(tab.picks).length) {
+        tab.picks = {};
+        app.toast(tl('比べ方が変わったため、衝突の選択を外しました'), 'warning', 5000);
+      }
+      if (ready) tab.pickLayout = layout;
+    });
+  });
   /** 畳んだ所のうち、開いたもの（まとまりの番号） */
   let opened = $state<Record<number, boolean>>({});
 

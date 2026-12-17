@@ -22,6 +22,7 @@ import type {
   IntegrationStatus,
   LaunchRequest,
   NetworkStatus,
+  ReviewComment,
   ReviewData,
   SearchOptions,
   SearchResult,
@@ -71,6 +72,8 @@ export const api = {
     invoke<number>('write_text_file', { path, text, encoding, bom, eol }),
   listDir: (path: string, showAll: boolean) => invoke<DirEntryInfo[]>('list_dir', { path, showAll }),
   pathKind: (path: string) => invoke<'dir' | 'file' | 'none'>('path_kind', { path }),
+  /** ファイルの更新日時（ミリ秒。無ければ 0） */
+  fileModified: (path: string) => invoke<number>('file_modified', { path }),
   compareFolders: (left: string, right: string, options: FolderCompareOptions, op: number, onProgress?: (p: LoadProgress) => void) =>
     invoke<FolderCompareResult>('compare_folders', { left, right, options, op, onProgress: progressChannel(onProgress) }),
   /** フォルダの中を全文検索する（PC の中を読むだけ。op で中止できる：gitlabCancel(op)） */
@@ -80,11 +83,15 @@ export const api = {
   /** 用語集（CSV）の中身。プレビューの画像の許可は広げない */
   readGlossary: (path: string) => invoke<string>('read_glossary', { path }),
   loadSettings: () => invoke<Record<string, unknown>>('load_settings'),
-  saveSettings: (settings: unknown) => invoke<void>('save_settings', { settings }),
+  /** 変えた項目だけを保存する（ほかのウィンドウで変えた項目は消さない）。保存後の設定を返す */
+  updateSettings: (patch: Record<string, unknown>) => invoke<Record<string, unknown>>('update_settings', { patch }),
+  /** 壊れていて読めなかった保存ファイルの知らせ */
+  takeStoreWarnings: () => invoke<string[]>('take_store_warnings'),
   defaultUserName: () => invoke<string>('default_user_name'),
   loadReview: (key: string) => invoke<Partial<ReviewData>>('load_review', { key }),
   listReviews: () => invoke<Partial<ReviewData>[]>('list_reviews'),
-  saveReview: (key: string, data: ReviewData) => invoke<void>('save_review', { key, data }),
+  /** コメントの変更（足した・変えたもの、消したもの）だけを保存する。保存後の一覧（ほかのウィンドウの分も入る）を返す */
+  mergeReview: (key: string, upserts: ReviewComment[], deletes: string[]) => invoke<ReviewComment[]>('merge_review', { key, upserts, deletes }),
   exportMarkdown: (defaultName: string, content: string, defaultDir: string | null = null) => invoke<string | null>('export_markdown', { defaultName, content, defaultDir }),
   /** CSV を保存する（保存先は Rust 側のダイアログで選ぶ。キャンセルなら null） */
   exportCsv: (defaultName: string, content: string, title: string | null = null) => invoke<string | null>('export_csv', { defaultName, content, title }),
@@ -232,7 +239,39 @@ export function basename(path: string): string {
   return i >= 0 ? path.slice(i + 1) : path;
 }
 
-/** 相対パスを文書フォルダ基準で絶対パスにする（Windows 区切り） */
+/**
+ * UNC パス（\\server\share\…）なら「\\server\share」を小文字で返す。UNC でなければ null。
+ * \\?\ や \\.\ で始まるデバイス パスは、どこへつながるか分からないので '?' を返す
+ */
+export function uncShare(path: string): string | null {
+  const p = path.replace(/\//g, '\\');
+  if (!p.startsWith('\\\\')) return null;
+  if (/^\\\\[?.]\\/.test(p)) return '?';
+  const m = /^\\\\([^\\]+)\\([^\\]+)/.exec(p);
+  return m ? `\\\\${m[1]}\\${m[2]}`.toLowerCase() : '?';
+}
+
+/**
+ * 文書のフォルダ（baseDir）から見て、そのパスを読みに行ってよいか。
+ * UNC パスは Windows がそのサーバーへ自動で接続し、サインイン情報まで送るため、
+ * 文書自身が同じサーバーの同じ共有にあるときだけ許す
+ */
+export function pathAllowedFrom(baseDir: string, path: string): boolean {
+  const s = uncShare(path);
+  if (s === null) return true;
+  return s !== '?' && uncShare(baseDir) === s;
+}
+
+/**
+ * 相対パスを文書フォルダ基準で絶対パスにする（Windows 区切り）。
+ * 別のサーバーの共有を指すときは null（接続しない）
+ */
+export function resolveLocalPath(baseDir: string, rel: string): string | null {
+  const p = resolvePath(baseDir, rel);
+  return pathAllowedFrom(baseDir, p) ? p : null;
+}
+
+/** 相対パスを文書フォルダ基準で絶対パスにする（Windows 区切り）。UNC かどうかは resolveLocalPath で確かめる */
 export function resolvePath(baseDir: string, rel: string): string {
   let r = rel.replace(/\//g, '\\');
   try {
@@ -241,12 +280,38 @@ export function resolvePath(baseDir: string, rel: string): string {
     /* noop */
   }
   if (/^[a-zA-Z]:\\/.test(r) || r.startsWith('\\\\')) return r;
-  const parts = baseDir.replace(/\//g, '\\').split('\\').filter((p, i) => p !== '' || i === 0);
+  const base = baseDir.replace(/\//g, '\\');
+  // 先頭（ドライブ「C:」や UNC の「\\server\share」）より上へは戻らない
+  const unc = /^\\\\[^\\]+\\[^\\]+/.exec(base);
+  const head = unc ? unc[0] : '';
+  const parts = (unc ? base.slice(head.length) : base).split('\\').filter((p, i) => p !== '' || (!unc && i === 0));
+  const min = unc ? 0 : 1;
   for (const seg of r.split('\\')) {
     if (seg === '' || seg === '.') continue;
     if (seg === '..') {
-      if (parts.length > 1) parts.pop();
+      if (parts.length > min) parts.pop();
     } else parts.push(seg);
   }
-  return parts.join('\\');
+  return unc ? [head, ...parts].join('\\') : parts.join('\\');
+}
+
+/**
+ * プレビューのローカル画像の解決（文書のパスごと）。
+ * GitLab の文書・ツアー用サンプルは画像を取得しない。ほかのサーバーの共有（UNC）も読まない
+ */
+export function imageResolver(docPath: string): (src: string) => string | null {
+  const base = dirname(docPath);
+  const virtual = isVirtualPath(docPath);
+  return (src: string): string | null => {
+    if (virtual) return null;
+    let p = src.trim();
+    if (/^file:/i.test(p)) {
+      // file://host/… は UNC（\\host\…）、file:///C:/… はローカル
+      const rest = p.slice(5);
+      p = /^[\\/]{2}(?![\\/])/.test(rest) ? '\\\\' + rest.slice(2) : rest.replace(/^[\\/]+/, '');
+    } else if (/^[a-z][a-z0-9+.-]*:/i.test(p) && !/^[a-z]:[\\/]/i.test(p)) return null;
+    p = p.split('#')[0].split('?')[0];
+    const abs = resolveLocalPath(base, p);
+    return abs === null ? null : localFileUrl(abs);
+  };
 }

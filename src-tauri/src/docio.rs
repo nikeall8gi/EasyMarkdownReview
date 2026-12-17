@@ -125,6 +125,11 @@ pub fn encode_raw(text: &str, encoding: &str, bom: bool) -> Result<Vec<u8>, Stri
     Ok(out)
 }
 
+/// ファイルの更新日時（ミリ秒。無ければ 0）
+pub fn file_modified(path: &Path) -> u64 {
+    fs::metadata(path).map(|m| modified_ms(&m)).unwrap_or(0)
+}
+
 fn modified_ms(meta: &fs::Metadata) -> u64 {
     meta.modified()
         .ok()

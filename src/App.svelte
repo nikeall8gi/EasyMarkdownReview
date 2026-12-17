@@ -406,7 +406,7 @@
     window.addEventListener('emr-net-blocked', onBlocked);
     window.addEventListener('emr-open-external', onOpenExternal);
     window.addEventListener('wheel', onWheel, { passive: false });
-    const onUnload = () => app.flushAll();
+    const onUnload = () => void app.flushAll();
     window.addEventListener('beforeunload', onUnload);
 
     bc = new BroadcastChannel(POPUP_CHANNEL);
@@ -416,9 +416,13 @@
         app.popupOpen = true;
         postState();
       } else if (m.type === 'bye') app.popupOpen = false;
-      else if (m.type === 'addComment') app.saveComment(m.tabId, m.anchor, { category: m.category, author: m.author, body: m.body }, null);
+      else if (m.type === 'addComment') {
+        if (!app.tabs.some((t) => t.id === m.tabId)) app.toast(tl('コメントを付ける文書のタブが閉じられています'), 'warning', 6000);
+        else app.saveComment(m.tabId, m.anchor, { category: m.category, author: m.author, body: m.body }, null);
+      }
       else if (m.type === 'selectComment') app.selectedCommentId = m.id;
       else if (m.type === 'openLocal') app.openPreview(m.path);
+      else if (m.type === 'openDictionary') app.openDictionary(m.text);
       else if (m.type === 'wide') app.update('previewWide', m.wide);
       // ポップアップでスクロールしたら、メインの差分ビュー（と下のプレビュー差分）を同じ箇所へ
       else if (m.type === 'scroll' && m.tabId === app.activeId) app.controllers.get(m.tabId)?.scrollToLine?.(m.side, m.line);
@@ -457,12 +461,14 @@
         );
         unlisten.push(
           await getCurrentWindow().onCloseRequested(async (ev) => {
+            app.flushEdits();
             const dirty = app.tabs.filter(tabDirty);
             if (dirty.length && !(await app.confirm(tl('保存せずに終了しますか？'), tl('次の変更は失われます：{join}', { join: dirty.map((t) => t.title).join('、') }), tl('保存せずに終了')))) {
               ev.preventDefault();
               return;
             }
-            app.flushAll();
+            // 保存待ちのコメント・設定を書き終えてから閉じる
+            await app.flushAll();
           }),
         );
       }

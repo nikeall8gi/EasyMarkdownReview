@@ -41,7 +41,7 @@
   import { naturalWidth } from '../lib/mermaid/view';
   import { ScrollLink } from '../lib/scrollLink';
   import MermaidViewer from './MermaidViewer.svelte';
-  import { api, dirname, displayPath, gitlabDocPath, isTourPath, localFileUrl, parseGitlabDocPath, resolvePath } from '../lib/api';
+  import { api, dirname, displayPath, gitlabDocPath, imageResolver, isTourPath, parseGitlabDocPath, resolveLocalPath } from '../lib/api';
   import type { CommentAnchor, ReviewComment, Side } from '../lib/types';
   import { dictItem, type FindQuery, type MenuItem, type ViewController } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
@@ -153,19 +153,8 @@
     return e;
   };
 
-  function resolver(path: string) {
-    const base = dirname(path);
-    // GitLab のファイルの画像は取得しない（画像のために通信しない）
-    const gitlab = !!parseGitlabDocPath(path) || isTourPath(path);
-    return (src: string): string | null => {
-      if (gitlab) return null;
-      let p = src.trim();
-      if (/^file:/i.test(p)) p = p.replace(/^file:\/*/i, '');
-      else if (/^[a-z][a-z0-9+.-]*:/i.test(p) && !/^[a-z]:[\\/]/i.test(p)) return null;
-      p = p.split('#')[0].split('?')[0];
-      return localFileUrl(resolvePath(base, p));
-    };
-  }
+  // GitLab の文書・ツアーの画像は取得しない。ほかのサーバーの共有（UNC）も読まない
+  const resolver = imageResolver;
 
   function wrap(b: MdBlock, side: Side, status: string): HTMLElement {
     const w = el('div', 'pblk');
@@ -444,9 +433,15 @@
   function onPointerDown() {
     pointerHeld = true;
     markInput();
-    const up = () => ((pointerHeld = false), markInput());
-    window.addEventListener('pointerup', up, { once: true });
-    window.addEventListener('pointercancel', up, { once: true });
+    // 片方が起きたら両方を外す（もう片方が残り続けて、閉じたプレビューを抱えたままにならないように）
+    const up = () => {
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      pointerHeld = false;
+      markInput();
+    };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   }
 
   function onScroll() {
@@ -834,8 +829,9 @@
       if (/\.(md|markdown|mdown|mkd|mdx)$/i.test(fp)) onOpenLocal?.(gitlabDocPath(g.project, g.sha, fp));
       return;
     }
-    const p = resolvePath(dirname(doc.path), href.split('#')[0]);
-    if (/\.(md|markdown|mdown|mkd|mdx)$/i.test(p)) onOpenLocal?.(p);
+    // ほかのサーバーの共有（UNC）は開かない（Windows が自動で接続しに行くため）
+    const p = resolveLocalPath(dirname(doc.path), href.split('#')[0]);
+    if (p && /\.(md|markdown|mdown|mkd|mdx)$/i.test(p)) onOpenLocal?.(p);
   }
 
   function gotoHeading(h: Heading) {

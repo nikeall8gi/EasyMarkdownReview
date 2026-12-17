@@ -327,6 +327,18 @@ export function mergeImported(
   return r;
 }
 
+/**
+ * レビュー md の名前か（どの文書のものでも。どの言語で書き出したものでも：「_レビュー_」「_review_」…）。
+ * 一覧表・フォルダ検索で、画面の言語と違う言語で書き出したものも見つけるため
+ */
+export function isReviewFileName(fileName: string): boolean {
+  if (!/\.md$/i.test(fileName)) return false;
+  return fileAlts('{base}_レビュー_{date}.md').some((pat) => {
+    const mid = pat.slice(pat.indexOf('{base}') + '{base}'.length, pat.indexOf('{date}'));
+    return !!mid && fileName.toLowerCase().includes(mid.toLowerCase());
+  });
+}
+
 /** 文書名に対応するレビュー md の名前か（exportFileName の形：「名前_レビュー_YYYYMMDD.md」、英語は「名前_review_YYYYMMDD.md」。「 (2)」などの付いたものも可） */
 export function isReviewFileFor(docName: string, fileName: string): boolean {
   const base = docName.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '_');

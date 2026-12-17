@@ -22,12 +22,23 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, TryLockError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// 使える Git の版（環境変数で設定を渡せる 2.31 以降）
-const MIN_VERSION: (u32, u32) = (2, 31);
+/// 使える Git の版（環境変数で設定を渡せて、利用者の設定ファイルを読ませない GIT_CONFIG_GLOBAL がある 2.32 以降）
+const MIN_VERSION: (u32, u32) = (2, 32);
 /// 一覧だけならここまで大きくならない。超えたら中身まで届いているとみなして止める
 const MAX_RECEIVE: u64 = 300 * 1024 * 1024;
-/// Git から何の知らせも無いまま待つ時間
-const STALL: Duration = Duration::from_secs(300);
+/// Git から何の知らせも無いまま待つ時間（通信が細ったときは、Git 自身が http.lowSpeedTime で先にやめる）
+const STALL: Duration = Duration::from_secs(120);
+/// 受け取りが 1 秒あたりこのバイト数を下回ったまま LOW_SPEED_SECS 秒続いたら、Git がやめる
+const LOW_SPEED_BYTES: u32 = 1000;
+const LOW_SPEED_SECS: u32 = 60;
+/// 1 回の先読みで受け取る量の上限（大きな MR で PC の空きを使い切らない）
+const PREFETCH_BUDGET: u64 = 512 * 1024 * 1024;
+/// 受け取ったデータ（保存先すべて）の合計の上限。超えたら、長く使っていないものから消す
+fn store_max() -> u64 {
+    if crate::limits::large() { 8 * 1024 * 1024 * 1024 } else { 2 * 1024 * 1024 * 1024 }
+}
+/// 合計の大きさを確かめる間隔（保存先をすべて数えるので、毎回はしない）
+const TRIM_EVERY: Duration = Duration::from_secs(600);
 /// 使えなかったプロジェクトを、次に試すまでの時間
 const RETRY: Duration = Duration::from_secs(600);
 
@@ -313,7 +324,7 @@ fn net_config(approved: &Approved, auth: &Auth) -> Vec<(String, String)> {
         Auth::Bearer { access, .. } => access,
     };
     let base = approved.base().as_str().trim_end_matches('/');
-    vec![
+    let mut v = vec![
         // 承認した GitLab へ送るときだけトークンを付ける
         (format!("http.{}/.extraHeader", base), format!("Authorization: Basic {}", base64(format!("oauth2:{}", token).as_bytes()))),
         // PC に保存された別の Git のログインは使わない・入力画面も出さない
@@ -326,7 +337,15 @@ fn net_config(approved: &Approved, auth: &Auth) -> Vec<(String, String)> {
         ("http.schannelCheckRevoke".into(), "false".into()),
         ("protocol.allow".into(), "never".into()),
         (format!("protocol.{}.allow", approved.base().scheme()), "always".into()),
-    ]
+        // 通信が細ったまま止まったら、長く待たずにやめる
+        ("http.lowSpeedLimit".into(), LOW_SPEED_BYTES.to_string()),
+        ("http.lowSpeedTime".into(), LOW_SPEED_SECS.to_string()),
+    ];
+    // 利用者の Git の設定は読まないので、プロキシはアプリの通信と同じ経路を渡す（分かっているときだけ。空なら直接）
+    if let Some(p) = super::http::git_proxy(approved.base()) {
+        v.push(("http.proxy".into(), p));
+    }
+    v
 }
 
 /// PC の中だけで動かすときの設定（足りないものがあっても通信させない）
@@ -349,6 +368,9 @@ fn command(git: &Path, dir: &Path, config: &[(String, String)]) -> Command {
             c.env_remove(&k);
         }
     }
+    // 利用者・PC 全体の Git の設定（gitconfig）も読まない。insteadOf で承認していない接続先へ行ったり、
+    // sslVerify = false で証明書を確かめなかったりしないように
+    c.env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" });
     let common = [("core.hooksPath", "/dev/null"), ("gc.auto", "0"), ("maintenance.auto", "false"), ("fetch.recurseSubmodules", "false"), ("core.longpaths", "true")];
     let all: Vec<(&str, &str)> = common.into_iter().chain(config.iter().map(|(k, v)| (k.as_str(), v.as_str()))).collect();
     c.env("GIT_CONFIG_COUNT", all.len().to_string());
@@ -903,6 +925,7 @@ pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &
         // 受け取り終えたまとまりの番号
         let (tx, rx) = std::sync::mpsc::channel::<Result<usize, GitError>>();
         let (approved, auth, project, git, dir) = (q.approved, q.auth, q.project, c.git, c.dir);
+        let size_before = size_of(dir);
         let repo = &c.using.0;
         let (mut got, mut error, mut cancelled) = (0usize, None, false);
         std::thread::scope(|s| {
@@ -952,6 +975,11 @@ pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &
                         let mut now: Vec<usize> = chunks[k].iter().flat_map(|id| owners[id].iter().copied()).collect();
                         now.sort_unstable();
                         done(had + got, total, &now);
+                        // 受け取った量が上限に達したら、残りは先読みしない（開いたときに受け取る）
+                        if error.is_none() && size_of(dir).saturating_sub(size_before) > PREFETCH_BUDGET {
+                            error = Some("先読みの受け取り量が上限に達した".to_string());
+                            stop.store(true, Ordering::Relaxed);
+                        }
                     }
                     Ok(Err(GitError::Cancelled)) => {}
                     Ok(Err(GitError::Unusable(m) | GitError::Failed(m))) => {
@@ -1203,6 +1231,9 @@ fn with_store<R>(q: &Request, store: Store, shas: &[&str], use_repo: impl FnOnce
         return Err(GitError::Unusable(f.2.clone()));
     }
     let r = run(q, project, &key, store, shas, use_repo);
+    if r.is_ok() {
+        trim_stored(&id_of(&key));
+    }
     let mut failed = FAILED.lock().unwrap_or_else(|e| e.into_inner());
     match &r {
         Err(GitError::Cancelled) => {}
@@ -1260,13 +1291,75 @@ fn run<R>(q: &Request, project: &str, key: &str, store: Store, shas: &[&str], us
         }
         use_repo(&Ctx { git: &git, dir: &dir, using: &using })
     })();
-    // 失敗したときは、壊れた・余計なものを残さない（次は最初から受け取り直す）。ほかの操作が使っている間は消さない
-    if matches!(&r, Err(GitError::Unusable(_))) && using.alone() {
+    // 壊れた疑いがあるときは、残さない（次は最初から受け取り直す）。ほかの操作が使っている間は消さない。
+    // 通信の失敗（VPN につながっていない・応答なしなど）では、受け取り済みのデータは消さない（まだ何も受け取っていなければ消す）
+    let failed = matches!(&r, Err(GitError::Unusable(_)));
+    if failed && (r.as_ref().err().is_some_and(suspect_broken) || !has_data(&dir)) && using.alone() {
         let _w = using.0.write.lock().unwrap_or_else(|e| e.into_inner());
         *using.0.batch.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let _ = remove_tree(&dir);
     }
     r
+}
+
+/// 保存先が壊れた疑いのある失敗か。通信・権限・Git の有無など、保存先の中身と関係ない失敗では false
+fn suspect_broken(e: &GitError) -> bool {
+    const NOT_BROKEN: [&str; 10] = [
+        "GitLab から応答なし",
+        "Git で GitLab に接続できない",
+        "証明書を確認できない",
+        "トークンに read_repository の権限なし",
+        "Git を起動できない",
+        "Git が入っていない",
+        "Git が古い",
+        "プロジェクトが名前で指定されていない",
+        "コミットの指定が正しくない",
+        "GitLab が中身の省略に未対応",
+    ];
+    match e {
+        GitError::Unusable(m) => !NOT_BROKEN.iter().any(|s| m.starts_with(s)),
+        _ => false,
+    }
+}
+
+/// 保存先に受け取ったデータがあるか（受け取った版の印があるか）
+fn has_data(dir: &Path) -> bool {
+    dir.join("packed-refs").is_file() || fs::read_dir(dir.join("refs").join("emr")).is_ok_and(|mut d| d.next().is_some())
+}
+
+/// 受け取ったデータの合計が上限を超えていたら、長く使っていないものから消す（使っている最中のものと keep は消さない）。
+/// 間隔を空けて確かめる。ほかの操作が動いている間はしない
+fn trim_stored(keep: &str) {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| t.elapsed() < TRIM_EVERY) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+    let Ok(_g) = USE.try_write() else { return };
+    let mut list = stored();
+    let mut total: u64 = list.iter().map(|s| s.bytes).sum();
+    let max = store_max();
+    if total <= max {
+        return;
+    }
+    // 古い順に消す
+    list.sort_by_key(|s| s.used);
+    stop_batches();
+    for s in list {
+        if total <= max {
+            break;
+        }
+        if s.id == keep {
+            continue;
+        }
+        if remove_tree(&root().join(&s.id)).is_ok() {
+            crate::applog::error("Git の保存先の整理", &format!("合計が上限を超えたため、長く使っていないデータを消しました：{}（{} バイト）", s.project, s.bytes));
+            total = total.saturating_sub(s.bytes);
+        }
+    }
 }
 
 /// 保存先を用意する。ほかに使っている操作が無ければ、前に途中で止めたときの残りも片付ける
@@ -1399,9 +1492,30 @@ mod tests {
     fn versions_and_progress() {
         assert_eq!(parse_version("git version 2.41.0.windows.3"), Some((2, 41)));
         assert_eq!(parse_version("not git"), None);
-        assert!(!usable_version(Some("git version 2.30.1")) && usable_version(Some("git version 2.31.0")));
+        assert!(!usable_version(Some("git version 2.31.1")) && usable_version(Some("git version 2.32.0")));
         assert_eq!(percent("Receiving objects:  45% (450/1000), 1.20 MiB"), Some(45));
         assert_eq!(percent("remote: Counting objects: 100%"), None);
+    }
+
+    #[test]
+    fn only_suspicious_failures_remove_the_store() {
+        // 通信の失敗では、受け取り済みのデータを消さない
+        for m in ["GitLab から応答なし", "Git で GitLab に接続できない", "証明書を確認できない", "Git を起動できない（x）"] {
+            assert!(!suspect_broken(&GitError::Unusable(m.into())), "{m}");
+        }
+        assert!(!suspect_broken(&GitError::Cancelled));
+        assert!(!suspect_broken(&GitError::Failed("x".into())));
+        for m in ["Git でファイルを読めない", "Git の一覧を読めない", "Git で受け取れない", "受け取る量が多すぎる"] {
+            assert!(suspect_broken(&GitError::Unusable(m.into())), "{m}");
+        }
+    }
+
+    #[test]
+    fn user_git_config_is_not_read() {
+        let c = command(Path::new("git"), Path::new("."), &[]);
+        let env: HashMap<String, String> = c.get_envs().filter_map(|(k, v)| Some((k.to_string_lossy().to_string(), v?.to_string_lossy().to_string()))).collect();
+        assert_eq!(env.get("GIT_CONFIG_NOSYSTEM").map(String::as_str), Some("1"));
+        assert!(env.get("GIT_CONFIG_GLOBAL").is_some_and(|v| v == "NUL" || v == "/dev/null"));
     }
 
     #[test]
