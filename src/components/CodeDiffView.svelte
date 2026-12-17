@@ -12,6 +12,7 @@
   import { app, type ViewController } from '../lib/state/app.svelte';
   import { commitLens, setLensOpts, setNotes } from '../lib/editor/commitLens';
   import { lensOpts, type BlameNotes } from '../lib/commitNotes';
+  import { syncOtherCursor } from '../lib/editor/pairLine';
 
   interface Doc {
     text: string;
@@ -53,6 +54,10 @@
       // カーソルのある行（テキスト比較と同じく、行と行番号の背景を変える）
       highlightActiveLineGutter(),
       highlightActiveLine(),
+      // 片側でカーソルを動かしたら、反対側も対応する行へ（テキスト比較と同じく、左右で同じ行に色が付く）
+      EditorView.updateListener.of((u) => {
+        if (mv && u.selectionSet && !u.docChanged && u.transactions.some((t) => t.isUserEvent('select'))) syncOtherCursor(mv, u.view);
+      }),
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
       app.settings.wordWrap ? EditorView.lineWrapping : [],
