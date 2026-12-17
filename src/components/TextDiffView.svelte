@@ -6,6 +6,7 @@
   import { foldSame, refold } from '../lib/editor/foldSame';
   import { onMount, onDestroy, untrack } from 'svelte';
   import { MergeView, getChunks, type Chunk } from '@codemirror/merge';
+  import { mapLine as pairLineOf, syncOtherCursor as syncPairCursor } from '../lib/editor/pairLine';
   import {
     EditorView,
     lineNumbers,
@@ -296,38 +297,11 @@
   }
 
   // ---------------------------------------------------------------- 左右の対応する行（カーソル行をそろえる）
-  /** 差分の行数（chunk の片側が何行目から何行あるか） */
-  function span(doc: EditorState['doc'], from: number, to: number): { start: number; count: number } {
-    const len = doc.length;
-    const start = doc.lineAt(Math.min(from, len)).number;
-    if (to <= from) return { start, count: 0 };
-    const end = doc.lineAt(Math.min(to - 1, len)).number;
-    return { start, count: Math.max(0, end - start + 1) };
-  }
   /** view の line 行目に対応する、反対側の行番号 */
-  function mapLine(view: EditorView, line: number): number {
-    if (!mv) return line;
-    const fromA = view === mv.a;
-    const src = view.state.doc;
-    const dst = (fromA ? mv.b : mv.a).state.doc;
-    let delta = 0;
-    for (const c of chunks()) {
-      const a = span(src, fromA ? c.fromA : c.fromB, fromA ? c.toA : c.toB);
-      const b = span(dst, fromA ? c.fromB : c.fromA, fromA ? c.toB : c.toA);
-      if (line < a.start) break;
-      if (line < a.start + a.count) return Math.min(dst.lines, b.count ? b.start + Math.min(line - a.start, b.count - 1) : b.start);
-      delta = b.start + b.count - (a.start + a.count);
-    }
-    return Math.max(1, Math.min(dst.lines, line + delta));
-  }
-  /** カーソルを動かした側に合わせて、反対側のカーソルも対応する行へ（左右で違う行が強調されないように） */
+  const mapLine = (view: EditorView, line: number): number => (mv ? pairLineOf(mv, view, line) : line);
+  /** カーソルを動かした側に合わせて、反対側のカーソルも対応する行へ */
   function syncOtherCursor(view: EditorView) {
-    if (!mv) return;
-    const other = view === mv.a ? mv.b : mv.a;
-    const target = mapLine(view, view.state.doc.lineAt(view.state.selection.main.head).number);
-    const sel = other.state.selection.main;
-    if (sel.empty && other.state.doc.lineAt(sel.head).number === target) return;
-    other.dispatch({ selection: { anchor: other.state.doc.line(target).from } });
+    if (mv) syncPairCursor(mv, view);
   }
 
   // ---------------------------------------------------------------- 選択中の差分（赤）

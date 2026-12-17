@@ -533,6 +533,10 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ## 18. Changelog
 
+### 1.22.1 (December 2026)
+
+- Code in the MR preview colored different lines on the left and right. Fixed: as in the text compare, moving the cursor on one side moves the other side to the matching line
+
 ### 1.22.0 (December 2026)
 
 - GitLab merge requests now show **which commit changed it**. The list of changed files has a **Commit message** column with the title of the last commit that changed each file. Its width can be changed
