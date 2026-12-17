@@ -2,7 +2,9 @@
  * コード差分（CodeMirror の MergeView の新しい側）に、コミットメッセージを出す。
  * - 変わった塊の上：その塊の行を変えたコミット（VSCode の CodeLens のように）
  * - カーソルのある行の行末：その行を変えたコミット（GitLens のように）
+ * - カーソルのある行を灰色の枠で囲む（行末の件名がどの行のものか分かるように）
  * 行ごとのコミットは setNotes で渡す（commitNotes.ts の blameNotes）。範囲より前からある行には何も出さない
+ * 3 つの表示は setLensOpts で切り替える（設定［GitLens］）
  */
 import { StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
@@ -19,6 +21,24 @@ const notesField = StateField.define<BlameNotes | null>({
     return v;
   },
 });
+
+/** 出すもの：lens（変わった塊の上）・blame（カーソルのある行の行末）・frame（カーソルのある行の枠） */
+export interface LensOpts {
+  lens: boolean;
+  blame: boolean;
+  frame: boolean;
+}
+const ALL_ON: LensOpts = { lens: true, blame: true, frame: true };
+/** 出すものを切り替える */
+export const setLensOpts = StateEffect.define<LensOpts>();
+const optsField = StateField.define<LensOpts>({
+  create: () => ALL_ON,
+  update(v, tr) {
+    for (const e of tr.effects) if (e.is(setLensOpts)) v = e.value;
+    return v;
+  },
+});
+const optsOf = (s: EditorState) => s.field(optsField, false) ?? ALL_ON;
 
 class NoteWidget extends WidgetType {
   constructor(
@@ -48,7 +68,7 @@ class NoteWidget extends WidgetType {
 function lensDeco(state: EditorState): DecorationSet {
   const n = state.field(notesField, false);
   const ch = getChunks(state);
-  if (!n || !ch || ch.side !== 'b') return Decoration.none;
+  if (!n || !ch || ch.side !== 'b' || !optsOf(state).lens) return Decoration.none;
   const doc = state.doc;
   const out = [];
   for (const c of ch.chunks) {
@@ -66,22 +86,27 @@ function lensDeco(state: EditorState): DecorationSet {
 const lensField = StateField.define<DecorationSet>({
   create: (s) => lensDeco(s),
   update(deco, tr) {
-    const same = tr.state.field(notesField, false) === tr.startState.field(notesField, false) && getChunks(tr.state)?.chunks === getChunks(tr.startState)?.chunks;
+    const same = tr.state.field(notesField, false) === tr.startState.field(notesField, false) && optsOf(tr.state) === optsOf(tr.startState) && getChunks(tr.state)?.chunks === getChunks(tr.startState)?.chunks;
     if (same && !tr.docChanged) return deco;
     return lensDeco(tr.state);
   },
   provide: (f) => EditorView.decorations.from(f),
 });
 
-/** カーソルのある行の行末 */
+const frameLine = Decoration.line({ class: 'cm-cursorFrame' });
+
+/** カーソルのある行：枠と、行末の件名（折り返した行でも、その行の終わりに出す） */
 function cursorDeco(state: EditorState): DecorationSet {
   const n = state.field(notesField, false);
-  if (!n) return Decoration.none;
+  const o = optsOf(state);
+  if (!n || (!o.blame && !o.frame)) return Decoration.none;
   const line = state.doc.lineAt(state.selection.main.head);
+  const out = [];
+  if (o.frame) out.push(frameLine.range(line.from));
   const i = n.lines[line.number - 1];
   const c = i !== undefined && i >= 0 ? n.commits[i] : null;
-  if (!c) return Decoration.none;
-  return Decoration.set([Decoration.widget({ widget: new NoteWidget(noteText(c), noteTitle(c), false), side: 1 }).range(line.to)]);
+  if (c && o.blame) out.push(Decoration.widget({ widget: new NoteWidget(noteText(c), noteTitle(c), false), side: 1 }).range(line.to));
+  return Decoration.set(out, true);
 }
 
 const cursorNote = ViewPlugin.fromClass(
@@ -91,13 +116,13 @@ const cursorNote = ViewPlugin.fromClass(
       this.deco = cursorDeco(v.state);
     }
     update(u: ViewUpdate) {
-      if (u.selectionSet || u.docChanged || u.state.field(notesField, false) !== u.startState.field(notesField, false)) this.deco = cursorDeco(u.state);
+      if (u.selectionSet || u.docChanged || u.state.field(notesField, false) !== u.startState.field(notesField, false) || optsOf(u.state) !== optsOf(u.startState)) this.deco = cursorDeco(u.state);
     }
   },
   { decorations: (v) => v.deco },
 );
 
 /** 新しい側の編集画面に付ける */
-export function commitLens(): Extension {
-  return [notesField, lensField, cursorNote];
+export function commitLens(opts: LensOpts = ALL_ON): Extension {
+  return [notesField, optsField.init(() => opts), lensField, cursorNote];
 }

@@ -156,7 +156,7 @@
         onOpenLocal={(p) => app.openPreview(p)}
         onMenu={(x, y, items) => app.openMenu(x, y, items)}
         diffOnly={app.settings.diffPaneDiffOnly}
-        {notes}
+        notes={app.settings.gitCodeLens ? notes : null}
         {follow}
         onViewLine={onPaneScroll}
       />

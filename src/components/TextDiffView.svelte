@@ -45,8 +45,8 @@
   import type { CommentAnchor, ReviewComment } from '../lib/types';
   import Icon from './Icon.svelte';
   import { dragSplitX } from '../lib/splitDrag';
-  import { commitLens, setNotes } from '../lib/editor/commitLens';
-  import { blameNotes, notesOn, rangeOfPaths, type BlameNotes } from '../lib/commitNotes';
+  import { commitLens, setLensOpts, setNotes } from '../lib/editor/commitLens';
+  import { blameNotes, lensOpts, notesOn, rangeOfPaths, type BlameNotes } from '../lib/commitNotes';
 
   let { tab }: { tab: CompareTab } = $props();
 
@@ -417,7 +417,7 @@
 
   function extensions(side: 'left' | 'right'): Extension[] {
     return [
-      side === 'right' ? commitLens() : [],
+      side === 'right' ? commitLens(lensOpts()) : [],
       lnComp.of(app.settings.showLineNumbers ? lineNumbers() : []),
       bmGutter,
       bmField,
@@ -546,6 +546,12 @@
         mv?.b.dispatch({ effects: setNotes.of(n) });
       });
     });
+  });
+
+  // 設定［GitLens］の切り替え
+  $effect(() => {
+    const o = lensOpts();
+    untrack(() => mv?.b.dispatch({ effects: setLensOpts.of(o) }));
   });
 
   // ---------------------------------------------------------------- 差分ナビゲーション

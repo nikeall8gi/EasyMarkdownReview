@@ -45,6 +45,7 @@
     { id: 'compare', label: tl('比較'), icon: 'compare' },
     { id: 'patch', label: 'patch', icon: 'export' },
     { id: 'mermaid', label: tl('Mermaid 図'), icon: 'diagram' },
+    { id: 'gitlens', label: 'GitLens', icon: 'branch' },
     { id: 'server', label: tl('サーバーデータ'), icon: 'database' },
     { id: 'windows', label: tl('Windows 連携'), icon: 'windows' },
     { id: 'security', label: tl('セキュリティ'), icon: 'shield' },
@@ -697,6 +698,34 @@
       </section>
       {/if}
 
+      <!-- GitLens：GitLab の MR・比較に、変えたコミットを出す -->
+      {#if current === 'gitlens'}
+      <section id="set-gitlens">
+        <h3>GitLens</h3>
+        <p class="desc">{tl('GitLab の MR と比較で、どのコミットで変えたかを出す（Git のときだけ）')}</p>
+        <div class="row">
+          <SettingsArt name="commit-note" />
+          <div class="lbl"><strong>{tl('コミットメッセージ')}</strong><span>{tl('MR の一覧にコミットメッセージの列、差分に件名を出す')}</span></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.commitNotes} onchange={saveNow} /><span>{s.commitNotes ? tl('オン') : tl('オフ')}</span></label></div>
+        </div>
+        <div class="row" class:off={!s.commitNotes}>
+          <SettingsArt name="git-codelens" />
+          <div class="lbl"><strong>Git CodeLens</strong><span>{tl('変わった所の上に、そこを変えたコミットの件名')}</span></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" disabled={!s.commitNotes} bind:checked={s.gitCodeLens} onchange={saveNow} /><span>{s.gitCodeLens ? tl('オン') : tl('オフ')}</span></label></div>
+        </div>
+        <div class="row" class:off={!s.commitNotes}>
+          <SettingsArt name="inline-blame" />
+          <div class="lbl"><strong>Inline Blame</strong><span>{tl('カーソルのある行の行末に、その行を変えたコミットの件名')}</span></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" disabled={!s.commitNotes} bind:checked={s.gitInlineBlame} onchange={saveNow} /><span>{s.gitInlineBlame ? tl('オン') : tl('オフ')}</span></label></div>
+        </div>
+        <div class="row" class:off={!s.commitNotes}>
+          <SettingsArt name="cursor-frame" />
+          <div class="lbl"><strong>{tl('カーソル行の枠')}</strong><span>{tl('カーソルのある行を灰色の枠で囲む、件名の行が分かる')}</span></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" disabled={!s.commitNotes} bind:checked={s.gitLineFrame} onchange={saveNow} /><span>{s.gitLineFrame ? tl('オン') : tl('オフ')}</span></label></div>
+        </div>
+      </section>
+      {/if}
+
       <!-- Windows -->
       {#if current === 'windows'}
       <section id="set-windows">
@@ -837,16 +866,6 @@
           </div>
           <div class="ctl">
             <label class="switch"><input type="checkbox" bind:checked={s.gitlabPrefetch} onchange={saveNow} /><span>{s.gitlabPrefetch ? tl('オン') : tl('オフ')}</span></label>
-          </div>
-        </div>
-        <div class="row">
-          <SettingsArt name="commit-note" />
-          <div class="lbl">
-            <strong>{tl('コミットメッセージ')}</strong>
-            <span>{tl('MR や比較の差分の横に、変えたコミットの件名を出す（Git を使うときだけ）')}</span>
-          </div>
-          <div class="ctl">
-            <label class="switch"><input type="checkbox" bind:checked={s.commitNotes} onchange={saveNow} /><span>{s.commitNotes ? tl('オン') : tl('オフ')}</span></label>
           </div>
         </div>
         <div class="row">
@@ -1042,6 +1061,10 @@
     background: var(--bg2);
     border: 1px solid var(--stroke3);
     border-radius: var(--radius-l);
+  }
+  /* 親の設定がオフで、効かない行 */
+  .row.off > :not(.ctl) {
+    opacity: 0.5;
   }
   .beta {
     display: inline-block;

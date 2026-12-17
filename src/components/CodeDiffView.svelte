@@ -6,12 +6,12 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import { MergeView, goToNextChunk, goToPreviousChunk } from '@codemirror/merge';
   import { Compartment, EditorState, type Extension } from '@codemirror/state';
-  import { EditorView, lineNumbers } from '@codemirror/view';
+  import { EditorView, highlightActiveLine, highlightActiveLineGutter, lineNumbers } from '@codemirror/view';
   import { highlightFor, initialLanguage, languageFor } from '../lib/editor/langFor';
   import { foldSame, refold } from '../lib/editor/foldSame';
   import { app, type ViewController } from '../lib/state/app.svelte';
-  import { commitLens, setNotes } from '../lib/editor/commitLens';
-  import type { BlameNotes } from '../lib/commitNotes';
+  import { commitLens, setLensOpts, setNotes } from '../lib/editor/commitLens';
+  import { lensOpts, type BlameNotes } from '../lib/commitNotes';
 
   interface Doc {
     text: string;
@@ -48,8 +48,11 @@
   function exts(path: string, side: 'a' | 'b') {
     const lang = initialLanguage(path, app.settings.syntaxMap);
     return [
-      side === 'b' ? commitLens() : [],
+      side === 'b' ? commitLens(lensOpts()) : [],
       lineNumbers(),
+      // カーソルのある行（テキスト比較と同じく、行と行番号の背景を変える）
+      highlightActiveLineGutter(),
+      highlightActiveLine(),
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
       app.settings.wordWrap ? EditorView.lineWrapping : [],
@@ -100,6 +103,11 @@
     const n = notes;
     untrack(() => mv?.b.dispatch({ effects: setNotes.of(n) }));
   });
+  // 設定［GitLens］の切り替え
+  $effect(() => {
+    const o = lensOpts();
+    untrack(() => mv?.b.dispatch({ effects: setLensOpts.of(o) }));
+  });
 
   onDestroy(() => {
     register?.(null);
@@ -137,6 +145,14 @@
   }
   .cdv :global(.cm-merge-a) {
     border-right: 2px solid var(--stroke1);
+  }
+  /* カーソルのある行（テキスト比較と同じ色） */
+  .cdv :global(.cm-activeLine) {
+    background: color-mix(in srgb, var(--brand-fg) 6%, transparent);
+  }
+  .cdv :global(.cm-activeLineGutter) {
+    background: color-mix(in srgb, var(--brand-fg) 10%, transparent);
+    color: var(--fg1);
   }
   /* テキスト比較と同じ配色：差分=黄 */
   .cdv :global(.cm-changedLine) {

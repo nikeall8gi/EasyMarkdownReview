@@ -429,7 +429,10 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
     case 'gitlab_blame': {
       if (new URLSearchParams(location.search).has('nogit')) return null;
       // 変更前に無い行を、範囲のコミットが変えたことにする（交互に 2 つのコミット）
-      const before = new Set(glText(String(a.from), String(a.oldPath ?? a.path)).split('\n'));
+      // 変更前に無かったファイル（MR で足したもの）は、すべての行が範囲のコミット
+      const oldPath = String(a.oldPath ?? a.path);
+      const existed = !oldPath.endsWith('.md') || isGlCode(oldPath) || oldPath in GL_BEFORE;
+      const before = new Set(existed ? glText(String(a.from), oldPath).split('\n') : []);
       const mine = [commits[0], { ...commits[0], id: 'c'.repeat(40), shortId: 'cccccccc', title: '表の列を見直す', authorName: '鈴木 一郎', committedDate: '2026-12-02T17:20:00+09:00' }];
       let k = 0;
       let prev = false;

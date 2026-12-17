@@ -51,7 +51,7 @@
     { sel: '[data-tour="gitlab-free-own"]', title: tl('GitLab：自分の変更だけを見る'), text: tl('［基準］のブランチに無いコミットだけが並びます。基準は左右で別々に選べます。'), need: 'gitlab-free' },
     { sel: '[data-tour="gitlab-mr-area"]', title: tl('GitLab：マージリクエスト'), text: tl('1 クリックで下にプレビュー。ダブルクリックか Enter で比較を開く。'), need: 'gitlab-mr' },
     { sel: '[data-tour="gitlab-mr-prefetch"]', title: tl('GitLab：MR の先読み'), text: tl('先読みがオンのとき、ファイル名の左に●。緑は済みですぐ開け、灰色はまだ。選んだファイルが最優先。'), need: 'gitlab-mr' },
-    { sel: '[data-tour="gitlab-mr-commit"]', title: tl('GitLab：コミットメッセージ'), text: tl('ファイル名の横に最後のコミットの件名。差分の上とカーソルのある行にも出ます。'), need: 'gitlab-mr' },
+    { sel: '[data-tour="gitlab-mr-commit"]', title: tl('GitLab：コミットメッセージ'), text: tl('［コミットメッセージ］の列に最後に変えたコミット。差分の上とカーソル行にも出ます。設定は［GitLens］。'), need: 'gitlab-mr' },
     { sel: '[data-tour="gitlab-mr-preview"]', title: tl('GitLab：MR のプレビュー'), text: tl('見た目とコードを右上で切替。［差分のみ］を外すと全体を表示。Alt+↓ で次の差分。'), need: 'gitlab-mr' },
     { sel: '[data-tour="gitlab-mr-comments"]', title: tl('GitLab：MR のコメント'), text: tl('件数は一覧に出ます。押すと読み取り、比較の行に付けます。GitLab へは送りません。'), need: 'gitlab-mr' },
     { sel: '[data-tour="gitlab-mr-comment-list"]', title: tl('GitLab：コメントを並べて読む'), text: tl('未解決やファイルで絞り込み。ファイル名を押すと比較のその行へ。CSV にも出力。'), need: 'gitlab-mr-notes' },

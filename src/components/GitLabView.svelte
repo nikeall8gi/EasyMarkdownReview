@@ -401,13 +401,29 @@
   // ------------------------------------------------------------------ 列の幅（見出しの右端をドラッグ）
   /** ドラッグ中の幅（離すまで設定には書かない） */
   let liveCol = $state<{ key: string; w: number } | null>(null);
+  /** ドラッグを始めたときの各列の幅（ドラッグ中は「残りの幅いっぱい」の列を動かさない） */
+  let frozenCols: Record<string, number> | null = null;
   /** 列の幅（px）。0 は「残りの幅いっぱい」 */
   const colW = (key: string, def: number) => (liveCol?.key === key ? liveCol.w : (app.settings.gitlabColWidths[key] ?? def));
+  /** 幅いっぱいの列の最小の幅 */
+  const FILL_MIN = 220;
+  /**
+   * 列の幅をすべて px で決める。幅いっぱいの列（0）は、表の外枠の幅 avail から、ほかの列と extra（左右の列など）を引いた残り。
+   * どの列も px にしておき、余りは最後の空の列が受けるので、ドラッグした境目がマウスに付いてくる
+   * （幅の決まっていない列が無いと、表が余りを全部の列に割り振り、境目がずれる）
+   */
+  function fitCols(cols: [string, number][], avail: number, extra = 0): number[] {
+    const ws = cols.map(([k, d]) => colW(k, d));
+    const rest = Math.max(FILL_MIN, Math.floor(avail - extra - ws.reduce((a, w) => a + w, 0)));
+    return ws.map((w, i) => w || (liveCol ? (frozenCols?.[cols[i][0]] ?? rest) : rest));
+  }
   /** 図の列の既定の幅：図がちょうど入る幅 */
   const flowW = $derived(Math.min(400, Math.max(112, 32 + (graphView.layout.maxWidth - 1) * 14)));
   function startCol(e: PointerEvent, key: string) {
     const th = (e.currentTarget as HTMLElement).closest('th');
     if (!th) return;
+    frozenCols = {};
+    for (const g of th.parentElement?.querySelectorAll<HTMLElement>('.colgrip[data-col]') ?? []) frozenCols[g.dataset.col!] = Math.round(g.closest('th')!.getBoundingClientRect().width);
     dragColumn(
       e,
       th.getBoundingClientRect().width,
@@ -415,6 +431,7 @@
       (w) => {
         app.update('gitlabColWidths', { ...app.settings.gitlabColWidths, [key]: w });
         liveCol = null;
+        frozenCols = null;
       },
     );
   }
@@ -423,10 +440,15 @@
     delete rest[key];
     app.update('gitlabColWidths', rest);
   }
-  /** 表の幅：列の幅の合計（幅いっぱいの列は 220px と数える）。画面より狭ければ画面の幅 */
-  const tableW = (ws: number[]) => `max(100%, ${ws.reduce((a, w) => a + (w || 220), 0)}px)`;
-  const histCols = $derived([colW('hist.hash', 96), colW('hist.date', 150), colW('hist.author', 120), colW('hist.text', 0)]);
-  const graphCols = $derived([colW('graph.flow', flowW), colW('graph.text', 0), colW('graph.date', 150), colW('graph.author', 120)]);
+  /** 表の幅：列の幅の合計。画面より狭ければ画面の幅（余りは最後の空の列） */
+  const tableW = (ws: number[], extra = 0) => `max(100%, ${ws.reduce((a, w) => a + w, extra)}px)`;
+  /** 左右の選択の列の幅（px） */
+  const lrPx = $derived(i18n.lang === 'ja' ? 32 : 56);
+  /** 表の外枠の幅（幅いっぱいの列を求める） */
+  let histWrapW = $state(800);
+  let mrWrapW = $state(800);
+  const histCols = $derived(fitCols([['hist.hash', 96], ['hist.date', 150], ['hist.author', 120], ['hist.text', 0]], histWrapW, lrPx * 2));
+  const graphCols = $derived(fitCols([['graph.flow', flowW], ['graph.text', 0], ['graph.date', 150], ['graph.author', 120]], histWrapW, lrPx * 2));
 
 
   // ------------------------------------------------------------------ フォルダツリー
@@ -842,12 +864,31 @@
     return app.applyMrComments(threads, { project: tab.project, iid: mr.mr.iid, baseSha: mr.baseSha, headSha: mr.headSha });
   }
 
+  /** ファイルを最後に変えたコミット（下の「コミットメッセージ」で求める） */
+  let mrNotes = $state<RangeNotes | null>(null);
+  /** 一覧に「コミットメッセージ」の列を出すか（受け取り中も出す。Git が使えないと分かったら消す） */
+  let mrNotesCol = $state(false);
   /** 行に付いたコメントの数（ファイルごと） */
   const noteCount = $derived(tab.mrThreads ? countByFile(tab.mrThreads) : null);
   /** MR の変更ファイル：番号・状態・ファイル・コメント（コメントの列は取得したときだけ） */
   /** 一覧の列の数（空の行・すき間の行の colspan） */
-  const mrColN = $derived(3 + (showReady ? 1 : 0) + (noteCount ? 1 : 0));
-  const mrCols = $derived([colW('mr.no', 64), colW('mr.kind', 90), ...(showReady ? [24] : []), colW('mr.file', 0), ...(noteCount ? [colW('mr.notes', 88)] : [])]);
+  const mrColN = $derived(3 + (showReady ? 1 : 0) + (mrNotesCol ? 1 : 0) + (noteCount ? 1 : 0));
+  /**
+   * ファイルの列の既定の幅：コミットメッセージを出すときは、名前のすぐ横に出るよう表の幅の 45%（180〜420px）。
+   * 残りをコミットメッセージにする。ドラッグ中は動かさない
+   */
+  const mrFileDef = $derived.by(() => {
+    if (!mrNotesCol) return 0;
+    if (liveCol && frozenCols?.['mr.file']) return frozenCols['mr.file'];
+    const fixed = colW('mr.no', 64) + colW('mr.kind', 90) + (showReady ? 24 : 0) + (noteCount ? colW('mr.notes', 88) : 0);
+    return Math.round(Math.min(420, Math.max(180, (mrWrapW - fixed) * 0.45)));
+  });
+  const mrCols = $derived(
+    fitCols(
+      [['mr.no', 64], ['mr.kind', 90], ...(showReady ? [['mr.ready', 24] as [string, number]] : []), ['mr.file', mrFileDef], ...(mrNotesCol ? [['mr.commit', 0] as [string, number]] : []), ...(noteCount ? [['mr.notes', 88] as [string, number]] : [])],
+      mrWrapW,
+    ),
+  );
   const countOf = (c: GitLabMrChange) => (noteCount?.get(c.newPath) ?? 0) + (c.oldPath !== c.newPath ? (noteCount?.get(c.oldPath) ?? 0) : 0);
   /** コメントを並べて読む一覧の行 */
   const mrRows = $derived(tab.mrThreads && tab.mr ? mrThreadRows(tab.mrThreads, tab.mr.headSha) : []);
@@ -886,7 +927,6 @@
   const mrTotal = $derived(tab.mr?.changes.length ?? 0);
 
   // ------------------------------------------------------------------ コミットメッセージ（ファイルを最後に変えたコミット）
-  let mrNotes = $state<RangeNotes | null>(null);
   $effect(() => {
     const mr = tab.mr;
     void app.settings.commitNotes;
@@ -895,12 +935,15 @@
   });
   async function loadMrNotes(mr: GitLabTab['mr']) {
     mrNotes = null;
-    if (!mr || !notesOn()) return;
+    mrNotesCol = !!mr && notesOn();
+    if (!mr || !mrNotesCol) return;
     rememberRange(tab.project, mr.baseSha, mr.headSha);
     // ツアー用のサンプル：通信せず、見本のコミットを出す
     if (tab.demo) return void (mrNotes = { files: sampleMrNotes() });
     const n = await rangeNotes({ project: tab.project, from: mr.baseSha, to: mr.headSha });
-    if (tab.mr === mr) mrNotes = n;
+    if (tab.mr !== mr) return;
+    mrNotes = n;
+    mrNotesCol = !!n;
   }
   const noteOf = (c: GitLabMrChange) => mrNotes?.files.get(c.deletedFile ? c.oldPath : c.newPath) ?? mrNotes?.files.get(c.oldPath) ?? null;
 
@@ -1183,7 +1226,7 @@
 
 {#snippet grip(key: string)}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <span class="colgrip" class:active={liveCol?.key === key} title={tl('ドラッグで列の幅を変更（ダブルクリックで元に戻す）')} onpointerdown={(e) => startCol(e, key)} ondblclick={() => resetCol(key)}></span>
+  <span class="colgrip" data-col={key} class:active={liveCol?.key === key} title={tl('ドラッグで列の幅を変更（ダブルクリックで元に戻す）')} onpointerdown={(e) => startCol(e, key)} ondblclick={() => resetCol(key)}></span>
 {/snippet}
 
 {#snippet filterRow(graph: boolean)}
@@ -1424,11 +1467,12 @@
           {/if}
         </div>
         {#if tab.histView === 'graph'}
-          <div class="tablewrap">
-            <table class="commits graphtbl fixed" style:width={tableW(graphCols)}>
+          <div class="tablewrap" bind:clientWidth={histWrapW}>
+            <table class="commits graphtbl fixed" style:width={tableW(graphCols, lrPx * 2)}>
               <colgroup>
                 <col style:width={lrWidth} /><col style:width={lrWidth} />
-                {#each graphCols as w}<col style:width={w ? `${w}px` : null} />{/each}
+                {#each graphCols as w}<col style:width="{w}px" />{/each}
+                <col />
               </colgroup>
               <thead>
                 <tr>
@@ -1462,11 +1506,12 @@
             {#if tab.graphMore}<button class="btn subtle small more" onclick={() => loadGraph(true)}>{tl('さらに読み込む')}</button>{/if}
           </div>
         {:else}
-        <div class="tablewrap">
-          <table class="commits fixed" style:width={tableW(histCols)}>
+        <div class="tablewrap" bind:clientWidth={histWrapW}>
+          <table class="commits fixed" style:width={tableW(histCols, lrPx * 2)}>
             <colgroup>
               <col style:width={lrWidth} /><col style:width={lrWidth} />
-              {#each histCols as w}<col style:width={w ? `${w}px` : null} />{/each}
+              {#each histCols as w}<col style:width="{w}px" />{/each}
+              <col />
             </colgroup>
             <thead>
               <tr>
@@ -1570,12 +1615,13 @@
           <FileFilterBar idPrefix="gl-mr" {ext} bind:name={mrName} onExt={setExt} />
           <div class="mrsplit" bind:this={mrSplitEl} style:--mp={prevRatio}>
           <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
-          <div class="tablewrap" class:withprev={app.settings.gitlabMrPreview} bind:this={mrWrap} bind:clientHeight={mrViewH} onscroll={onMrScroll} tabindex="0" onkeydown={mrKey}>
+          <div class="tablewrap" class:withprev={app.settings.gitlabMrPreview} bind:this={mrWrap} bind:clientHeight={mrViewH} bind:clientWidth={mrWrapW} onscroll={onMrScroll} tabindex="0" onkeydown={mrKey}>
             <table class="commits fixed mrtbl" style:width={tableW(mrCols)}>
               <colgroup>
-                {#each mrCols as w}<col style:width={w ? `${w}px` : null} />{/each}
+                {#each mrCols as w}<col style:width="{w}px" />{/each}
+                <col />
               </colgroup>
-              <thead><tr><th class="num" title={tl('表示中の一覧の通し番号（CSV と同じ番号）')}>{tl('番号')}{@render grip('mr.no')}</th><th>{tl('状態')}{@render grip('mr.kind')}</th>{#if showReady}<th class="pfcol" data-tour="gitlab-mr-prefetch" title={tl('先読み（緑：済み、灰色：まだ）')} aria-label={tl('先読み')}></th>{/if}<th>{tl('ファイル')} <span class="cnt">{mrCount}</span>{@render grip('mr.file')}</th>{#if noteCount}<th class="num" title={tl('ファイルの行に付いたコメントの数')}>{tl('コメント')}{@render grip('mr.notes')}</th>{/if}</tr></thead>
+              <thead><tr><th class="num" title={tl('表示中の一覧の通し番号（CSV と同じ番号）')}>{tl('番号')}{@render grip('mr.no')}</th><th>{tl('状態')}{@render grip('mr.kind')}</th>{#if showReady}<th class="pfcol" data-tour="gitlab-mr-prefetch" title={tl('先読み（緑：済み、灰色：まだ）')} aria-label={tl('先読み')}></th>{/if}<th>{tl('ファイル')} <span class="cnt">{mrCount}</span>{@render grip('mr.file')}</th>{#if mrNotesCol}<th title={tl('ファイルを最後に変えたコミット（分岐点から後）')}>{tl('コミットメッセージ')}{@render grip('mr.commit')}</th>{/if}{#if noteCount}<th class="num" title={tl('ファイルの行に付いたコメントの数')}>{tl('コメント')}{@render grip('mr.notes')}</th>{/if}</tr></thead>
               <tbody>
                 {#if mrFrom > 0}<tr class="gap" style:height="{mrFrom * mrRowH}px"><td colspan={mrColN}></td></tr>{/if}
                 {#each changes.slice(mrFrom, mrTo) as c, k (c.oldPath + '>' + c.newPath)}
@@ -1591,9 +1637,12 @@
                       <span class="fname">
                         <Icon name={isMd(c.newPath) || isMd(c.oldPath) ? 'fileMd' : 'file'} size={16} />
                         <span class="fpath">{changeLabel(c)}</span>
-                        {#if noteOf(c)}{@const n = noteOf(c)!}<span class="cnote" data-tour="gitlab-mr-commit" title={noteTitle(n)}>{noteText(n)}</span>{/if}
                       </span>
                     </td>
+                    {#if mrNotesCol}
+                      {@const n = noteOf(c)}
+                      <td class="cnote" data-tour="gitlab-mr-commit" title={n ? noteTitle(n) : null}>{n ? noteText(n) : ''}</td>
+                    {/if}
                     {#if noteCount}<td class="num">{countOf(c) || ''}</td>{/if}
                   </tr>
                 {:else}
@@ -1630,7 +1679,7 @@
                 {#if mrPrev?.left && mrPrev.right && prevAsCode}
                   <CodeDiffView left={mrPrev.left} right={mrPrev.right} whole={app.settings.gitlabMrPreviewWhole} register={setCodeCtl} notes={prevNoteList} />
                 {:else if mrPrev?.left && mrPrev.right}
-                  <PreviewPane mode={app.settings.gitlabMrPreviewMode} left={mrPrev.left} right={mrPrev.right} opts={app.previewOpts} diffOnly={!app.settings.gitlabMrPreviewWhole} split={app.settings.previewSplitRatio} onWide={(w) => app.update('previewWide', w)} register={setPvCtl} notes={prevNoteList} />
+                  <PreviewPane mode={app.settings.gitlabMrPreviewMode} left={mrPrev.left} right={mrPrev.right} opts={app.previewOpts} diffOnly={!app.settings.gitlabMrPreviewWhole} split={app.settings.previewSplitRatio} onWide={(w) => app.update('previewWide', w)} register={setPvCtl} notes={app.settings.gitCodeLens ? prevNoteList : null} />
                 {:else if mrPrev?.error}
                   <div class="empty muted">{mrPrev.error}</div>
                 {:else if mrPrev}
@@ -2334,19 +2383,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* ファイルを最後に変えたコミットの件名（ファイル名の横。狭ければ先に省く） */
-  .fname .cnote {
-    flex: 0 10000 auto;
-    min-width: 0;
-    margin-left: 10px;
+  /* ファイルを最後に変えたコミットの件名（「コミットメッセージ」の列。狭ければ省く） */
+  td.cnote {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 12px;
-    color: var(--fg3);
-  }
-  .fname .fpath {
-    flex: 0 1 auto;
+    color: var(--fg2);
   }
   code {
     font-size: 12px;

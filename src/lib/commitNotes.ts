@@ -31,6 +31,9 @@ export interface NoteRange {
 /** 表示するか（設定「コミットメッセージ」がオンで、Git で受け取る設定のとき） */
 export const notesOn = () => app.settings.commitNotes && app.settings.gitCompare;
 
+/** コードに出すもの（設定［GitLens］：Git CodeLens・Inline Blame・カーソル行の枠） */
+export const lensOpts = () => ({ lens: app.settings.gitCodeLens, blame: app.settings.gitInlineBlame, frame: app.settings.gitLineFrame });
+
 const ranges = new Map<string, Promise<RangeNotes | null>>();
 const blames = new Map<string, Promise<BlameNotes | null>>();
 /** MR の変更後 → 分岐点（追加されたファイルの比較は左が「なし」なので、範囲の始まりをここから引く） */

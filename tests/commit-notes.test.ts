@@ -7,7 +7,7 @@ import { EditorState, EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { MergeView } from '@codemirror/merge';
 import { ago, blockText, commitsOfLines, rangeOfPaths, rememberRange, noteText, type BlameNotes } from '../src/lib/commitNotes';
-import { commitLens, setNotes } from '../src/lib/editor/commitLens';
+import { commitLens, setLensOpts, setNotes } from '../src/lib/editor/commitLens';
 import { gitlabDocPath, NULL_SHA } from '../src/lib/api';
 import type { GitLabCommit } from '../src/lib/types';
 
@@ -94,6 +94,44 @@ describe('コード差分の表示（CodeMirror）', () => {
     // 消すと出さない
     mv.b.dispatch({ effects: setNotes.of(null) });
     expect(mv.b.dom.querySelectorAll('.cm-commitNote, .cm-commitLens').length).toBe(0);
+    mv.destroy();
+  });
+
+  it('複数行の塊でも、件名と枠はカーソルのある行に付く', () => {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const mv = new MergeView({ a: { doc: 'x\n', extensions: [] }, b: { doc: 'p\nq\nr\n', extensions: [commitLens()] }, parent });
+    mv.b.dispatch({ effects: setNotes.of({ commits: [A], lines: [0, 0, 0] }) });
+    for (const [line, text] of [[1, 'p'], [2, 'q'], [3, 'r']] as const) {
+      mv.b.dispatch({ selection: EditorSelection.cursor(mv.b.state.doc.line(line).from) });
+      const notesNow = [...mv.b.dom.querySelectorAll('.cm-commitNote')];
+      expect(notesNow.length).toBe(1);
+      // 件名はその行の中（行末）に置く
+      expect(notesNow[0].closest('.cm-line')?.textContent).toBe(text + (notesNow[0].textContent ?? ''));
+      const frames = [...mv.b.dom.querySelectorAll('.cm-cursorFrame')];
+      expect(frames.length).toBe(1);
+      expect(frames[0]).toBe(notesNow[0].closest('.cm-line'));
+    }
+    mv.destroy();
+  });
+
+  it('設定［GitLens］で、塊の上・行末・枠をそれぞれ消せる', () => {
+    const mv = build();
+    mv.b.dispatch({ effects: setNotes.of(notes), selection: EditorSelection.cursor(mv.b.state.doc.line(2).from) });
+    const count = () => ['.cm-commitLens', '.cm-commitNote', '.cm-cursorFrame'].map((s) => mv.b.dom.querySelectorAll(s).length);
+    expect(count()).toEqual([2, 1, 1]);
+    mv.b.dispatch({ effects: setLensOpts.of({ lens: false, blame: true, frame: true }) });
+    expect(count()).toEqual([0, 1, 1]);
+    mv.b.dispatch({ effects: setLensOpts.of({ lens: true, blame: false, frame: true }) });
+    expect(count()).toEqual([2, 0, 1]);
+    mv.b.dispatch({ effects: setLensOpts.of({ lens: true, blame: true, frame: false }) });
+    expect(count()).toEqual([2, 1, 0]);
+    // 最初から消して作る
+    const parent = document.createElement('div');
+    const off = new MergeView({ a: { doc: '1\n', extensions: [] }, b: { doc: '二\n', extensions: [commitLens({ lens: false, blame: false, frame: false })] }, parent });
+    off.b.dispatch({ effects: setNotes.of({ commits: [A], lines: [0] }) });
+    expect(off.b.dom.querySelectorAll('.cm-commitLens, .cm-commitNote, .cm-cursorFrame').length).toBe(0);
+    off.destroy();
     mv.destroy();
   });
 
