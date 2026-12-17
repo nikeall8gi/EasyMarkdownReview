@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { EditorState, EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { MergeView } from '@codemirror/merge';
+import { i18n } from '../src/lib/i18n.svelte';
 import { ago, blockText, commitsOfLines, rangeOfPaths, rememberRange, noteText, type BlameNotes } from '../src/lib/commitNotes';
 import { commitLens, setLensOpts, setNotes } from '../src/lib/editor/commitLens';
 import { gitlabDocPath, NULL_SHA } from '../src/lib/api';
@@ -34,6 +35,20 @@ describe('行ごとのコミット', () => {
     expect(blockText([B, A])).toMatch(/^四行目を足す · 佐藤 花子 · .+（ほか 1 件）$/);
     expect(blockText([])).toBe('');
     expect(noteText(A)).toMatch(/^二行目を直す · 佐藤 花子/);
+  });
+
+  it('英語では単数・複数を言い分ける（1 day ago / 2 days ago）', () => {
+    const now = new Date('2026-12-05T10:00:00+09:00').getTime();
+    i18n.lang = 'en';
+    try {
+      expect(ago('2026-12-04T10:00:00+09:00', now)).toBe('1 day ago');
+      expect(ago(B.committedDate, now)).toBe('2 days ago');
+      expect(ago('2026-12-05T09:59:00+09:00', now)).toBe('1 minute ago');
+      expect(ago('2025-12-01T10:00:00+09:00', now)).toBe('1 year ago');
+      expect(ago('2026-12-05T09:59:50+09:00', now)).toBe('just now');
+    } finally {
+      i18n.lang = 'ja';
+    }
   });
 });
 

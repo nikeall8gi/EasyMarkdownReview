@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "EasyMarkdownReview",
-  "version": "1.22.1",
+  "version": "1.22.2",
   "identifier": "io.github.easymarkdownreview",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -76,6 +76,7 @@
       "../release/images/review-cycle.svg": "images/review-cycle.svg",
       "../release/images/review-table.svg": "images/review-table.svg",
       "../release/images/mr-comments.svg": "images/mr-comments.svg",
+      "../release/images/commit-lens.svg": "images/commit-lens.svg",
       "../release/images/notation-check.svg": "images/notation-check.svg",
       "../release/images/merge3.svg": "images/merge3.svg",
       "../release/images/folder-search.svg": "images/folder-search.svg",
@@ -86,6 +87,7 @@
       "../release/images/en/review-cycle.svg": "images/en/review-cycle.svg",
       "../release/images/en/review-table.svg": "images/en/review-table.svg",
       "../release/images/en/mr-comments.svg": "images/en/mr-comments.svg",
+      "../release/images/en/commit-lens.svg": "images/en/commit-lens.svg",
       "../release/images/en/notation-check.svg": "images/en/notation-check.svg",
       "../release/images/en/merge3.svg": "images/en/merge3.svg",
       "../release/images/en/folder-search.svg": "images/en/folder-search.svg",

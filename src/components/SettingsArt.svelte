@@ -137,11 +137,11 @@
       <rect x="56" y={y} width={[44, 36, 40][i]} height="4" rx="1" fill="var(--fg4)" opacity="0.7" />
     {/each}
   {:else if name === 'git-codelens'}
-    <!-- 変わった所の上に ◆ と件名 -->
+    <!-- 変わった所の上に、コミットの印と件名 -->
     <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
     <rect x="9" y="8" width="44" height="4" rx="1" fill="var(--stroke2)" />
-    <path d="M9 18l3 3-3 3-3-3z" fill="var(--brand)" />
-    <rect x="16" y="19" width="52" height="4" rx="1" fill="var(--fg3)" opacity="0.7" />
+    <g fill="none" stroke="var(--brand)" stroke-width="1.2" stroke-linecap="round"><circle cx="10" cy="21" r="2" /><path d="M5 21h3M12 21h3" /></g>
+    <rect x="18" y="19" width="52" height="4" rx="1" fill="var(--fg3)" opacity="0.7" />
     <rect x="6" y="28" width="100" height="9" rx="1" fill="var(--diff-line, #fff4ce)" />
     <rect x="9" y="30.5" width="48" height="4" rx="1" fill="var(--fg2)" />
     <rect x="6" y="39" width="100" height="9" rx="1" fill="var(--diff-line, #fff4ce)" />
@@ -159,7 +159,7 @@
     <!-- カーソルのある行を灰色の枠で囲む -->
     <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
     <rect x="9" y="12" width="52" height="4" rx="1" fill="var(--stroke2)" />
-    <rect x="5" y="25" width="102" height="12" rx="2" fill="none" stroke="var(--fg4)" stroke-width="1.2" />
+    <rect x="5" y="25" width="102" height="12" rx="2" fill="none" stroke="var(--stroke-accessible)" stroke-width="1.2" />
     <rect x="9" y="29" width="34" height="4" rx="1" fill="var(--fg2)" />
     <line x1="44" y1="27.5" x2="44" y2="34.5" stroke="var(--fg1)" stroke-width="1" />
     <rect x="52" y="29.5" width="40" height="3" rx="1" fill="var(--fg4)" opacity="0.6" />

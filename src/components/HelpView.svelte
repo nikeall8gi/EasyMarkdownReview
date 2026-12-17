@@ -10,7 +10,8 @@
   import type { IconName } from '../lib/icons';
   import { graphColor, labelColor, layoutGraph } from '../lib/gitGraph';
   import { changeKind, changeKindLabel, changeLabel } from '../lib/gitlabCsv';
-  import { SAMPLE_COMMITS, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS } from '../lib/gitlabSample';
+  import { SAMPLE_COMMITS, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, sampleMrNotes } from '../lib/gitlabSample';
+  import { noteText } from '../lib/commitNotes';
   import { tl } from '../lib/i18n.svelte';
 
   let { onTour, onSample, initialTab = 'start' }: { onTour: () => void; onSample?: () => void; initialTab?: string } = $props();
@@ -481,7 +482,7 @@
 
         <h3 class="sub">{tl('読み込むと、こう表示されます（サンプル）')}</h3>
         <div class="glshots">
-          <figure class="shot card">
+          <figure class="shot card fshot">
             <figcaption><Icon name="compare" size={16} /><span class="ttl">{tl('ファイル比較')}</span><span class="muted">{tl('ファイル → コミットを 2 つ →［比較］')}</span></figcaption>
             <div class="scr">
               <div class="stree">
@@ -503,7 +504,8 @@
             </div>
             <p class="cap">{tl('新しい順に表示、● は選択中のファイルを変更したコミット')}</p>
           </figure>
-          <figure class="shot card">
+          <!-- MR は［コミットメッセージ］の列まで読めるよう、横いっぱいに -->
+          <figure class="shot card fshot">
             <figcaption><Icon name="merge" size={16} /><span class="ttl">{tl('マージリクエスト')}</span><span class="muted">{tl('選ぶ → 変更ファイルをクリックでプレビュー')}</span></figcaption>
             <div class="scr">
               <div class="stree">
@@ -514,8 +516,11 @@
               <div class="schanges">
                 <div class="slink">!{SAMPLE_MR_DETAIL.mr.iid} {SAMPLE_MR_DETAIL.mr.title}<Icon name="external" size={12} /></div>
                 <div class="scount muted">{tl('全 {length} 件', { length: SAMPLE_MR_DETAIL.changes.length })}</div>
+                <!-- ファイル名のすぐ横に［コミットメッセージ］の列（アプリの一覧と同じ） -->
+                <div class="mrow shead"><span class="sno"></span><span class="skind"></span><span class="sico"></span><span class="sname">{tl('ファイル')}</span><span class="snote">{tl('コミットメッセージ')}</span></div>
                 {#each SAMPLE_MR_DETAIL.changes as ch, i}
-                  <div class="mrow"><span class="sno">{i + 1}</span><span class="skind s-{changeKind(ch)}">{changeKindLabel(changeKind(ch))}</span><Icon name={ch.newPath.endsWith('.md') ? 'fileMd' : 'file'} size={14} />{changeLabel(ch)}</div>
+                  {@const c = sampleMrNotes().get(ch.deletedFile ? ch.oldPath : ch.newPath)}
+                  <div class="mrow"><span class="sno">{i + 1}</span><span class="skind s-{changeKind(ch)}">{changeKindLabel(changeKind(ch))}</span><Icon name={ch.newPath.endsWith('.md') ? 'fileMd' : 'file'} size={14} /><span class="sname">{changeLabel(ch)}</span><span class="snote">{c ? noteText(c) : ''}</span></div>
                 {/each}
               </div>
             </div>
@@ -1307,6 +1312,31 @@
   .scount {
     font-size: 11px;
     text-align: right;
+  }
+  .sname {
+    flex: 0 0 38%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .snote {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 11px;
+    color: var(--fg3);
+  }
+  .sico {
+    flex: none;
+    width: 14px;
+  }
+  .shead {
+    font-size: 11px;
+    color: var(--fg3);
+  }
+  .shead .snote {
+    color: var(--fg3);
   }
   .sno {
     flex: none;
