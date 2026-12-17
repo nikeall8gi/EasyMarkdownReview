@@ -35,6 +35,8 @@
   import PreviewPane, { type DocInput } from './PreviewPane.svelte';
   import CodeDiffView from './CodeDiffView.svelte';
   import { i18n, tl } from '../lib/i18n.svelte';
+  import { blameNotes, noteText, noteTitle, notesOn, rangeNotes, rememberRange, type BlameNotes, type RangeNotes } from '../lib/commitNotes';
+  import { sampleMrBlame, sampleMrNotes } from '../lib/gitlabSample';
 
   let { tab }: { tab: GitLabTab } = $props();
 
@@ -883,6 +885,25 @@
   });
   const mrTotal = $derived(tab.mr?.changes.length ?? 0);
 
+  // ------------------------------------------------------------------ コミットメッセージ（ファイルを最後に変えたコミット）
+  let mrNotes = $state<RangeNotes | null>(null);
+  $effect(() => {
+    const mr = tab.mr;
+    void app.settings.commitNotes;
+    void app.settings.gitCompare;
+    untrack(() => loadMrNotes(mr));
+  });
+  async function loadMrNotes(mr: GitLabTab['mr']) {
+    mrNotes = null;
+    if (!mr || !notesOn()) return;
+    rememberRange(tab.project, mr.baseSha, mr.headSha);
+    // ツアー用のサンプル：通信せず、見本のコミットを出す
+    if (tab.demo) return void (mrNotes = { files: sampleMrNotes() });
+    const n = await rangeNotes({ project: tab.project, from: mr.baseSha, to: mr.headSha });
+    if (tab.mr === mr) mrNotes = n;
+  }
+  const noteOf = (c: GitLabMrChange) => mrNotes?.files.get(c.deletedFile ? c.oldPath : c.newPath) ?? mrNotes?.files.get(c.oldPath) ?? null;
+
   /** 変更ファイルの一覧は、見えている行だけを描く（10 万件でも固まらない） */
   let mrWrap = $state<HTMLDivElement | null>(null);
   let mrTop = $state(0);
@@ -948,6 +969,7 @@
     const lSha = c.newFile ? NULL_SHA : mr.baseSha;
     const rSha = c.deletedFile ? NULL_SHA : mr.headSha;
     const key = `${tab.project}|${lSha}|${c.oldPath}|${rSha}|${c.newPath}`;
+    loadPrevNotes(c, mr, key);
     if (isBinaryPath(c.newPath) || isBinaryPath(c.oldPath)) return (mrPrev = { key, error: tl('画像などのバイナリはプレビューしません（ダブルクリックで比較）') });
     // ツアー用のサンプル：GitLab とは通信せず、見本の文で見せる
     if (tab.demo) {
@@ -979,6 +1001,21 @@
       }
     }, 350);
   }
+
+  /** プレビューの、新しい側の行ごとのコミット（↑↓ で次々に選んだときは、止まった行だけ求める） */
+  let prevNotes = $state<{ key: string; notes: BlameNotes } | null>(null);
+  let notesTimer: ReturnType<typeof setTimeout> | undefined;
+  function loadPrevNotes(c: GitLabMrChange, mr: NonNullable<GitLabTab['mr']>, key: string) {
+    clearTimeout(notesTimer);
+    if (prevNotes?.key !== key) prevNotes = null;
+    if (c.deletedFile || !notesOn() || isBinaryPath(c.newPath)) return;
+    if (tab.demo) return void (prevNotes = { key, notes: sampleMrBlame(isMd(c.newPath), c.newFile) });
+    notesTimer = setTimeout(async () => {
+      const n = await blameNotes({ project: tab.project, from: mr.baseSha, to: mr.headSha }, c.newPath, c.renamedFile ? c.oldPath : null);
+      if (n && mrPrev?.key === key) prevNotes = { key, notes: n };
+    }, 400);
+  }
+  const prevNoteList = $derived(prevNotes && prevNotes.key === mrPrev?.key ? prevNotes.notes : null);
 
   const prevKey = (c: GitLabMrChange, mr: NonNullable<GitLabTab['mr']>) => `${tab.project}|${c.newFile ? NULL_SHA : mr.baseSha}|${c.oldPath}|${c.deletedFile ? NULL_SHA : mr.headSha}|${c.newPath}`;
   /** 受け取り中の組（同じ組を二重に取りに行かない） */
@@ -1554,6 +1591,7 @@
                       <span class="fname">
                         <Icon name={isMd(c.newPath) || isMd(c.oldPath) ? 'fileMd' : 'file'} size={16} />
                         <span class="fpath">{changeLabel(c)}</span>
+                        {#if noteOf(c)}{@const n = noteOf(c)!}<span class="cnote" data-tour="gitlab-mr-commit" title={noteTitle(n)}>{noteText(n)}</span>{/if}
                       </span>
                     </td>
                     {#if noteCount}<td class="num">{countOf(c) || ''}</td>{/if}
@@ -1590,9 +1628,9 @@
               </div>
               <div class="mrprev-body">
                 {#if mrPrev?.left && mrPrev.right && prevAsCode}
-                  <CodeDiffView left={mrPrev.left} right={mrPrev.right} whole={app.settings.gitlabMrPreviewWhole} register={setCodeCtl} />
+                  <CodeDiffView left={mrPrev.left} right={mrPrev.right} whole={app.settings.gitlabMrPreviewWhole} register={setCodeCtl} notes={prevNoteList} />
                 {:else if mrPrev?.left && mrPrev.right}
-                  <PreviewPane mode={app.settings.gitlabMrPreviewMode} left={mrPrev.left} right={mrPrev.right} opts={app.previewOpts} diffOnly={!app.settings.gitlabMrPreviewWhole} split={app.settings.previewSplitRatio} onWide={(w) => app.update('previewWide', w)} register={setPvCtl} />
+                  <PreviewPane mode={app.settings.gitlabMrPreviewMode} left={mrPrev.left} right={mrPrev.right} opts={app.previewOpts} diffOnly={!app.settings.gitlabMrPreviewWhole} split={app.settings.previewSplitRatio} onWide={(w) => app.update('previewWide', w)} register={setPvCtl} notes={prevNoteList} />
                 {:else if mrPrev?.error}
                   <div class="empty muted">{mrPrev.error}</div>
                 {:else if mrPrev}
@@ -2295,6 +2333,20 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* ファイルを最後に変えたコミットの件名（ファイル名の横。狭ければ先に省く） */
+  .fname .cnote {
+    flex: 0 10000 auto;
+    min-width: 0;
+    margin-left: 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--fg3);
+  }
+  .fname .fpath {
+    flex: 0 1 auto;
   }
   code {
     font-size: 12px;

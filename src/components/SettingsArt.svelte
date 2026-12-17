@@ -125,6 +125,18 @@
     {#each [14, 23, 32, 41] as y, i}<rect x="13" {y} width="36" height="5" rx="1" fill="var(--stroke2)" />{#if i < 2}<circle cx="59" cy={y + 2.5} r="3.5" fill="#107c10" />{:else if i === 2}<circle cx="59" cy={y + 2.5} r="3.5" fill="none" stroke="var(--brand)" stroke-width="1.5" stroke-dasharray="4 2" />{/if}{/each}
     <path d="M86 12v30M81 37l5 6 5-6" fill="none" stroke="var(--brand)" stroke-width="1.8" />
     <text x="76" y="58" font-size="8" fill="var(--fg2)">{tl('順に')}</text>
+  {:else if name === 'commit-note'}
+    <!-- 変わった行の上と、カーソルのある行の横にコミットの件名 -->
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <path d="M9 11l3 3-3 3-3-3z" fill="var(--brand)" />
+    <rect x="16" y="12" width="52" height="4" rx="1" fill="var(--fg3)" opacity="0.6" />
+    <rect x="6" y="21" width="100" height="9" rx="1" fill="var(--diff-line, #fff4ce)" />
+    <rect x="9" y="23.5" width="40" height="4" rx="1" fill="var(--fg2)" />
+    <rect x="6" y="33" width="100" height="9" rx="1" fill="var(--diff-line, #fff4ce)" />
+    <rect x="9" y="35.5" width="28" height="4" rx="1" fill="var(--fg2)" />
+    <line x1="38" y1="34.5" x2="38" y2="40.5" stroke="var(--fg1)" stroke-width="1" />
+    <rect x="46" y="36" width="44" height="3" rx="1" fill="var(--fg4)" opacity="0.6" />
+    <rect x="9" y="48" width="56" height="4" rx="1" fill="var(--stroke2)" />
   {:else if name === 'language'}
     <!-- 同じ画面を日本語と英語で -->
     <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />

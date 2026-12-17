@@ -45,6 +45,8 @@
   import type { CommentAnchor, ReviewComment } from '../lib/types';
   import Icon from './Icon.svelte';
   import { dragSplitX } from '../lib/splitDrag';
+  import { commitLens, setNotes } from '../lib/editor/commitLens';
+  import { blameNotes, notesOn, rangeOfPaths, type BlameNotes } from '../lib/commitNotes';
 
   let { tab }: { tab: CompareTab } = $props();
 
@@ -415,6 +417,7 @@
 
   function extensions(side: 'left' | 'right'): Extension[] {
     return [
+      side === 'right' ? commitLens() : [],
       lnComp.of(app.settings.showLineNumbers ? lineNumbers() : []),
       bmGutter,
       bmField,
@@ -522,9 +525,28 @@
       }
     }
     applyComments();
+    if (notes) mv.b.dispatch({ effects: setNotes.of(notes) });
     updateCounts();
     scheduleMeasure();
   }
+
+  // ---------------------------------------------------------------- コミットメッセージ（GitLab の 2 つの版を比べているときだけ）
+  let notes: BlameNotes | null = null;
+  $effect(() => {
+    const got = rangeOfPaths(tab.left?.path, tab.right?.path);
+    void app.settings.commitNotes;
+    void app.settings.gitCompare;
+    untrack(() => {
+      notes = null;
+      mv?.b.dispatch({ effects: setNotes.of(null) });
+      if (!got || !notesOn()) return;
+      void blameNotes(got.range, got.path, got.oldPath !== got.path ? got.oldPath : null).then((n) => {
+        if (!n || rangeOfPaths(tab.left?.path, tab.right?.path)?.range.to !== got.range.to) return;
+        notes = n;
+        mv?.b.dispatch({ effects: setNotes.of(n) });
+      });
+    });
+  });
 
   // ---------------------------------------------------------------- 差分ナビゲーション
   function chunks(): readonly Chunk[] {

@@ -840,6 +840,16 @@
           </div>
         </div>
         <div class="row">
+          <SettingsArt name="commit-note" />
+          <div class="lbl">
+            <strong>{tl('コミットメッセージ')}</strong>
+            <span>{tl('MR や比較の差分の横に、変えたコミットの件名を出す（Git を使うときだけ）')}</span>
+          </div>
+          <div class="ctl">
+            <label class="switch"><input type="checkbox" bind:checked={s.commitNotes} onchange={saveNow} /><span>{s.commitNotes ? tl('オン') : tl('オフ')}</span></label>
+          </div>
+        </div>
+        <div class="row">
           <SettingsArt name="gitlab-cache" />
           <div class="lbl">
             <strong>{tl('GitLab のキャッシュ')}</strong>

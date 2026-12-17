@@ -154,7 +154,7 @@ pub struct TreeItem {
     pub id: String,
 }
 
-#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(default, rename_all(serialize = "camelCase"))]
 pub struct Commit {
     pub id: String,
@@ -1393,6 +1393,29 @@ impl Client {
         let commits: Vec<Commit> = serde_json::from_slice(&r.body).map_err(|e| ApiError::from(format!("GitLab の応答を解釈できません: {}", e)))?;
         let has_more = r.header("x-next-page").map(|s| !s.trim().is_empty()).unwrap_or(false);
         Ok(CommitPage { commits, has_more })
+    }
+
+    /// 2 つのコミットの範囲（from..to）のコミットと、ファイルごとの最後のコミット（コミットメッセージの表示用）。
+    /// Git だけで求める（API で求めるとコミットの数だけ要求が増えるので）。Git が使えなければ None
+    pub fn range_log(&self, project: &str, from: &str, to: &str) -> Result<Option<super::git::RangeLog>, ApiError> {
+        let project = check_project(project)?;
+        let (from, to) = (from.to_lowercase(), to.to_lowercase());
+        if !is_full_sha(&from) || !is_full_sha(&to) || from == NULL_SHA || to == NULL_SHA {
+            return Err(ApiError::from("コミットの指定が正しくありません".to_string()));
+        }
+        self.by_git_as(project, "コミットを受け取っています", |q| super::git::range_log(q, &from, &to))
+    }
+
+    /// to の版のファイルの、行ごとの「範囲（from..to）の中で最後に変えたコミット」。Git が使えなければ None
+    pub fn blame(&self, project: &str, from: &str, to: &str, path: &str, old_path: Option<&str>) -> Result<Option<super::git::Blame>, ApiError> {
+        let project = check_project(project)?;
+        let (from, to) = (from.to_lowercase(), to.to_lowercase());
+        if !is_full_sha(&from) || !is_full_sha(&to) || from == NULL_SHA || to == NULL_SHA {
+            return Err(ApiError::from("コミットの指定が正しくありません".to_string()));
+        }
+        let path = check_path(path)?;
+        let old = old_path.map(check_path).transpose()?;
+        self.by_git_as(project, "行のコミットを調べています", |q| super::git::blame(q, &from, &to, &path, old.as_deref()))
     }
 
     /// 複数のファイル（比較の左右など）をまとめて取得する。Git が使えれば 1〜2 回の受け取りで済ませ、

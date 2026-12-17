@@ -152,6 +152,12 @@ export const api = {
     invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_file_commits', { project, gitRef, path, page, base }),
   gitlabAllCommits: (project: string, page: number) =>
     invoke<{ commits: GitLabCommit[]; hasMore: boolean }>('gitlab_all_commits', { project, page }),
+  /** 範囲（from..to）のコミットと、ファイルごとの最後のコミット（files：[パス, commits の番号]）。Git が使えなければ null */
+  gitlabRangeLog: (project: string, from: string, to: string) =>
+    invoke<{ commits: GitLabCommit[]; files: [string, number][] } | null>('gitlab_range_log', { project, from, to }),
+  /** to の版のファイルの、行ごとの「範囲の中で最後に変えたコミット」（lines は commits の番号。範囲より前からある行は -1）。Git が使えなければ null */
+  gitlabBlame: (project: string, from: string, to: string, path: string, oldPath: string | null) =>
+    invoke<{ commits: GitLabCommit[]; lines: number[] } | null>('gitlab_blame', { project, from, to, path, oldPath }),
   gitlabReadFile: (project: string, sha: string, path: string) => invoke<TextDoc>('gitlab_read_file', { project, sha, path }),
   /** 複数のファイル（比較の左右など）をまとめて取得する。Git ならまとめて 1〜2 回の受け取りで済む */
   /** localOnly：手元（Git の保存先）にある中身だけを読み、無ければ取りに行かずに失敗する */

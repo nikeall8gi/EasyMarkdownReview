@@ -143,7 +143,8 @@ function doc(path: string): TextDoc {
 
 // ---------------------------------------------------------------- GitLab（偽のプロジェクト）
 const SHA = { v1: '1111111111111111111111111111111111111111', v2: '2222222222222222222222222222222222222222', v3: '3333333333333333333333333333333333333333' };
-let glApproved = false;
+// ?approve：接続の承認を済ませた状態で始める（確認のダイアログを出せないブラウザーで画面を確かめるとき）
+let glApproved = new URLSearchParams(location.search).has('approve');
 /** 開発用：別ウィンドウ（ポップアップ）の代わりに開いたブラウザーのウィンドウ */
 let popupWin: Window | null = null;
 // 追加した言語パック（開発用の模擬）
@@ -215,6 +216,12 @@ function glCount(cmd: string, a: Record<string, unknown>): number {
       return Math.min(1, (a.items as [string, string][]).reduce((n, [sha, path]) => n + once(`file|${sha}|${path}`), 0));
     case 'gitlab_merge_request':
       return 2;
+    case 'gitlab_range_log':
+      // Git で範囲のコミットとフォルダの一覧を受け取る（1〜2 回）。2 回目からは通信しない
+      return once(`range|${a.from}|${a.to}`) * 2;
+    case 'gitlab_blame':
+      // 範囲の中の版の中身を、まとめて 1 回で受け取る
+      return once(`blame|${a.from}|${a.to}|${a.path}`);
     case 'gitlab_prefetch_files':
       // 進み具合は中で模擬する
       return 0;
@@ -257,7 +264,7 @@ function manyChanges(n: number) {
   });
 }
 async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
-  const net = ['gitlab_check', 'gitlab_projects', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_read_files', 'gitlab_prefetch_files', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_open_mr', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login'];
+  const net = ['gitlab_check', 'gitlab_projects', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_read_files', 'gitlab_prefetch_files', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_open_mr', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login', 'gitlab_range_log', 'gitlab_blame'];
   if (net.includes(cmd)) {
     if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
     if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
@@ -413,6 +420,27 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
           { oldPath: 'tools/setup.bat', newPath: 'tools/setup.bat', newFile: false, renamedFile: false, deletedFile: false },
         ],
       };
+    case 'gitlab_range_log': {
+      if (new URLSearchParams(location.search).has('nogit')) return null;
+      const mine = [commits[0], { ...commits[0], id: 'c'.repeat(40), shortId: 'cccccccc', title: '表の列を見直す', authorName: '鈴木 一郎', committedDate: '2026-12-02T17:20:00+09:00' }];
+      const paths = ['docs/要件定義書.md', 'docs/追加資料.md', 'docs/旧資料.md', 'docs/設計/基本設計書.md', 'docs/設計/設計.md', 'docs/img.png', 'tools/report.py', 'tools/setup.bat', ...manyChanges(BIG || 2500).map((c) => c.newPath)];
+      return { commits: mine, files: paths.map((p, i) => [p, i % 3 === 1 ? 1 : 0]) };
+    }
+    case 'gitlab_blame': {
+      if (new URLSearchParams(location.search).has('nogit')) return null;
+      // 変更前に無い行を、範囲のコミットが変えたことにする（交互に 2 つのコミット）
+      const before = new Set(glText(String(a.from), String(a.oldPath ?? a.path)).split('\n'));
+      const mine = [commits[0], { ...commits[0], id: 'c'.repeat(40), shortId: 'cccccccc', title: '表の列を見直す', authorName: '鈴木 一郎', committedDate: '2026-12-02T17:20:00+09:00' }];
+      let k = 0;
+      let prev = false;
+      const lines = glText(String(a.to), String(a.path)).split('\n').map((l) => {
+        const changed = !before.has(l);
+        if (changed && !prev) k++;
+        prev = changed;
+        return changed ? k % 2 : -1;
+      });
+      return { commits: mine, lines };
+    }
     case 'gitlab_open_mr':
       // 開発用：ブラウザーは開かず、開く URL を知らせるだけ
       console.info(`[模擬] ブラウザーで開く: ${glStatus().url.replace(/\/+$/, '')}/${String(a.project)}/-/merge_requests/${String(a.iid)}`);

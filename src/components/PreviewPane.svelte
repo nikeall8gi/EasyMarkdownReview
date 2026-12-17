@@ -47,6 +47,7 @@
   import Icon from './Icon.svelte';
   import { dragSplitX } from '../lib/splitDrag';
   import { i18n, tl } from '../lib/i18n.svelte';
+  import { blockText, commitsOfLines, noteTitle, type BlameNotes } from '../lib/commitNotes';
 
   interface Props {
     /** new：新のみ（新しい文書だけを表示し、変わった字句に印を付ける。消えた文字は出さない） */
@@ -75,6 +76,8 @@
     onSplit?: (ratio: number) => void;
     /** ［横いっぱい］を切り替えたとき。省略時はボタンを出さない */
     onWide?: (wide: boolean) => void;
+    /** 新しい側の行ごとのコミット（変わったブロックの上に、コミットメッセージを出す） */
+    notes?: BlameNotes | null;
   }
 
   let {
@@ -97,6 +100,7 @@
     split = 0.5,
     onSplit,
     onWide,
+    notes = null,
   }: Props = $props();
 
   let root: HTMLDivElement;
@@ -307,6 +311,7 @@
     rendered = true;
     setupObservers();
     applyComments();
+    applyNotes();
     onCounts?.(changeEls.length, cur);
     if (follow) queueMicrotask(() => follow && followTo(follow));
   }
@@ -722,6 +727,25 @@
     }
   }
 
+  // ---------------------------------------------------------------- コミットメッセージ（変わったブロックの上）
+  function applyNotes() {
+    if (!root) return;
+    root.querySelectorAll('.pv-lens').forEach((e) => e.remove());
+    const n = notes;
+    if (!n || renderedMode === 'single') return;
+    for (const b of root.querySelectorAll<HTMLElement>('.pblk[data-side="right"]')) {
+      if (b.dataset.status !== 'added' && b.dataset.status !== 'modified') continue;
+      if (b.parentElement?.closest('.pblk')) continue;
+      const list = commitsOfLines(n, Number(b.dataset.ls), Number(b.dataset.le));
+      if (!list.length) continue;
+      const lens = el('div', 'pv-lens');
+      lens.textContent = blockText(list);
+      lens.title = list.map(noteTitle).join('\n\n');
+      lens.setAttribute('aria-hidden', 'true');
+      b.prepend(lens);
+    }
+  }
+
   function reveal(c: ReviewComment) {
     const blk = Array.from(root.querySelectorAll<HTMLElement>('.pblk')).find(
       (b) => (c.side === 'single' || b.dataset.side === c.side || b.dataset.side === 'single') && Number(b.dataset.ls) <= c.lineStart && c.lineStart <= Number(b.dataset.le),
@@ -872,7 +896,7 @@
         return { index: 0, total: 0 };
       }
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-        acceptNode: (n) => (n.parentElement?.closest('pre.mermaid-src, .pv-cbadge, .pv-head, .pv-swaphint, .mm-guess') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+        acceptNode: (n) => (n.parentElement?.closest('pre.mermaid-src, .pv-cbadge, .pv-head, .pv-swaphint, .mm-guess, .pv-lens') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
       });
       let n: Node | null;
       while ((n = walker.nextNode()) && findRanges.length < 5000) {
@@ -997,6 +1021,11 @@
     void JSON.stringify(comments.map((c) => [c.id, c.side, c.lineStart, c.lineEnd, c.body, c.categoryName]));
     void selectedCommentId;
     untrack(applyComments);
+  });
+
+  $effect(() => {
+    void notes;
+    untrack(() => rendered && applyNotes());
   });
 </script>
 

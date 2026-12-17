@@ -2083,6 +2083,23 @@
     "衝突の選択を外して再読み込みしますか？": "Clear conflict choices and reload?",
     "選んだ側（自分・相手・両方・元のまま）は外れます": "The sides you chose (Mine, Theirs, Both, Keep base) will be cleared",
     "比べ方が変わったため、衝突の選択を外しました": "The compare options changed, so the conflict choices were cleared",
-    "先読みの受け取り量が上限に達した": "prefetch reached its download limit"
+    "先読みの受け取り量が上限に達した": "prefetch reached its download limit",
+    "どのコミットで変えたか知りたい": "Which commit changed this?",
+    "一覧のファイル名の横・差分の上・カーソルの行に件名（Git のとき）": "Its title shows next to the file name, above changes and at the cursor line (with Git)",
+    "コミットメッセージ": "Commit messages",
+    "MR や比較の差分の横に、変えたコミットの件名を出す（Git を使うときだけ）": "Show the title of the commit that changed each part of an MR or compare (Git only)",
+    "GitLab：コミットメッセージ": "GitLab: commit messages",
+    "ファイル名の横に最後のコミットの件名。差分の上とカーソルのある行にも出ます。": "The last commit's title shows next to the file name, above changes and at the cursor line.",
+    "たった今": "just now",
+    "{n} 分前": "{n} min ago",
+    "{n} 時間前": "{n} h ago",
+    "{n} 日前": "{n} days ago",
+    "{n} か月前": "{n} months ago",
+    "{n} 年前": "{n} years ago",
+    "{text}（ほか {n} 件）": "{text} (+{n} more)",
+    "行のコミットを調べています": "Finding the commit of each line",
+    "範囲のコミットが多すぎる": "Too many commits in the range",
+    "ファイルを変えたコミットが多すぎる": "Too many commits changed the file",
+    "Git で行のコミットを読めない": "Git can't read the commit of each line"
   }
 }

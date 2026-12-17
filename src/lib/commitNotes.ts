@@ -1,0 +1,129 @@
+/**
+ * コミットメッセージの表示（MR の差分一覧・差分の箇所・カーソルのある行）。
+ * Git で、比べる範囲（分岐点..変更後）の中だけを求める。範囲より前からある行には何も出さない。
+ * Git が使えない・設定がオフのときは null（何も出さない）。
+ * 一度求めたものは覚えておき、同じ範囲・同じファイルでは GitLab に取りに行かない。
+ */
+import { api, NULL_SHA, parseGitlabDocPath } from './api';
+import { app } from './state/app.svelte';
+import { tl } from './i18n.svelte';
+import type { GitLabCommit } from './types';
+
+/** 範囲の中のコミットと、ファイルごとの最後のコミット */
+export interface RangeNotes {
+  /** パス → そのファイルを最後に変えたコミット */
+  files: Map<string, GitLabCommit>;
+}
+
+/** 行ごとのコミット（lines[行番号 - 1] が commits の番号。範囲より前からある行は -1） */
+export interface BlameNotes {
+  commits: GitLabCommit[];
+  lines: number[];
+}
+
+/** 比べる範囲（project の from..to） */
+export interface NoteRange {
+  project: string;
+  from: string;
+  to: string;
+}
+
+/** 表示するか（設定「コミットメッセージ」がオンで、Git で受け取る設定のとき） */
+export const notesOn = () => app.settings.commitNotes && app.settings.gitCompare;
+
+const ranges = new Map<string, Promise<RangeNotes | null>>();
+const blames = new Map<string, Promise<BlameNotes | null>>();
+/** MR の変更後 → 分岐点（追加されたファイルの比較は左が「なし」なので、範囲の始まりをここから引く） */
+const bases = new Map<string, string>();
+
+/** MR の範囲を覚える（追加されたファイルの比較で使う） */
+export function rememberRange(project: string, base: string, head: string) {
+  bases.set(`${project}|${head}`, base);
+}
+
+/** 失敗は覚えない（次に開いたときにもう一度試す。自動では取り直さない） */
+function once<T>(map: Map<string, Promise<T | null>>, key: string, get: () => Promise<T | null>): Promise<T | null> {
+  let p = map.get(key);
+  if (!p) {
+    p = get().catch(() => {
+      map.delete(key);
+      return null;
+    });
+    map.set(key, p);
+  }
+  return p;
+}
+
+/** 範囲の中のファイルごとの最後のコミット */
+export function rangeNotes(r: NoteRange): Promise<RangeNotes | null> {
+  if (!notesOn()) return Promise.resolve(null);
+  return once(ranges, `${r.project}|${r.from}|${r.to}`, async () => {
+    const got = await api.gitlabRangeLog(r.project, r.from, r.to);
+    if (!got) return null;
+    const files = new Map<string, GitLabCommit>();
+    for (const [path, i] of got.files) {
+      const c = got.commits[i];
+      if (c) files.set(path, c);
+    }
+    return { files };
+  });
+}
+
+/** 変更後のファイル path の行ごとのコミット。oldPath：範囲の中で名前が変わったときの変更前の名前 */
+export function blameNotes(r: NoteRange, path: string, oldPath?: string | null): Promise<BlameNotes | null> {
+  if (!notesOn()) return Promise.resolve(null);
+  return once(blames, `${r.project}|${r.from}|${r.to}|${path}|${oldPath ?? ''}`, () => api.gitlabBlame(r.project, r.from, r.to, path, oldPath ?? null));
+}
+
+/** 比較の左右（GitLab の文書）から範囲を求める。GitLab の同じプロジェクトどうしでなければ null */
+export function rangeOfPaths(leftPath: string | null | undefined, rightPath: string | null | undefined): { range: NoteRange; path: string; oldPath: string } | null {
+  const r = rightPath ? parseGitlabDocPath(rightPath) : null;
+  const l = leftPath ? parseGitlabDocPath(leftPath) : null;
+  if (!r || !l || r.project !== l.project || r.sha === NULL_SHA) return null;
+  const from = l.sha === NULL_SHA ? bases.get(`${r.project}|${r.sha}`) : l.sha;
+  if (!from || from === r.sha || from.length !== 40 || r.sha.length !== 40) return null;
+  return { range: { project: r.project, from, to: r.sha }, path: r.filePath, oldPath: l.filePath };
+}
+
+/** 「何日前」などの短い日時 */
+export function ago(iso: string, now = Date.now()): string {
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return '';
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 60) return tl('たった今');
+  const m = Math.round(s / 60);
+  if (m < 60) return tl('{n} 分前', { n: m });
+  const h = Math.round(m / 60);
+  if (h < 24) return tl('{n} 時間前', { n: h });
+  const d = Math.round(h / 24);
+  if (d < 30) return tl('{n} 日前', { n: d });
+  const mo = Math.round(d / 30);
+  if (mo < 12) return tl('{n} か月前', { n: mo });
+  return tl('{n} 年前', { n: Math.round(d / 365) });
+}
+
+/** 1 行の表示：件名 · 作成者 · 何日前 */
+export function noteText(c: GitLabCommit): string {
+  return [c.title || c.shortId, c.authorName, ago(c.committedDate)].filter(Boolean).join(' · ');
+}
+
+/** マウスを載せたときの説明 */
+export function noteTitle(c: GitLabCommit): string {
+  return `${c.title}\n${c.authorName}  ${c.committedDate.replace('T', ' ').replace(/([+-]\d\d:\d\d|Z)$/, '')}\n${c.shortId || c.id.slice(0, 8)}`;
+}
+
+/** 行 from〜to（1 から・両端を含む）を変えたコミット（新しい順・重なりなし） */
+export function commitsOfLines(b: BlameNotes, from: number, to: number): GitLabCommit[] {
+  const seen = new Set<number>();
+  for (let n = from; n <= to; n++) {
+    const i = b.lines[n - 1];
+    if (i !== undefined && i >= 0) seen.add(i);
+  }
+  return [...seen].map((i) => b.commits[i]).filter(Boolean).sort((a, c) => c.committedDate.localeCompare(a.committedDate));
+}
+
+/** ブロックの見出しの文：いちばん新しいコミット（ほかにもあれば「ほか n 件」） */
+export function blockText(list: GitLabCommit[]): string {
+  if (!list.length) return '';
+  return list.length === 1 ? noteText(list[0]) : tl('{text}（ほか {n} 件）', { text: noteText(list[0]), n: list.length - 1 });
+}

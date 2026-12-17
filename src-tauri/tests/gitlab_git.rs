@@ -418,6 +418,66 @@ fn folder_compare_by_git_listing() {
     assert!(client().all_commits(PROJECT, 2).unwrap().commits.is_empty());
     git::delete(None).unwrap();
 
+    // コミットメッセージ：MR の範囲のコミットと、行ごとのコミット（Git だけで求め、ファイルの中身は要る版だけ受け取る）
+    let commit = |msg: &str| {
+        run(&work, &["add", "-A"]);
+        run(&work, &["commit", "-q", "-m", msg]);
+        run(&work, &["rev-parse", "HEAD"])
+    };
+    run(&work, &["checkout", "-q", "-b", "mr", &right]);
+    write(&work, "mr/a.md", "1\n2\n3\n");
+    write(&work, "mr/old.md", "x\ny\nz\n");
+    let mr_base = commit("土台");
+    write(&work, "mr/a.md", "1\n二\n3\n");
+    commit("二行目を直す");
+    // 1 つのコミットでファイルを消して、別のファイルを足す（blame は名前の変更かどうかを、消したファイルの中身と比べて確かめる）
+    std::fs::remove_file(work.join("mr/old.md")).unwrap();
+    write(&work, "mr/new.md", "p\nq\n");
+    commit("置き換え");
+    // 最初に受け取る深さ（64）では分岐点に届かない数
+    for i in 0..70 {
+        write(&work, "mr/b.md", &format!("{i}\n"));
+        commit(&format!("b {i}"));
+    }
+    write(&work, "mr/a.md", "1\n二\n3\n四\n");
+    let mr_head = commit("四行目を足す");
+    run(&work, &["push", "-q", bare.to_str().unwrap(), "mr"]);
+    take();
+    let t0 = Instant::now();
+    let log = client().range_log(PROJECT, &mr_base, &mr_head).unwrap().expect("Git で求める");
+    println!("範囲のコミット {} 件: {:?}", log.commits.len(), t0.elapsed());
+    assert_eq!(log.commits.len(), 73);
+    assert_eq!(log.commits[0].id, mr_head);
+    let latest = |p: &str| log.files.iter().find(|f| f.0 == p).map(|f| log.commits[f.1].title.clone());
+    assert_eq!(latest("mr/a.md").as_deref(), Some("四行目を足す"));
+    assert_eq!(latest("mr/b.md").as_deref(), Some("b 69"));
+    assert_eq!(latest("mr/old.md").as_deref(), Some("置き換え"), "消したファイルは、消したコミット");
+    assert_eq!(latest("増えた/c.md"), None, "範囲の外");
+    let s = take();
+    assert!(s.iter().all(|x| x.0.contains(".git/")) && s.len() <= 10, "{s:?}");
+    let b = client().blame(PROJECT, &mr_base, &mr_head, "mr/a.md", None).unwrap().expect("Git で求める");
+    let titles: Vec<Option<&str>> = b.lines.iter().map(|&i| (i >= 0).then(|| b.commits[i as usize].title.as_str())).collect();
+    assert_eq!(titles, vec![None, Some("二行目を直す"), None, Some("四行目を足す")]);
+    assert_eq!(b.commits[0].author_name, "Tester");
+    let s = take();
+    assert!(s.iter().all(|x| x.0.contains(".git/")) && s.len() <= 4, "{s:?}");
+    let lists = git::stored().into_iter().find(|x| x.project == PROJECT).unwrap();
+    let objects = run(&tmp, &["--git-dir", tmp.join("git").join(&lists.id).to_str().unwrap(), "cat-file", "--batch-all-objects", "--batch-check"]);
+    assert_eq!(objects.matches(" blob ").count(), 3, "a.md の 3 つの版だけ: {objects}");
+    // 足したファイル：同じコミットで消したファイルの中身もまとめて受け取り、blame が止まらない
+    let nb = client().blame(PROJECT, &mr_base, &mr_head, "mr/new.md", None).unwrap().expect("Git で求める");
+    assert_eq!(nb.lines.iter().map(|&i| nb.commits[i as usize].title.as_str()).collect::<Vec<_>>(), vec!["置き換え", "置き換え"]);
+    take();
+    // 2 回目は通信しない
+    assert_eq!(client().range_log(PROJECT, &mr_base, &mr_head).unwrap().unwrap(), log);
+    assert_eq!(client().blame(PROJECT, &mr_base, &mr_head, "mr/a.md", None).unwrap().unwrap(), b);
+    assert!(take().is_empty(), "2 回目に通信している");
+    // 分かれたブランチどうし（左が右の祖先でない）は、分岐点からの範囲
+    let side = client().range_log(PROJECT, &copied, &mr_head).unwrap().unwrap();
+    assert_eq!(side.commits.len(), 74);
+    git::delete(None).unwrap();
+    take();
+
     // 5. ［中止］ですぐ止まり、Git も残らない。止めたあとは使える
     sv.mode.store(HANG, Ordering::SeqCst);
     let op = 7_700_001;

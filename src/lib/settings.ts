@@ -116,6 +116,8 @@ export interface Settings {
   gitlabMrPreviewRatio: number;
   /** MR のコード表示で、変わっていない行も畳まずに全体を出す（既定は差分の前後だけ） */
   gitlabMrPreviewWhole: boolean;
+  /** MR の差分一覧・差分の箇所・カーソルのある行に、変えたコミットの件名を出す（Git を使うときだけ。既定はオン） */
+  commitNotes: boolean;
   /** 色分けの言語の割り当て（拡張子またはファイル名 → 言語の名前。「なし」で色分けしない） */
   syntaxMap: Record<string, string>;
   /** ブランチの流れで、今のブランチに含まれるコミットだけを出す */
@@ -315,6 +317,7 @@ export function defaultSettings(userName = ''): Settings {
     gitlabMrPreviewView: 'preview',
     gitlabMrPreviewRatio: 0.6,
     gitlabMrPreviewWhole: false,
+    commitNotes: true,
     syntaxMap: {},
     gitlabGraphOnly: false,
     gitlabOwnOnly: true,
@@ -380,6 +383,7 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.gitlabMrPreviewRatio = clampRatio(s.gitlabMrPreviewRatio, 0.6);
   s.syntaxMap = cleanSyntaxMap(s.syntaxMap);
   if (typeof s.gitlabMrPreviewWhole !== 'boolean') s.gitlabMrPreviewWhole = false;
+  s.commitNotes = s.commitNotes !== false;
   if (s.shellOpenWindow !== 'tab') s.shellOpenWindow = 'new';
   s.gitlabGraphOnly = s.gitlabGraphOnly === true;
   s.gitlabOwnOnly = s.gitlabOwnOnly !== false;

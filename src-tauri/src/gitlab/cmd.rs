@@ -265,6 +265,18 @@ pub async fn gitlab_all_commits(app: AppHandle, project: String, page: u32) -> R
     run(app, "gitlab_all_commits", move |c| c.all_commits(&project, page)).await
 }
 
+/// 範囲（from..to）のコミットと、ファイルごとの最後のコミット。Git が使えなければ null
+#[tauri::command]
+pub async fn gitlab_range_log(app: AppHandle, project: String, from: String, to: String) -> Result<Option<super::git::RangeLog>, String> {
+    run(app, "gitlab_range_log", move |c| c.range_log(&project, &from, &to)).await
+}
+
+/// to の版のファイルの、行ごとの「範囲の中で最後に変えたコミット」。Git が使えなければ null
+#[tauri::command]
+pub async fn gitlab_blame(app: AppHandle, project: String, from: String, to: String, path: String, old_path: Option<String>) -> Result<Option<super::git::Blame>, String> {
+    run(app, "gitlab_blame", move |c| c.blame(&project, &from, &to, &path, old_path.as_deref())).await
+}
+
 #[tauri::command]
 pub async fn gitlab_read_file(app: AppHandle, project: String, sha: String, path: String) -> Result<TextDoc, String> {
     run(app, "gitlab_read_file", move |c| c.read_file(&project, &sha, &path)).await
