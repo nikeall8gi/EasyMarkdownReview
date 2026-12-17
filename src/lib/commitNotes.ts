@@ -6,7 +6,7 @@
  */
 import { api, NULL_SHA, parseGitlabDocPath } from './api';
 import { app } from './state/app.svelte';
-import { tl } from './i18n.svelte';
+import { i18n, tk, tl } from './i18n.svelte';
 import type { GitLabCommit } from './types';
 
 /** 範囲の中のコミットと、ファイルごとの最後のコミット */
@@ -88,6 +88,21 @@ export function rangeOfPaths(leftPath: string | null | undefined, rightPath: str
   return { range: { project: r.project, from, to: r.sha }, path: r.filePath, oldPath: l.filePath };
 }
 
+/**
+ * n 単位前の言い方。日本語は訳の表のとおり、ほかの言語は Intl.RelativeTimeFormat で
+ * その言語の単数・複数に合わせる（英語は 1 day ago / 2 days ago）。対応していない言語は訳の表
+ */
+function before(n: number, unit: Intl.RelativeTimeFormatUnit, key: string): string {
+  if (i18n.lang !== 'ja') {
+    try {
+      return new Intl.RelativeTimeFormat(i18n.lang, { numeric: 'always' }).format(-n, unit);
+    } catch {
+      /* 対応していない言語の記号 */
+    }
+  }
+  return tl(key, { n });
+}
+
 /** 「何日前」などの短い日時 */
 export function ago(iso: string, now = Date.now()): string {
   const t = new Date(iso).getTime();
@@ -95,14 +110,14 @@ export function ago(iso: string, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - t) / 1000));
   if (s < 60) return tl('たった今');
   const m = Math.round(s / 60);
-  if (m < 60) return tl('{n} 分前', { n: m });
+  if (m < 60) return before(m, 'minute', tk('{n} 分前'));
   const h = Math.round(m / 60);
-  if (h < 24) return tl('{n} 時間前', { n: h });
+  if (h < 24) return before(h, 'hour', tk('{n} 時間前'));
   const d = Math.round(h / 24);
-  if (d < 30) return tl('{n} 日前', { n: d });
+  if (d < 30) return before(d, 'day', tk('{n} 日前'));
   const mo = Math.round(d / 30);
-  if (mo < 12) return tl('{n} か月前', { n: mo });
-  return tl('{n} 年前', { n: Math.round(d / 365) });
+  if (mo < 12) return before(mo, 'month', tk('{n} か月前'));
+  return before(Math.round(d / 365), 'year', tk('{n} 年前'));
 }
 
 /** 1 行の表示：件名 · 作成者 · 何日前 */

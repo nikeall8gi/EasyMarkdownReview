@@ -2093,7 +2093,7 @@
     "カーソルのある行の行末に、その行を変えたコミットの件名": "The title of the commit that changed the cursor line, at its end",
     "カーソル行の枠": "Cursor line frame",
     "カーソルのある行を灰色の枠で囲む、件名の行が分かる": "A gray frame around the cursor line, so you can see which line the title is for",
-    "コミットメッセージ": "Commit messages",
+    "コミットメッセージ": "Commit message",
     "GitLab：コミットメッセージ": "GitLab: commit messages",
     "［コミットメッセージ］の列に最後に変えたコミット。差分の上とカーソル行にも出ます。設定は［GitLens］。": "The Commit message column shows the last commit. Titles also show above changes and at the cursor line.",
     "たった今": "just now",

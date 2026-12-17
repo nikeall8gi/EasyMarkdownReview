@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="300" viewBox="0 0 1000 300" role="img" aria-labelledby="t d">
+  <title id="t">どのコミットで変えたか</title>
+  <desc id="d">MR の変更ファイルの一覧に、最後に変えたコミットの列が出る。差分の上に、そこを変えたコミットの件名（Git CodeLens）。カーソルのある行の行末に、その行の件名（Inline Blame）。設定［GitLens］で切り替える</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", sans-serif; fill: #242424; }
+      .h { font-size: 15px; font-weight: 700; }
+      .s { font-size: 13px; }
+      .xs { font-size: 12px; fill: #616161; }
+      .b { font-size: 12px; font-weight: 600; fill: #616161; }
+      .k { font-size: 12px; font-weight: 600; fill: #0f6cbd; }
+      .n { font-size: 12px; fill: #8a8a8a; }
+    </style>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-opacity="0.14"/></filter>
+    <!-- コミットの印（アプリと同じ形） -->
+    <g id="cm" fill="none" stroke="#0f6cbd" stroke-width="1.4" stroke-linecap="round"><circle cx="6" cy="6" r="2.2"/><path d="M0.5 6h3.3M8.2 6h3.3"/></g>
+  </defs>
+  <rect width="1000" height="300" fill="#f5f5f5"/>
+
+  <!-- 1. 一覧の［コミットメッセージ］の列 -->
+  <g filter="url(#sh)"><rect x="24" y="24" width="452" height="252" rx="8" fill="#fff"/></g>
+  <text x="40" y="52" class="h">① 変更ファイルの一覧</text>
+  <rect x="40" y="66" width="420" height="26" fill="#fafafa"/>
+  <text x="50" y="84" class="b">状態</text><text x="96" y="84" class="b">ファイル</text>
+  <rect x="226" y="68" width="232" height="22" rx="4" fill="#ebf3fc"/><text x="236" y="84" class="k">コミットメッセージ</text>
+  <g class="s">
+    <text x="50" y="118" fill="#107c10">変更</text><text x="96" y="118">要件定義書.md</text><text x="236" y="118" class="xs">承認期間を変更・佐藤 花子・2 日前</text>
+    <text x="50" y="148" fill="#107c10">追加</text><text x="96" y="148">追加資料.md</text><text x="236" y="148" class="xs">表の列を見直す・鈴木 一郎・5 日前</text>
+    <text x="50" y="178" fill="#c50f1f">削除</text><text x="96" y="178">旧資料.md</text><text x="236" y="178" class="xs">旧資料を削除・佐藤 花子・6 日前</text>
+  </g>
+  <path d="M40 100h420M40 130h420M40 160h420M40 190h420" stroke="#f0f0f0"/>
+  <text x="40" y="226" class="xs">最後に変えたコミットの件名・作成者・何日前</text>
+  <text x="40" y="248" class="xs">列の幅は見出しの右端をドラッグ</text>
+
+  <!-- 2. 差分の上と、カーソルのある行 -->
+  <g filter="url(#sh)"><rect x="500" y="24" width="476" height="252" rx="8" fill="#fff"/></g>
+  <text x="516" y="52" class="h">② プレビュー・比較</text>
+  <use href="#cm" x="540" y="70"/><text x="558" y="80" class="xs">承認期間を変更・佐藤 花子・2 日前</text>
+  <text x="866" y="80" class="k">Git CodeLens</text>
+  <g class="s">
+    <rect x="510" y="88" width="456" height="26" fill="#fff4ce"/>
+    <text x="516" y="106" class="n">5</text><text x="540" y="106">承認までの期間を 2営業日 以内に</text>
+    <text x="516" y="140" class="n">6</text><text x="540" y="140">短縮する。</text>
+    <rect x="510" y="158" width="456" height="26" rx="2" fill="#ebf3fc" stroke="#616161" stroke-dasharray="4 3"/>
+    <text x="516" y="176" class="n">7</text><text x="540" y="176">申請は Web 画面から行う。</text><text x="736" y="176" class="xs">表の列を見直す・鈴木 一郎</text>
+  </g>
+  <text x="866" y="206" class="k">Inline Blame</text>
+  <text x="516" y="206" class="xs">カーソルのある行の行末</text>
+  <text x="516" y="232" class="xs">点線の枠は設定でオン（既定はオフ）</text>
+  <text x="516" y="256" class="xs">切り替えは［設定］→［GitLens］</text>
+</svg>

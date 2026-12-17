@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="300" viewBox="0 0 1000 300" role="img" aria-labelledby="t d">
+  <title id="t">Which commit changed it</title>
+  <desc id="d">The list of changed files in an MR shows the last commit. Above a change, the commit title (Git CodeLens). At the end of the cursor line, its title (Inline Blame). Switch them in Settings → GitLens</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Noto Sans JP", sans-serif; fill: #242424; }
+      .h { font-size: 15px; font-weight: 700; }
+      .s { font-size: 13px; }
+      .xs { font-size: 12px; fill: #616161; }
+      .b { font-size: 12px; font-weight: 600; fill: #616161; }
+      .k { font-size: 12px; font-weight: 600; fill: #0f6cbd; }
+      .n { font-size: 12px; fill: #8a8a8a; }
+    </style>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-opacity="0.14"/></filter>
+    <!-- コミットの印（アプリと同じ形） -->
+    <g id="cm" fill="none" stroke="#0f6cbd" stroke-width="1.4" stroke-linecap="round"><circle cx="6" cy="6" r="2.2"/><path d="M0.5 6h3.3M8.2 6h3.3"/></g>
+  </defs>
+  <rect width="1000" height="300" fill="#f5f5f5"/>
+
+  <!-- 1. 一覧の［コミットメッセージ］の列 -->
+  <g filter="url(#sh)"><rect x="24" y="24" width="452" height="252" rx="8" fill="#fff"/></g>
+  <text x="40" y="52" class="h">① Changed files</text>
+  <rect x="40" y="66" width="420" height="26" fill="#fafafa"/>
+  <text x="50" y="84" class="b">Status</text><text x="118" y="84" class="b">File</text>
+  <rect x="226" y="68" width="232" height="22" rx="4" fill="#ebf3fc"/><text x="236" y="84" class="k">Commit message</text>
+  <g class="s">
+    <text x="50" y="118" fill="#107c10">Modified</text><text x="118" y="118">requirements.md</text><text x="236" y="118" class="xs">Change approval period · H. Sato · 2d ago</text>
+    <text x="50" y="148" fill="#107c10">Added</text><text x="118" y="148">appendix.md</text><text x="236" y="148" class="xs">Rework table columns · I. Suzuki · 5d ago</text>
+    <text x="50" y="178" fill="#c50f1f">Deleted</text><text x="118" y="178">old-notes.md</text><text x="236" y="178" class="xs">Remove old notes · H. Sato · 6d ago</text>
+  </g>
+  <path d="M40 100h420M40 130h420M40 160h420M40 190h420" stroke="#f0f0f0"/>
+  <text x="40" y="226" class="xs">Title, author and age of the last commit</text>
+  <text x="40" y="248" class="xs">Drag the right edge of a header to resize</text>
+
+  <!-- 2. 差分の上と、カーソルのある行 -->
+  <g filter="url(#sh)"><rect x="500" y="24" width="476" height="252" rx="8" fill="#fff"/></g>
+  <text x="516" y="52" class="h">② Preview and compare</text>
+  <use href="#cm" x="540" y="70"/><text x="558" y="80" class="xs">Change approval period · Hanako Sato · 2d ago</text>
+  <text x="866" y="80" class="k">Git CodeLens</text>
+  <g class="s">
+    <rect x="510" y="88" width="456" height="26" fill="#fff4ce"/>
+    <text x="516" y="106" class="n">5</text><text x="540" y="106">Approval within 2 business days</text>
+    <text x="516" y="140" class="n">6</text><text x="540" y="140">to speed things up.</text>
+    <rect x="510" y="158" width="456" height="26" rx="2" fill="#ebf3fc" stroke="#616161" stroke-dasharray="4 3"/>
+    <text x="516" y="176" class="n">7</text><text x="540" y="176">Apply on the web page.</text><text x="736" y="176" class="xs">Rework table columns · I. Suzuki</text>
+  </g>
+  <text x="866" y="206" class="k">Inline Blame</text>
+  <text x="516" y="206" class="xs">At the end of the cursor line</text>
+  <text x="516" y="232" class="xs">Dotted frame: turn on in settings (off by default)</text>
+  <text x="516" y="256" class="xs">Switch them in Settings → GitLens</text>
+</svg>
