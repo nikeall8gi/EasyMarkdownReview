@@ -45,6 +45,7 @@
     { id: 'compare', label: tl('比較'), icon: 'compare' },
     { id: 'patch', label: 'patch', icon: 'export' },
     { id: 'mermaid', label: tl('Mermaid 図'), icon: 'diagram' },
+    { id: 'gitlens', label: 'GitLens', icon: 'branch' },
     { id: 'server', label: tl('サーバーデータ'), icon: 'database' },
     { id: 'windows', label: tl('Windows 連携'), icon: 'windows' },
     { id: 'security', label: tl('セキュリティ'), icon: 'shield' },
@@ -108,10 +109,10 @@
       app.toast(String(e), 'error');
     }
   }
-  const saveNow = () => void api.saveSettings($state.snapshot(app.settings)).catch(() => {});
+  const saveNow = () => void app.saveSettingsNow();
   async function setCache(on: boolean) {
     s.gitlabCache = on;
-    await api.saveSettings($state.snapshot(app.settings)).catch(() => {});
+    await app.saveSettingsNow();
   }
 
   /** 分類のページを切り替える（1 ページに 1 分類だけを表示） */
@@ -353,7 +354,7 @@
             async (v) => {
               s.memoryMode = v as typeof s.memoryMode;
               // すぐ保存して、実際に有効になったモードを表示し直す
-              await api.saveSettings($state.snapshot(app.settings)).catch(() => {});
+              await app.saveSettingsNow();
               info = await api.appInfo().catch(() => info);
             },
             tl('メモリ'),
@@ -585,7 +586,7 @@
           {@render cards(
             [
               { v: 'text', art: 'view-text', label: tl('テキストのみ') },
-              { v: 'side', art: 'view-side', label: tl('＋プレビュー並列') },
+              { v: 'side', art: 'view-side', label: tl('＋プレビュー並列（既定）') },
               { v: 'inline', art: 'view-inline', label: tl('＋見え消し') },
             ],
             s.defaultCompareView,
@@ -697,6 +698,34 @@
       </section>
       {/if}
 
+      <!-- GitLens：GitLab の MR・比較に、変えたコミットを出す -->
+      {#if current === 'gitlens'}
+      <section id="set-gitlens">
+        <h3>GitLens</h3>
+        <p class="desc">{tl('GitLab の MR と比較で、どのコミットで変えたかを出す（Git のときだけ）')}</p>
+        <div class="row">
+          <SettingsArt name="commit-note" />
+          <div class="lbl"><strong>{tl('コミットメッセージ')}</strong><span>{tl('MR の一覧にコミットメッセージの列、差分に件名を出す')}</span></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" bind:checked={s.commitNotes} onchange={saveNow} /><span>{s.commitNotes ? tl('オン') : tl('オフ')}</span></label></div>
+        </div>
+        <div class="row" class:off={!s.commitNotes}>
+          <SettingsArt name="git-codelens" />
+          <div class="lbl"><strong>Git CodeLens</strong><span>{tl('変わった所の上に、そこを変えたコミットの件名')}</span></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" disabled={!s.commitNotes} bind:checked={s.gitCodeLens} onchange={saveNow} /><span>{s.gitCodeLens ? tl('オン') : tl('オフ')}</span></label></div>
+        </div>
+        <div class="row" class:off={!s.commitNotes}>
+          <SettingsArt name="inline-blame" />
+          <div class="lbl"><strong>Inline Blame</strong><span>{tl('カーソルのある行の行末に、その行を変えたコミットの件名')}</span></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" disabled={!s.commitNotes} bind:checked={s.gitInlineBlame} onchange={saveNow} /><span>{s.gitInlineBlame ? tl('オン') : tl('オフ')}</span></label></div>
+        </div>
+        <div class="row" class:off={!s.commitNotes}>
+          <SettingsArt name="cursor-frame" />
+          <div class="lbl"><strong>{tl('カーソル行の枠')}</strong><span>{tl('カーソルのある行を灰色の枠で囲む、件名の行が分かる')}</span></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" disabled={!s.commitNotes} bind:checked={s.gitLineFrame} onchange={saveNow} /><span>{s.gitLineFrame ? tl('オン') : tl('オフ')}</span></label></div>
+        </div>
+      </section>
+      {/if}
+
       <!-- Windows -->
       {#if current === 'windows'}
       <section id="set-windows">
@@ -713,7 +742,7 @@
           </div>
         </div>
         <div class="row">
-          <div class="lbl"><strong>{tl('右クリックで開いたとき')}</strong><span>{tl('「プレビュー」「比較」で開く先（右側待ちの比較は今のウィンドウ）')}</span></div>
+          <div class="lbl"><strong>{tl('右クリックで開いたとき')}</strong><span>{tl('「プレビューで開く」「比較」で開く先（右側待ちの比較は今のウィンドウ）')}</span></div>
           <div class="ctl">
             <select class="select" bind:value={s.shellOpenWindow} onchange={save} aria-label={tl('右クリックで開いたとき')}>
               <option value="new">{tl('新しいウィンドウ')}</option>
@@ -1032,6 +1061,10 @@
     background: var(--bg2);
     border: 1px solid var(--stroke3);
     border-radius: var(--radius-l);
+  }
+  /* 親の設定がオフで、効かない行 */
+  .row.off > :not(.ctl) {
+    opacity: 0.5;
   }
   .beta {
     display: inline-block;

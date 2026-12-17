@@ -101,10 +101,21 @@ mod platform {
     pub fn delete(_: &str) {}
 }
 
-/// 接続先ごとの資格情報の名前（ホスト名とポートで区別）
+/// 接続先ごとの資格情報の名前（スキーム・ホスト名・ポート・パスで区別）
+///
+/// https でパスの無い URL は、これまでと同じ名前のまま（保存済みのトークンをそのまま使う）。
+/// http や、パスの付いた URL は別の名前にして、https で保存したトークンを http で送らない。
 pub fn target_name(base: &tauri::Url) -> String {
     let port = base.port().map(|p| format!(":{}", p)).unwrap_or_default();
-    format!("EasyMarkdownReview:gitlab:{}{}", base.host_str().unwrap_or("").to_ascii_lowercase(), port)
+    let scheme = if base.scheme() == "https" { String::new() } else { format!("{}:", base.scheme()) };
+    let path = base.path().trim_end_matches('/');
+    format!(
+        "EasyMarkdownReview:gitlab:{}{}{}{}",
+        scheme,
+        base.host_str().unwrap_or("").to_ascii_lowercase(),
+        port,
+        path
+    )
 }
 
 pub fn save_token(base: &tauri::Url, token: &str) -> Result<(), String> {
@@ -121,4 +132,24 @@ pub fn load_token(base: &tauri::Url) -> Option<String> {
 
 pub fn delete_token(base: &tauri::Url) {
     platform::delete(&target_name(base))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::target_name;
+
+    fn name(url: &str) -> String {
+        target_name(&tauri::Url::parse(url).unwrap())
+    }
+
+    #[test]
+    fn https_token_is_not_used_for_http() {
+        // https でパスなしは、これまでと同じ名前
+        assert_eq!(name("https://GitLab.example.com/"), "EasyMarkdownReview:gitlab:gitlab.example.com");
+        assert_eq!(name("https://gitlab.example.com:8443"), "EasyMarkdownReview:gitlab:gitlab.example.com:8443");
+        // http やパス付きは別の名前
+        assert_ne!(name("http://gitlab.example.com/"), name("https://gitlab.example.com/"));
+        assert_ne!(name("https://example.com/gitlab/"), name("https://example.com/"));
+        assert_eq!(name("https://example.com/gitlab/"), name("https://example.com/gitlab"));
+    }
 }

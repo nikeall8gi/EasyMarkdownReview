@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { extMatches, filterTree, nameMatcher, parseExts, pathMatcher, sanitizeExtFilter, describeExtFilter, folderExtOptions } from '../src/lib/fileFilter';
 import { defaultSettings, mergeSettings } from '../src/lib/settings';
-import { displayPath, isTourPath, isVirtualPath, TOUR_PREFIX } from '../src/lib/api';
+import { displayPath, isTourPath, isVirtualPath, TOUR_PREFIX, imageResolver } from '../src/lib/api';
 
 const SRC = import.meta.glob(
   [
@@ -136,12 +136,14 @@ describe('はじめてのツアーは必ず実際の部品で説明する', () =
 
   it('サンプルはメモリ上だけ（保存・読み込み・コメント保存・画像・リンク・エクスプローラーなし）', () => {
     expect(st).toMatch(/saveReviewSoon\(t: DocTab\) \{\s+if \(t\.demo\) return;/);
-    expect(st).toMatch(/flushReview\(t: DocTab\) \{[\s\S]{0,200}if \(t\.demo\) return;/);
+    expect(st).toMatch(/flushReview\(t: DocTab\): Promise<void> \{[\s\S]{0,200}if \(t\.demo\) return Promise\.resolve\(\);/);
     expect(st).toMatch(/if \(isTourPath\(d\.path\)\) continue;/);
-    expect(st).toMatch(/if \(t\.demo\) return;\s+if \(tabDirty\(t\)/);
+    expect(st).toMatch(/if \(t\.demo\) return;\s+this\.flushEdits\(t\);\s+if \(tabDirty\(t\)/);
     expect(st).toContain("readonly: { left: true, right: true }");
     const pv = src('../src/components/PreviewPane.svelte');
-    expect(pv).toContain('|| isTourPath(path)');
+    // ツアー・GitLab の文書の画像は読まない
+    expect(imageResolver(TOUR_PREFIX + 'a.md')('x.png')).toBeNull();
+    expect(imageResolver('gitlab:1@abc:a.md')('x.png')).toBeNull();
     expect(pv).toContain('if (!doc || isTourPath(doc.path)) return;');
     expect(src('../src/components/CompareTabView.svelte')).toContain('!isVirtualPath(d.path)');
     expect(isTourPath(TOUR_PREFIX + 'a.md')).toBe(true);

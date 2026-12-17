@@ -124,8 +124,9 @@ describe('リリース用 README', () => {
     const res = (tauriConf.bundle as { resources?: Record<string, string> }).resources ?? {};
     expect(Object.values(res)).toContain('README.md');
     for (const src of Object.keys(res)) expect(exists('../src-tauri/' + src), src).toBe(true); // src は src-tauri からの相対パス
-    // README が参照する画像は同梱先にもある
-    for (const t of localTargets(md)) expect(Object.values(res), t).toContain(t);
+    // README（日本語・英語）が参照する画像は同梱先にもある
+    for (const doc of [md, DOCS['../release/README.en.md']]) for (const t of localTargets(doc)) expect(Object.values(res), t).toContain(t);
+    expect(Object.values(res)).toContain('README.en.md');
   });
 });
 

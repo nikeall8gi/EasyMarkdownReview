@@ -28,7 +28,7 @@
   <text x="400" y="182" class="xs">画面中央の行</text>
 
   <rect x="50" y="244" width="480" height="130" rx="6" fill="#ffffff" stroke="#c7c7c7"/>
-  <text x="66" y="268" class="s" font-weight="600">下：プレビュー差分（並列 / 見え消し）</text>
+  <text x="66" y="268" class="s" font-weight="600">下：プレビュー差分（並列 / 見え消し / 新のみ）</text>
   <rect x="66" y="280" width="215" height="80" fill="#fafafa" stroke="#e0e0e0"/>
   <rect x="297" y="280" width="215" height="80" fill="#fafafa" stroke="#e0e0e0"/>
   <rect x="66" y="310" width="215" height="22" fill="#fde2e1"/><rect x="297" y="310" width="215" height="22" fill="#fde2e1"/>
@@ -44,7 +44,8 @@
   <!-- ポップアップ -->
   <g filter="url(#sh)"><rect x="640" y="90" width="330" height="250" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
   <text x="658" y="118" class="h">ポップアップ（別ウィンドウ）</text>
-  <text x="658" y="142" class="xs">並列 / 見え消し　☑ 差分箇所のみ　☑ メインと連動</text>
+  <text x="658" y="142" class="xs">並列 / 見え消し / 新のみ　☑ 差分箇所のみ</text>
+  <text x="658" y="335" class="xs">☑ テキスト比較とスクロール連動</text>
   <rect x="658" y="156" width="294" height="166" fill="#fafafa" stroke="#e0e0e0"/>
   <rect x="658" y="226" width="294" height="24" fill="#fde2e1"/>
   <line x1="658" y1="238" x2="952" y2="238" stroke="#d13438" stroke-dasharray="4 3"/>

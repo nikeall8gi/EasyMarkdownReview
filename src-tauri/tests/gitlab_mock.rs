@@ -833,6 +833,9 @@ fn client(port: u16) -> Client {
     let _ = std::fs::create_dir_all(&tmp);
     emr_lib::applog::use_dir(tmp.clone());
     http::use_route_file(tmp.join("gitlab-route.json"));
+    // プロキシの判定は「この PC では見つからない（仮の直接）」に固定する。
+    // 社内の自動構成スクリプトがある PC でも、結果が変わらないように
+    http::fake_proxy_detection(Some((None, false)));
     no_disk_cache();
     Client::new(approved(port), Auth::Token(TOKEN.into()))
 }
@@ -1575,6 +1578,8 @@ fn idle_connection_is_renewed_without_waiting() {
 fn show_route_and_first_request_timing() {
     let srv = start(false, 0);
     let c = client(srv.port);
+    // この PC の実際の判定を見る（--ignored で単独で動かす）
+    http::fake_proxy_detection(None);
     let first = c.get("/api/v4/version").unwrap().timing;
     let second = c.get("/api/v4/version").unwrap().timing;
     println!("1 回目: {}", first.describe());

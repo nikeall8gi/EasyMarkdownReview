@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-ignore 型定義（@types/node）を入れずに、テストでだけ Node の fs を使う
 import { readFileSync } from 'node:fs';
 import { anchorsOf, checkLinks, extractLinks, headingSlug, isExternal, type LinkIO } from '../src/lib/linkCheck';
+import { resolveLocalPath } from '../src/lib/api';
 import { notationCommentBody } from '../src/lib/notation';
 import { searchRegex, searchSample, searchSummary, searchText } from '../src/lib/searchSample';
 import { defaultSettings, mergeSettings } from '../src/lib/settings';
@@ -46,6 +47,16 @@ describe('リンクと画像の切れ', () => {
     expect(isExternal('https://x')).toBe(true);
     expect(isExternal('C:\\docs\\a.md')).toBe(false);
     expect(isExternal('//cdn/x.png')).toBe(true);
+    // UNC（ほかのサーバーの共有）は確かめに行かない
+    expect(isExternal('\\\\host\\share\\a.md')).toBe(true);
+    expect(isExternal('%5C%5Chost%5Cshare%5Ca.md')).toBe(true);
+  });
+
+  it('解決先がほかのサーバーの共有なら pathKind を呼ばない', async () => {
+    const asked: string[] = [];
+    const io: LinkIO = { pathKind: async (p) => (asked.push(p), 'none'), readText: async () => null, resolve: (rel) => resolveLocalPath('C:\\d', rel) };
+    await checkLinks('[a](%2F%5Chost%5Cs%5Ca.md)\n\n[b](sub/ok.md)\n', io);
+    expect(asked).toEqual(['C:\\d\\sub\\ok.md']);
   });
 
   it('ファイル・画像・見出しが無いリンクを、リンク先ごとにまとめる', async () => {

@@ -3,7 +3,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildCommentsMarkdown, exportFileName } from '../src/lib/exportMd';
-import { isReviewFileFor, looksLikeReviewMarkdown, parseReviewMarkdown } from '../src/lib/importMd';
+import { isReviewFileFor, isReviewFileName, looksLikeReviewMarkdown, parseReviewMarkdown } from '../src/lib/importMd';
 import { readReviewTargets, reviewCsvFileName, reviewTableCsv, statusText } from '../src/lib/reviewTable';
 import { changeKind, changeKindLabel, mrChangesCsv, mrCsvFileName } from '../src/lib/gitlabCsv';
 import { glossaryTemplate, parseGlossary } from '../src/lib/notation';
@@ -69,6 +69,9 @@ describe('レビュー md の言語', () => {
     setLang(read);
     expect(looksLikeReviewMarkdown(md)).toBe(true);
     expect(isReviewFileFor('spec.md', name)).toBe(true);
+    // 一覧表・フォルダ検索でも、どの言語で書き出したものでも見つける
+    expect(isReviewFileName(name)).toBe(true);
+    expect(isReviewFileName('spec.md')).toBe(false);
     expect(readReviewTargets(md)).toMatchObject({ title: 'spec.md', right: 'C:\\Docs\\v2\\spec.md' });
     const got = parseReviewMarkdown(md);
     expect(got).toHaveLength(2);

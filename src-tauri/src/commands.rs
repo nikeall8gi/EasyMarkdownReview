@@ -47,9 +47,24 @@ pub fn read_text_file(app: AppHandle, path: String) -> Result<TextDoc, String> {
     let doc = docio::read_text_file(&p)?;
     // 文書と同じフォルダの画像だけをプレビューに表示できるようにする（最小権限）
     if let Some(dir) = p.parent() {
-        let _ = app.asset_protocol_scope().allow_directory(dir, true);
+        // ドライブ直下・ユーザーのフォルダ直下の文書では、サブフォルダまで広げない
+        let _ = app.asset_protocol_scope().allow_directory(dir, !broad_dir(dir));
     }
     Ok(doc)
+}
+
+/// サブフォルダまで画像の表示範囲に入れると広すぎるフォルダ（ドライブ直下・ユーザーのフォルダ・その親）
+fn broad_dir(dir: &Path) -> bool {
+    if dir.parent().is_none() {
+        return true;
+    }
+    match std::env::var_os("USERPROFILE").map(PathBuf::from) {
+        Some(home) => {
+            let same = |a: &Path, b: &Path| a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase();
+            same(dir, &home) || home.parent().is_some_and(|h| same(dir, h))
+        }
+        None => false,
+    }
 }
 
 #[tauri::command]
@@ -71,6 +86,12 @@ pub fn write_text_file(
 #[tauri::command]
 pub fn list_dir(path: String, show_all: bool) -> Result<Vec<DirEntryInfo>, String> {
     docio::list_dir(Path::new(&path), show_all)
+}
+
+/// ファイルの更新日時（ミリ秒。無ければ 0）。保存の前に、ほかのアプリで変わっていないか確かめる
+#[tauri::command]
+pub fn file_modified(path: String) -> u64 {
+    docio::file_modified(Path::new(&path))
 }
 
 #[tauri::command]
@@ -173,16 +194,23 @@ pub fn load_settings(state: State<'_, AppState>) -> Value {
     v
 }
 
+/// 変えた設定の項目だけを保存する（ほかのウィンドウで変えた項目は消さない）。保存後の設定を返す
 #[tauri::command]
-pub fn save_settings(state: State<'_, AppState>, settings: Value) -> Result<(), String> {
-    store::save_json(&paths::settings_file(), &settings)?;
+pub fn update_settings(state: State<'_, AppState>, patch: serde_json::Map<String, Value>) -> Result<Value, String> {
+    let settings = store::update_settings(&patch)?;
     crate::limits::apply_settings(&settings);
     crate::par::apply_settings(&settings);
     crate::gitlab::diskcache::apply_settings(&settings);
     if let Ok(mut s) = state.settings.lock() {
-        *s = settings;
+        *s = settings.clone();
     }
-    Ok(())
+    Ok(settings)
+}
+
+/// 読めなかった保存ファイルの知らせ（画面で通知する）
+#[tauri::command]
+pub fn take_store_warnings() -> Vec<String> {
+    store::take_warnings()
 }
 
 #[tauri::command]
@@ -201,9 +229,10 @@ pub fn list_reviews() -> Vec<Value> {
     store::list_reviews()
 }
 
+/// コメントの変更（足した・変えたもの upserts、消したもの deletes）だけを保存する。保存後の一覧を返す
 #[tauri::command]
-pub fn save_review(key: String, data: Value) -> Result<(), String> {
-    store::save_review(&key, data)
+pub fn merge_review(key: String, upserts: Vec<Value>, deletes: Vec<String>) -> Result<Vec<Value>, String> {
+    store::merge_review(&key, upserts, deletes)
 }
 
 /// コメント一覧を Markdown として保存（保存先は Rust 側のダイアログでユーザーが選ぶ）
@@ -546,4 +575,16 @@ pub async fn close_popup_preview(app: AppHandle) -> Result<(), String> {
         w.close().map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::broad_dir;
+    use std::path::Path;
+
+    #[test]
+    fn drive_root_is_not_opened_recursively() {
+        assert!(broad_dir(Path::new("C:\\")));
+        assert!(!broad_dir(Path::new("C:\\docs\\spec")));
+    }
 }

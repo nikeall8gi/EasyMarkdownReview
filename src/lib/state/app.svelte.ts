@@ -16,7 +16,7 @@ import { glossaryTemplate, parseGlossary, putDictionaryEntry, type TermPair } fr
 import { sampleMrThreads, setGitlabSampleLang, SAMPLE_COMMITS, SAMPLE_FILE, SAMPLE_FILE_HISTORY, SAMPLE_HEADS, SAMPLE_MR_DETAIL, SAMPLE_MRS, SAMPLE_PROJECT, SAMPLE_TREE, sampleFolderResult } from '../gitlabSample';
 import { defaultSettings, localizeCategories, mergeSettings, resolveCategory, type Settings } from '../settings';
 import { fileAlts } from '../fileText';
-import { i18n, packTemplate, parsePack, resolveLang, setAddedPacks, setLang, tk, tl } from '../i18n.svelte';
+import { i18n, packTemplate, parsePack, resolveLang, setAddedPacks, setLang, tk, tl, trMessage } from '../i18n.svelte';
 import { buildCommentsMarkdown, exportFileName } from '../exportMd';
 import { buildPatch, patchFileCount, patchFileName, type PatchFile, type PatchSide } from '../patch';
 import { filesUnder } from '../patchFolder';
@@ -24,7 +24,7 @@ import { eolCodes, repoRelPath, restoreEols } from '../patchSource';
 import { docFileName, extMatches, folderExtOptions, isMarkdownName, type ExtFilter } from '../fileFilter';
 import { searchSample, searchSampleRoot } from '../searchSample';
 import { initialCompareView, isMarkdownDoc } from '../compareView';
-import { isReviewFileFor, looksLikeReviewMarkdown, mergeImported, parseReviewMarkdown, type ImportTarget } from '../importMd';
+import { isReviewFileFor, isReviewFileName, looksLikeReviewMarkdown, mergeImported, parseReviewMarkdown, type ImportTarget } from '../importMd';
 import { mrSourceName, toComments, type MrSource } from '../mrComments';
 import type { CommentAnchor, SearchFile, SearchHit, SearchResult, FolderCompareResult, FolderEntry, GitLabCommit, GitLabMergeRequest, GitLabMrDetail, GitLabMrThread, GitLabTreeItem, LaunchRequest, ReviewComment, ReviewData, Side, TextDoc } from '../types';
 import type { IconName } from '../icons';
@@ -241,6 +241,8 @@ export interface Merge3Tab {
   only: boolean;
   /** 衝突で使う側（まとまりの番号 → 側）。マージ結果を作るときに使う */
   picks: Record<number, Merge3Pick>;
+  /** picks を選んだときの、まとまりの分け方（比べ方が変わって分け方が変わったら、選択を外す） */
+  pickLayout?: string;
   version: number;
   diffIndex: number;
   diffCount: number;
@@ -342,6 +344,8 @@ export interface ViewController {
   gotoBookmark?(side: 'left' | 'right', line: number): void;
   /** フォルダ比較：表示中の差異を patch で書き出す */
   exportPatch?(): void;
+  /** エディタで入力したばかりの内容を、すぐ文書へ反映する（保存・閉じる・入れ替えの前） */
+  flushEdits?(): void;
 }
 
 export interface MenuItem {
@@ -376,6 +380,13 @@ export interface Ask {
 
 let idSeq = 0;
 const newId = (p: string) => `${p}-${Date.now().toString(36)}-${(++idSeq).toString(36)}`;
+
+/** 設定の項目ごとの JSON（変えた項目を見つけるため） */
+function jsonByKey(o: Record<string, unknown>): Record<string, string> {
+  const r: Record<string, string> = {};
+  for (const [k, v] of Object.entries(o)) r[k] = JSON.stringify(v);
+  return r;
+}
 
 function toDocState(d: TextDoc): DocState {
   const text = d.text.replace(/\r\n?/g, '\n');
@@ -434,7 +445,13 @@ class AppState {
   /** ビュー操作（非リアクティブ） */
   controllers = new Map<string, ViewController>();
   private settingsTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 保存してある設定（このウィンドウが知っている分）。項目ごとの JSON。変えた項目だけを保存するため */
+  private settingsBase: Record<string, string> = {};
+  private settingsSaving: Promise<void> = Promise.resolve();
   private reviewTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** 保存してあるコメント（タブごと。このウィンドウが知っている分）。変えたコメントだけを保存するため */
+  private reviewBase = new Map<string, { key: string; comments: Map<string, string> }>();
+  private reviewSaving = new Map<string, Promise<void>>();
 
   get active(): Tab | undefined {
     return this.tabs.find((t) => t.id === this.activeId);
@@ -556,6 +573,8 @@ class AppState {
     } catch {
       this.settings = defaultSettings(user);
     }
+    this.settingsBase = jsonByKey($state.snapshot(this.settings) as unknown as Record<string, unknown>);
+    void this.showStoreWarnings();
     await this.loadLanguagePacks();
     this.applyLanguage();
   }
@@ -615,9 +634,37 @@ class AppState {
 
   saveSettingsSoon() {
     if (this.settingsTimer) clearTimeout(this.settingsTimer);
-    this.settingsTimer = setTimeout(() => {
-      api.saveSettings($state.snapshot(this.settings)).catch((e) => this.toast(tl('設定を保存できません：{e}', { e }), 'error'));
-    }, 400);
+    this.settingsTimer = setTimeout(() => void this.saveSettingsNow(), 400);
+  }
+
+  /**
+   * 設定をすぐ保存する。変えた項目だけを送り、ほかのウィンドウで変えた項目は消さない
+   * （Rust 側で「ロック → 読み直す → 当てる → 書く」）。最近使ったファイルは両方のウィンドウの分を合わせる
+   */
+  saveSettingsNow(): Promise<void> {
+    if (this.settingsTimer) clearTimeout(this.settingsTimer);
+    this.settingsTimer = null;
+    const run = async () => {
+      const snap = $state.snapshot(this.settings) as unknown as Record<string, unknown>;
+      const now = jsonByKey(snap);
+      const patch: Record<string, unknown> = {};
+      for (const k of Object.keys(now)) if (now[k] !== this.settingsBase[k]) patch[k] = snap[k];
+      if (!Object.keys(patch).length) return;
+      try {
+        const saved = await api.updateSettings(patch);
+        for (const k of Object.keys(patch)) this.settingsBase[k] = now[k];
+        // ほかのウィンドウで開いたファイルも、最近使ったファイルに出す（その間にこちらで変えていなければ）
+        if ('recent' in patch && Array.isArray(saved.recent) && JSON.stringify($state.snapshot(this.settings.recent)) === now.recent) {
+          const merged = mergeSettings({ recent: saved.recent }, this.settings.userName).recent;
+          this.settings.recent = merged;
+          this.settingsBase.recent = JSON.stringify(merged);
+        }
+      } catch (e) {
+        this.toast(tl('設定を保存できません：{e}', { e: String(e) }), 'error');
+      }
+    };
+    this.settingsSaving = this.settingsSaving.then(run, run);
+    return this.settingsSaving;
   }
 
   update<K extends keyof Settings>(key: K, value: Settings[K]) {
@@ -676,6 +723,7 @@ class AppState {
   }
 
   private pushTab(tab: Tab) {
+    if (isDocTab(tab)) this.setReviewBase(tab, tab.comments);
     this.tabs.push(tab);
     this.activeId = tab.id;
   }
@@ -704,9 +752,19 @@ class AppState {
     }
   }
 
+  /** 壊れていて読めなかった保存ファイルを知らせる（元のファイルは .bak に残っている） */
+  private async showStoreWarnings() {
+    try {
+      for (const w of await api.takeStoreWarnings()) this.toast(trMessage(w), 'warning', 10000);
+    } catch {
+      /* noop */
+    }
+  }
+
   private async loadReview(key: string): Promise<ReviewComment[]> {
     try {
       const r = (await api.loadReview(key)) as Partial<ReviewData>;
+      void this.showStoreWarnings();
       return Array.isArray(r.comments) ? r.comments : [];
     } catch {
       return [];
@@ -746,10 +804,15 @@ class AppState {
 
   /** 右側（または左側）のファイルを後から設定する */
   async setCompareSide(tab: CompareTab, side: 'left' | 'right', path: string) {
+    this.flushEdits(tab);
+    const cur = tab[side];
+    if (cur?.dirty && !(await this.confirm(tl('保存せずに入れ替えますか？'), tl('「{name}」の変更は失われます', { name: cur.name }), tl('保存せずに入れ替え')))) return;
     const doc = await this.loadDoc(path);
     if (!doc) return;
     const t = this.tabs.find((x) => x.id === tab.id) as CompareTab | undefined;
     if (!t) return;
+    // 入れ替える前の組み合わせのコメントを書き出しておく（保存待ちのまま別の組み合わせに付けない）
+    await this.flushReview(t);
     t[side] = doc;
     // Markdown 以外のファイルが入ったら、下のプレビュー差分は閉じる（ボタンで開ける）
     if (t.view !== 'text' && !isMarkdownDoc(doc)) Object.assign(t, initialCompareView(t.view, t.left, t.right));
@@ -757,6 +820,7 @@ class AppState {
     t.reviewKey = `cmp:${t.left?.path ?? ''}|${t.right?.path ?? ''}`;
     if (t.left && t.right) {
       t.comments = await this.loadReview(t.reviewKey);
+      this.setReviewBase(t, t.comments);
       this.remember('compare', [t.left.path, t.right.path]);
     }
     t.version++;
@@ -918,6 +982,8 @@ class AppState {
 
   /** 検索結果の一致を開き、その文字を選ぶ（プレビューだけの表示なら、ソースと並べて出す） */
   async openSearchHit(f: SearchFile, h: SearchHit | null) {
+    // 続けて押したときは、最後に押した結果だけを選ぶ（前の文書の行を別の文書で選ばない）
+    const seq = ++this.searchHitSeq;
     const s = this.search;
     s.sel = { path: f.path, i: h ? f.hits.indexOf(h) : -1 };
     if (s.demo) {
@@ -928,15 +994,18 @@ class AppState {
       await this.openPreview(f.path);
     }
     const t = this.active;
-    if (t?.kind !== 'preview') return;
+    if (seq !== this.searchHitSeq || t?.kind !== 'preview') return;
+    if (!s.demo && t.doc.path !== f.path) return;
     if (s.ran) this.lastFind = { ...s.ran };
     const hit = h ?? f.hits[0];
     if (!hit) return;
     if (t.pview === 'preview') t.pview = 'split';
     // 表示を切り替えたときは、ソースの画面ができるのを待つ
     for (let i = 0; i < 20 && !this.controller()?.revealRange; i++) await new Promise((r) => setTimeout(r, 50));
+    if (seq !== this.searchHitSeq || this.activeId !== t.id) return;
     this.controller()?.revealRange?.('single', hit.line, hit.col, hit.col + hit.len);
   }
+  private searchHitSeq = 0;
 
   /** ツアー：サンプルの検索結果を出す（PC のファイルは読まない） */
   showSearchDemo() {
@@ -993,13 +1062,16 @@ class AppState {
     t.note = '';
     try {
       if (t.source === 'pc') {
-        t.rows = frozen(rowsFromStored(await api.listReviews()));
+        const stored = await api.listReviews();
+        // ［この PC］と［フォルダ］を素早く切り替えたときは、遅れて届いた古い結果で上書きしない
+        if (my !== t.version) return;
+        t.rows = frozen(rowsFromStored(stored));
       } else {
         if (!t.folder) {
           t.rows = [];
           return;
         }
-        const list = (await api.listDir(t.folder, true)).filter((e) => !e.isDir && /_レビュー_.*\.md$/i.test(e.name)).slice(0, 1000);
+        const list = (await api.listDir(t.folder, true)).filter((e) => !e.isDir && isReviewFileName(e.name)).slice(0, 1000);
         const files: { name: string; text: string; modified: number }[] = [];
         for (const e of list) {
           if (my !== t.version) return;
@@ -1036,6 +1108,11 @@ class AppState {
     this.selectedCommentId = c?.id ?? null;
     await new Promise((r) => setTimeout(r, 120));
     this.controller()?.revealComment?.((c ?? { ...row.c, path: '' }) as ReviewComment);
+  }
+
+  /** 部品が受け取ったタブの値を変える（部品の中で prop を直接書き換えない） */
+  patchTab<T extends Tab>(tab: T, patch: Partial<T>) {
+    Object.assign(tab, patch);
   }
 
   /** 「ファイルまたはフォルダの選択」タブを開く（既にあればそこへ値を入れる） */
@@ -1083,6 +1160,8 @@ class AppState {
       const c = this.active;
       if (c?.kind === 'compare') c.readonly = { left: tab.leftReadonly, right: tab.rightReadonly };
     }
+    // 開けなかったとき（読み込みの失敗など）は、選択画面を残して入力をやり直せるようにする
+    if (this.activeId === id) return tl('開けませんでした。パスと、ファイルが使えるかを確かめてください');
     const idx = this.tabs.findIndex((t) => t.id === id);
     if (idx >= 0) this.tabs.splice(idx, 1);
     return null;
@@ -1356,11 +1435,25 @@ class AppState {
     this.activeId = t.id;
   }
 
+  /** エディタで入力したばかり（反映待ち）の内容を、すぐ文書へ反映する */
+  flushEdits(t?: Tab) {
+    if (t) this.controllers.get(t.id)?.flushEdits?.();
+    else for (const c of this.controllers.values()) c.flushEdits?.();
+  }
+
   async closeTab(id: string) {
     const t = this.tabs.find((x) => x.id === id);
     if (!t) return;
+    this.flushEdits(t);
     if (isDocTab(t) && tabDirty(t) && !(await this.confirm(tl('保存せずに閉じますか？'), tl('「{title}」の変更は失われます', { title: t.title }), tl('保存せずに閉じる')))) return;
-    if (isDocTab(t)) this.flushReview(t);
+    if (isDocTab(t)) {
+      void this.flushReview(t).then(() => {
+        if (!this.tabs.some((x) => x.id === id)) {
+          this.reviewBase.delete(id);
+          this.reviewSaving.delete(id);
+        }
+      });
+    }
     const idx = this.tabs.findIndex((x) => x.id === id);
     if (idx < 0) return;
     this.tabs.splice(idx, 1);
@@ -1383,6 +1476,7 @@ class AppState {
     if (t.kind === 'reviews') return this.loadReviewTable(t.id);
     if (t.kind === 'merge3') {
       if (t.demo) return;
+      if (Object.keys(t.picks).length && !(await this.confirm(tl('衝突の選択を外して再読み込みしますか？'), tl('選んだ側（自分・相手・両方・元のまま）は外れます'), tl('再読み込み')))) return;
       for (const side of ['mine', 'base', 'theirs'] as const) {
         const d = t[side];
         if (d) t[side] = (await this.loadDoc(d.path)) ?? d;
@@ -1396,6 +1490,7 @@ class AppState {
       return;
     }
     if (t.demo) return;
+    this.flushEdits(t);
     if (tabDirty(t) && !(await this.confirm(tl('保存せずに再読み込みしますか？'), tl('編集した内容は失われます'), tl('再読み込み')))) return;
     if (t.kind === 'compare') {
       if (t.left) t.left = (await this.loadDoc(t.left.path)) ?? t.left;
@@ -1441,6 +1536,8 @@ class AppState {
       this.toast(tl('編集モードが無効です（設定 → 一般 → 編集モード）'), 'warning');
       return;
     }
+    // 入力したばかりの内容（エディタからの反映待ち）も保存する
+    this.flushEdits(t);
     const docs = t.kind === 'preview' ? [t.doc] : [t.left, t.right];
     let saved = 0;
     for (const d of docs) {
@@ -1450,6 +1547,9 @@ class AppState {
         this.toast(tl('GitLab のファイルは保存できません（読み取り専用）'), 'warning');
         continue;
       }
+      // 開いた後にほかのアプリで変更されていたら、黙って上書きしない
+      const now = await api.fileModified(d.path).catch(() => 0);
+      if (d.modified && now && now !== d.modified && !(await this.confirm(tl('ほかで変更されています'), tl('「{name}」は開いた後にほかのアプリで変更されました。上書きすると、その変更は失われます（読み直すときは F5）', { name: d.name }), tl('上書き保存')))) continue;
       try {
         d.modified = await api.writeTextFile(d.path, d.text, d.encoding, d.bom, d.eol);
         d.saved = d.text;
@@ -1829,6 +1929,17 @@ class AppState {
     this.saveReviewSoon(t);
   }
 
+  /** 編集で行が増減したときに、コメントの行番号を動かす（TextDiffView から） */
+  moveCommentLines(tabId: string, moved: readonly { id: string; lineStart: number; lineEnd: number }[]) {
+    const t = this.tabs.find((x) => x.id === tabId);
+    if (!isDocTab(t)) return;
+    for (const m of moved) {
+      const c = t.comments.find((x) => x.id === m.id);
+      if (c) Object.assign(c, { lineStart: m.lineStart, lineEnd: m.lineEnd });
+    }
+    this.saveReviewSoon(t);
+  }
+
   saveReviewSoon(t: DocTab) {
     if (t.demo) return;
     if (t.kind === 'compare' && (!t.left || !t.right)) return;
@@ -1840,19 +1951,58 @@ class AppState {
     );
   }
 
-  flushReview(t: DocTab) {
+  /** 保存してあるコメントとして覚える（読み込んだとき・保存したとき） */
+  private setReviewBase(t: DocTab, comments: readonly ReviewComment[]) {
+    this.reviewBase.set(t.id, { key: t.reviewKey, comments: new Map(comments.map((c) => [c.id, JSON.stringify(c)])) });
+  }
+
+  /**
+   * コメントを保存する。足した・変えたコメントと消したコメントだけを送り、
+   * ほかのウィンドウで同じ文書に付けたコメントは消さない（Rust 側で「ロック → 読み直す → 当てる → 書く」）。
+   * 保存のあと、ほかのウィンドウの分も一覧に出す（その間にこちらで変えていなければ）
+   */
+  flushReview(t: DocTab): Promise<void> {
     const prev = this.reviewTimers.get(t.id);
     if (prev) clearTimeout(prev);
     this.reviewTimers.delete(t.id);
-    if (t.demo) return;
-    if (t.kind === 'compare' && (!t.left || !t.right)) return;
-    api
-      .saveReview(t.reviewKey, { version: 1, comments: $state.snapshot(t.comments) as ReviewComment[] })
-      .catch((e) => this.toast(tl('コメントを保存できません：{e}', { e }), 'error'));
+    if (t.demo) return Promise.resolve();
+    if (t.kind === 'compare' && (!t.left || !t.right)) return Promise.resolve();
+    const run = async () => {
+      const key = t.reviewKey;
+      const snap = $state.snapshot(t.comments) as ReviewComment[];
+      const b = this.reviewBase.get(t.id);
+      const base = b && b.key === key ? b.comments : new Map<string, string>();
+      const ids = new Set(snap.map((c) => c.id));
+      const upserts = snap.filter((c) => base.get(c.id) !== JSON.stringify(c));
+      const deletes = [...base.keys()].filter((id) => !ids.has(id));
+      try {
+        const saved = await api.mergeReview(key, upserts, deletes);
+        const live = this.tabs.find((x) => x.id === t.id);
+        const same = !!live && isDocTab(live) && live.reviewKey === key && JSON.stringify($state.snapshot(live.comments)) === JSON.stringify(snap);
+        if (same && live && isDocTab(live)) {
+          if (JSON.stringify(saved) !== JSON.stringify(snap)) live.comments = saved;
+          this.setReviewBase(live, saved);
+        } else if (live && isDocTab(live) && live.reviewKey === key) {
+          // 保存中にこちらで変えた分は、次の保存で送る（今回送った分だけを保存済みにする）
+          this.setReviewBase(live, snap);
+        }
+      } catch (e) {
+        this.toast(tl('コメントを保存できません：{e}', { e: String(e) }), 'error');
+      }
+    };
+    const chain = (this.reviewSaving.get(t.id) ?? Promise.resolve()).then(run, run);
+    this.reviewSaving.set(t.id, chain);
+    return chain;
   }
 
-  flushAll() {
-    for (const t of this.tabs) if (isDocTab(t) && this.reviewTimers.has(t.id)) this.flushReview(t);
+  /** 保存待ちのコメントと設定を、すぐ書き出す（閉じる前） */
+  flushAll(): Promise<void> {
+    const jobs: Promise<void>[] = [];
+    for (const t of this.tabs) if (isDocTab(t) && this.reviewTimers.has(t.id)) jobs.push(this.flushReview(t));
+    jobs.push(...this.reviewSaving.values());
+    if (this.settingsTimer) jobs.push(this.saveSettingsNow());
+    jobs.push(this.settingsSaving);
+    return Promise.all(jobs).then(() => undefined);
   }
 
   // ------------------------------------------------------------------ 差分を patch で書き出す
@@ -2002,7 +2152,7 @@ class AppState {
           if (e.isDir) continue;
           const own = isReviewFileFor(docName, e.name);
           // フォルダを指定したときは、ほかの文書のレビュー md も候補に出す（名前の合うものが先）
-          if (own || (dir && /_レビュー_.*\.md$/i.test(e.name))) found.set(e.path.toLowerCase(), { path: e.path, name: e.name, modified: e.modified, own });
+          if (own || (dir && isReviewFileName(e.name))) found.set(e.path.toLowerCase(), { path: e.path, name: e.name, modified: e.modified, own });
         }
       } catch {
         /* 見つからないフォルダは飛ばす */

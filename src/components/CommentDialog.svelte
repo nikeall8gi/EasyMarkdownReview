@@ -42,6 +42,7 @@
   let status = $state<'open' | 'done'>('open');
   let response = $state('');
   let area: HTMLTextAreaElement;
+  let dlg: HTMLDivElement;
 
   $effect.pre(() => {
     category = editing?.categoryName ?? categories[0]?.name ?? '';
@@ -59,6 +60,33 @@
   const authorList = $derived([...new Set([author, ...authors].map((a) => a.trim()).filter(Boolean))]);
   const colorOf = (name: string) => categories.find((c) => c.name === name.trim())?.color ?? '#707070';
   const valid = $derived(!!body.trim() && !!category.trim() && !!who.trim());
+  /** 書きかけ（枠の外を押しても閉じない。閉じるのは［キャンセル］・✕・Esc） */
+  const dirty = $derived(body.trim() !== (editing?.body ?? '').trim() || response.trim() !== (editing?.response ?? '').trim());
+
+  function outside(e: MouseEvent) {
+    if (e.target !== e.currentTarget) return;
+    if (!dirty) return onClose();
+    e.preventDefault();
+    area?.focus();
+  }
+
+  /** Tab でフォーカスが枠の外へ出ないようにする（外へ出ると Esc が効かなくなる） */
+  function trapTab(e: KeyboardEvent) {
+    const list = [...dlg.querySelectorAll<HTMLElement>('button, input, textarea, select, [tabindex]:not([tabindex="-1"])')].filter(
+      (el) => !(el as HTMLButtonElement).disabled && el.offsetParent !== null,
+    );
+    if (!list.length) return;
+    const first = list[0];
+    const last = list[list.length - 1];
+    const at = document.activeElement;
+    if (e.shiftKey && (at === first || at === dlg)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && at === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
 
   function save() {
     if (!valid) {
@@ -76,6 +104,8 @@
     } else if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
+    } else if (e.key === 'Tab') {
+      trapTab(e);
     } else if (e.altKey && /^[1-9]$/.test(e.key)) {
       const c = categories[Number(e.key) - 1];
       if (c) {
@@ -88,8 +118,8 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="scrim" onmousedown={(e) => e.target === e.currentTarget && onClose()}>
-  <div class="dlg card" role="dialog" aria-modal="true" aria-label={tl('コメント')} tabindex="-1" onkeydown={onKey}>
+<div class="scrim" onmousedown={outside}>
+  <div class="dlg card" role="dialog" aria-modal="true" aria-label={tl('コメント')} tabindex="-1" onkeydown={onKey} bind:this={dlg}>
     <header>
       <Icon name={editing ? 'edit' : 'commentAdd'} />
       <h2>{editing ? tl('コメントを編集') : tl('コメントを追加')}</h2>

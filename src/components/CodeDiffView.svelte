@@ -6,10 +6,12 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import { MergeView, goToNextChunk, goToPreviousChunk } from '@codemirror/merge';
   import { Compartment, EditorState, type Extension } from '@codemirror/state';
-  import { EditorView, lineNumbers } from '@codemirror/view';
+  import { EditorView, highlightActiveLine, highlightActiveLineGutter, lineNumbers } from '@codemirror/view';
   import { highlightFor, initialLanguage, languageFor } from '../lib/editor/langFor';
   import { foldSame, refold } from '../lib/editor/foldSame';
   import { app, type ViewController } from '../lib/state/app.svelte';
+  import { commitLens, setLensOpts, setNotes } from '../lib/editor/commitLens';
+  import { lensOpts, type BlameNotes } from '../lib/commitNotes';
 
   interface Doc {
     text: string;
@@ -17,7 +19,8 @@
   }
   /** whole：変わっていない行も畳まずに全体を出す（畳むときの前後の行数は設定「Diff コンテキストの行数」） */
   /** register：差分の移動（Alt+↓ など）を受け付ける操作を親へ渡す */
-  let { left, right, whole = false, register }: { left: Doc; right: Doc; whole?: boolean; register?: (c: ViewController | null) => void } = $props();
+  /** notes：新しい側の行ごとのコミット（変わった塊の上とカーソルのある行に、コミットメッセージを出す） */
+  let { left, right, whole = false, register, notes = null }: { left: Doc; right: Doc; whole?: boolean; register?: (c: ViewController | null) => void; notes?: BlameNotes | null } = $props();
 
   /** 新しい側（右）で、次・前の差分へカーソルを移して画面に出す */
   function jump(dir: 1 | -1, from?: 'start' | 'end') {
@@ -42,10 +45,14 @@
   const langComp = new Compartment();
   const hlComp = new Compartment();
 
-  function exts(path: string) {
+  function exts(path: string, side: 'a' | 'b') {
     const lang = initialLanguage(path, app.settings.syntaxMap);
     return [
+      side === 'b' ? commitLens(lensOpts()) : [],
       lineNumbers(),
+      // カーソルのある行（テキスト比較と同じく、行と行番号の背景を変える）
+      highlightActiveLineGutter(),
+      highlightActiveLine(),
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
       app.settings.wordWrap ? EditorView.lineWrapping : [],
@@ -62,13 +69,14 @@
   function build() {
     mv?.destroy();
     mv = new MergeView({
-      a: { doc: left.text, extensions: exts(left.path) },
-      b: { doc: right.text, extensions: exts(right.path) },
+      a: { doc: left.text, extensions: exts(left.path, 'a') },
+      b: { doc: right.text, extensions: exts(right.path, 'b') },
       parent: host,
       highlightChanges: app.settings.inlineDiff,
       gutter: true,
     });
     const built = mv;
+    if (notes) built.b.dispatch({ effects: setNotes.of(notes) });
     // 同じ行を畳む。前後に残す行数は、テキスト比較と同じく設定「Diff コンテキストの行数」（0 なら変わった行だけ）
     if (!whole) {
       refold(built.a, app.settings.diffContext, () => built.b);
@@ -88,6 +96,17 @@
     void app.settings.diffContext;
     void whole;
     if (host) untrack(build);
+  });
+
+  // コミットメッセージは、中身を作り直さずに差し替える
+  $effect(() => {
+    const n = notes;
+    untrack(() => mv?.b.dispatch({ effects: setNotes.of(n) }));
+  });
+  // 設定［GitLens］の切り替え
+  $effect(() => {
+    const o = lensOpts();
+    untrack(() => mv?.b.dispatch({ effects: setLensOpts.of(o) }));
   });
 
   onDestroy(() => {
@@ -126,6 +145,14 @@
   }
   .cdv :global(.cm-merge-a) {
     border-right: 2px solid var(--stroke1);
+  }
+  /* カーソルのある行（テキスト比較と同じ色） */
+  .cdv :global(.cm-activeLine) {
+    background: color-mix(in srgb, var(--brand-fg) 6%, transparent);
+  }
+  .cdv :global(.cm-activeLineGutter) {
+    background: color-mix(in srgb, var(--brand-fg) 10%, transparent);
+    color: var(--fg1);
   }
   /* テキスト比較と同じ配色：差分=黄 */
   .cdv :global(.cm-changedLine) {

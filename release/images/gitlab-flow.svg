@@ -26,7 +26,7 @@
   <text x="140" y="133" class="xs">ID とパスワード</text>
   <text x="40" y="164" class="xs">トークン → 資格情報マネージャー</text>
   <text x="40" y="184" class="xs">パスワード → 保存しない</text>
-  <text x="40" y="210" class="xs">［接続を確認］で版とユーザー名</text>
+  <text x="40" y="210" class="xs">［接続確認］で版とユーザー名</text>
 
   <path d="M240 135 H282" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
 

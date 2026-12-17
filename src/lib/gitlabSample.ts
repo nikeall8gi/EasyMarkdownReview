@@ -161,3 +161,16 @@ export function sampleFolderResult(): FolderCompareResult {
     complete: true,
   };
 }
+
+/** ツアー用：MR の変更ファイルごとの、最後に変えたコミット（「用語集を追加」「用語を追記」） */
+export function sampleMrNotes(): Map<string, GitLabCommit> {
+  const [last, first] = [SAMPLE_COMMITS[0], SAMPLE_COMMITS[1]];
+  return new Map(SAMPLE_MR_DETAIL.changes.map((ch, i) => [ch.deletedFile ? ch.oldPath : ch.newPath, i % 2 ? first : last]));
+}
+
+/** ツアー用：プレビューの見本（GitLabView の loadPrev の文）の、新しい側の行ごとのコミット */
+export function sampleMrBlame(md: boolean, newFile: boolean): { commits: GitLabCommit[]; lines: number[] } {
+  const commits = [SAMPLE_COMMITS[0], SAMPLE_COMMITS[1]];
+  if (newFile) return { commits, lines: md ? [1, 1, 0] : [1, 0, 1] };
+  return { commits, lines: md ? [-1, -1, 0] : [1, 0, -1] };
+}

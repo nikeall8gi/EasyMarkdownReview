@@ -106,6 +106,19 @@ pub fn save_route(r: &SavedRoute) {
     }
 }
 
+/// テスト用：プロキシの判定結果を固定する（Some((プロキシ, 確かな結果か))。None なら実際に判定する）。
+/// 社内の自動構成スクリプトの有無など、テストを動かす PC の設定に結果を左右されないため
+static FAKE_DETECT: std::sync::Mutex<Option<(Option<String>, bool)>> = std::sync::Mutex::new(None);
+
+pub fn fake_proxy_detection(r: Option<(Option<String>, bool)>) {
+    *FAKE_DETECT.lock().unwrap_or_else(|e| e.into_inner()) = r;
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn fake_detect() -> Option<(Option<String>, bool)> {
+    FAKE_DETECT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// 覚えた経路（前回の経路・この起動で決めた経路）で失敗したとき、プロキシを探し直して 1 回だけ送り直すか。
 /// 名前が引けない・接続できない・応答がない・切れた、のときだけ（経路が変わった可能性がある）
 pub fn should_redetect(method: &str, code: u32, from_memory: bool, retried: bool) -> bool {
@@ -192,6 +205,55 @@ pub fn send(approved: &Approved, method: &str, url: &Url, headers: &[(&str, Stri
     }
     check_target(approved, url)?;
     platform::send(method, url, headers, body)
+}
+
+/// Git に渡すプロキシ（http.proxy の値）。アプリの通信で決めた経路と同じにする。
+/// 経路が分かっていなければ None（Git に任せる）。直接なら空（Git も直接つなぐ）
+pub fn git_proxy(url: &Url) -> Option<String> {
+    let (proxy, bypass) = known_route(url)?;
+    Some(match proxy {
+        Some(list) if !bypassed(url, &bypass) => proxy_url(&list, url.scheme()),
+        _ => String::new(),
+    })
+}
+
+#[cfg(windows)]
+fn known_route(url: &Url) -> Option<(Option<String>, String)> {
+    platform::known_route(url)
+}
+
+#[cfg(not(windows))]
+fn known_route(_: &Url) -> Option<(Option<String>, String)> {
+    None
+}
+
+/// WinHTTP のプロキシの一覧（「host:port」や「http=a:1;https=b:2」）から、scheme に使うものを Git の形（http スキーム付きの host:port）で返す
+pub fn proxy_url(list: &str, scheme: &str) -> String {
+    let items: Vec<&str> = list.split([';', ' ']).map(str::trim).filter(|s| !s.is_empty()).collect();
+    let pick = items
+        .iter()
+        .find_map(|i| i.strip_prefix(&format!("{scheme}=")))
+        .or_else(|| items.iter().find(|i| !i.contains('=')).copied())
+        .or_else(|| items.first().and_then(|i| i.split_once('=').map(|x| x.1)))
+        .unwrap_or("");
+    let host = pick.split_once("://").map_or(pick, |x| x.1);
+    if host.is_empty() { String::new() } else { format!("{}://{host}", "http") }
+}
+
+/// プロキシを通さない接続先か（WinHTTP の除外の一覧：「<local>」「*.example.com」「10.*」など）
+pub fn bypassed(url: &Url, bypass: &str) -> bool {
+    let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+    bypass.split([';', ' ', ',']).map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).any(|b| {
+        if b == "<local>" {
+            return !host.contains('.');
+        }
+        let b = b.split_once("://").map_or(b.as_str(), |x| x.1);
+        match (b.strip_prefix('*'), b.strip_suffix('*')) {
+            (Some(rest), _) => host.ends_with(rest),
+            (_, Some(head)) => host.starts_with(head),
+            _ => host == b,
+        }
+    })
 }
 
 #[cfg(windows)]
@@ -310,8 +372,8 @@ mod platform {
     /// redetect なら、覚えた経路を使わずに探し直す
     fn route_for(url: &Url, timing: &mut super::Timing, redetect: bool) -> (Route, bool) {
         let origin = origin_of(url);
-        let mut g = ROUTE.lock().unwrap_or_else(|e| e.into_inner());
         if !redetect {
+            let mut g = ROUTE.lock().unwrap_or_else(|e| e.into_inner());
             let late = {
                 let mut l = LATE.lock().unwrap_or_else(|e| e.into_inner());
                 let i = l.iter().position(|(o, _)| *o == origin);
@@ -334,6 +396,7 @@ mod platform {
                 return (r, true);
             }
         }
+        // 探している間（最長で PROXY_DETECT_LIMIT）は ROUTE を握らない（ほかの要求を待たせない）
         let t = Instant::now();
         let (tx, rx) = std::sync::mpsc::channel();
         let (u, o) = (url.clone(), origin.clone());
@@ -352,8 +415,20 @@ mod platform {
         });
         timing.proxy_detect = Some(t.elapsed());
         timing.route = r.how.clone();
-        put(&mut g, origin, r.clone());
+        put(&mut ROUTE.lock().unwrap_or_else(|e| e.into_inner()), origin, r.clone());
         (r, false)
+    }
+
+    /// 決めた経路（この起動で決めたもの、無ければ前回の経路）。分からなければ None
+    pub fn known_route(url: &Url) -> Option<(Option<String>, String)> {
+        let origin = origin_of(url);
+        if let Some((_, r)) = ROUTE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(o, _)| *o == origin) {
+            return Some(match &r.proxy {
+                Some((p, b)) => (Some(p.clone()), b.clone()),
+                None => (None, String::new()),
+            });
+        }
+        super::load_saved_route(&origin).map(|s| (s.proxy, s.bypass))
     }
 
     /// つながった経路を覚えておく（次に起動したとき、探さずにすぐ使う）
@@ -369,6 +444,9 @@ mod platform {
     /// Windows のプロキシの設定から経路を決める（ブラウザーと同じ順）。
     /// 自動構成スクリプト・自動検出は待ち時間を短くして探し、見つからなければ手動設定・直接にする
     unsafe fn detect_route(url: &Url) -> Route {
+        if let Some((proxy, certain)) = super::fake_detect() {
+            return Route { proxy: proxy.map(|p| (p, String::new())), how: "テスト用の判定".into(), certain };
+        }
         let mut cfg = IeProxyConfig { auto_detect: 0, auto_config_url: null_mut(), proxy: null_mut(), bypass: null_mut() };
         let have = WinHttpGetIEProxyConfigForCurrentUser(&mut cfg) != 0;
         let (auto, pac, manual, bypass) = if have {
@@ -772,6 +850,18 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_proxy_follows_winhttp_lists() {
+        assert_eq!(proxy_url("proxy.corp:8080", "https"), "http://proxy.corp:8080");
+        assert_eq!(proxy_url("http=a:1;https=b:2", "https"), "http://b:2");
+        assert_eq!(proxy_url("http=a:1", "https"), "http://a:1");
+        let u = Url::parse("https://gitlab.corp.example/").unwrap();
+        assert!(bypassed(&u, "<local>;*.corp.example"));
+        assert!(!bypassed(&u, "<local>;*.other"));
+        assert!(bypassed(&Url::parse("http://gitlab/").unwrap(), "<local>"));
+        assert!(bypassed(&Url::parse("http://10.1.2.3/").unwrap(), "10.*"));
+    }
 
     #[test]
     fn renew_after_idle() {

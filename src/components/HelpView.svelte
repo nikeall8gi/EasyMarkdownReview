@@ -105,7 +105,7 @@
       icon: 'windows',
       items: [
         [tl('エクスプローラーの右クリックに出てきません'), tl('設定 →「Windows 連携」で追加、Windows 11 は「その他のオプションを確認」の中')],
-        [tl('タスクバーにピン留めできません'), tl('起動中のタスクバーのアイコンを右クリック →「タスクバーにピン留めする」')],
+        [tl('タスクバーにピン留めできません'), tl('スタートメニューの「EasyMarkdownReview」を右クリック →［タスクバーにピン留めする］')],
       ],
     },
     {
@@ -139,6 +139,7 @@
         [tl('自分のブランチを追いやすくしたい'), tl('「〇〇 を左端に固定」で一番左の線に、「選択中のブランチのみ」で絞る')],
         [tl('コミットを日時・作成者で探したい'), tl('一覧の 2 行目の欄で絞り込む、読み込んだ分から探す')],
         [tl('MR のコメントを見たい'), tl('［コメント取得］で並べて表示、ファイル名を押すと比較のその行へ')],
+        [tl('どのコミットで変えたか知りたい'), tl('一覧の［コミットメッセージ］の列・差分の上・カーソルの行に件名（設定［GitLens］）')],
         [tl('左の指定を右にも使いたい'), tl('左右個別指定の［右へ］［左へ］、ブランチとファイルを別々にコピー')],
         [tl('GitLab の別々のフォルダを比べたい'), tl('左右個別指定の一覧でフォルダの［選択］、左右ともフォルダならフォルダ比較')],
         [tl('自分のブランチの変更だけ比べたい'), tl('左右個別指定で、左に main、右に main を取り込んだ自分のブランチ')],
@@ -262,7 +263,7 @@
           <div class="col l"><span class="ttl"><span class="dot">①</span>{tl('フォルダツリー')}</span><span>{tl('ダブルクリックで開く')}</span></div>
           <div class="col c">
             <span class="ttl"><span class="dot">②</span>{tl('比較・プレビュー')}</span>
-            <div class="cstack"><span class="cbox">{tl('上：テキスト比較')}</span><span class="cbox pv">{tl('下：プレビュー差分（Ctrl+J）')}</span></div>
+            <div class="cstack"><span class="cbox">{tl('上：テキスト比較')}</span><span class="cbox pv">{tl('下：プレビュー差分 (Ctrl+J)')}</span></div>
           </div>
           <div class="col r"><span class="ttl"><span class="dot">③</span>{tl('コメント一覧')}</span><span>{tl('クリックで該当箇所へ')}</span></div>
         </div>

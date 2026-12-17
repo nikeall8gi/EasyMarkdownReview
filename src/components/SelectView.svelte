@@ -47,7 +47,7 @@
     else if (kr && kl !== kr) message = tl('ファイルとフォルダは比較できません');
     else if (kl === 'dir' && !kr) message = tl('右側（2 番目）のフォルダを指定してください');
     else if (kl === 'dir') message = tl('2 つのフォルダを比較します');
-    else if (!kr) message = tl('1 つのファイルをプレビュー（閲覧モード）で開きます。比較するには右側も指定してください');
+    else if (!kr) message = tl('1 つのファイルをプレビュー（閲覧専用）で開きます。比較するには右側も指定してください');
     else message = tl('2 つのファイルを比較します');
   }
   function schedule() {
@@ -204,7 +204,7 @@
             <option value="inline">{tl('見え消し（1 枚に表示）')}</option>
           </select>
         </div>
-        <span class="muted hint">{tl('比較を開いた後も Ctrl+1 / 2 / 3 で切り替えられます')}</span>
+        <span class="muted hint">{tl('比較を開いた後も Ctrl+1〜4 で切り替えられます')}</span>
       </fieldset>
     </div>
 

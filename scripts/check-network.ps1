@@ -7,6 +7,9 @@
   TCP 接続・UDP エンドポイントを一覧表示し、ループバック（127.0.0.1 / ::1）以外への
   接続があれば警告します。外部への接続が見つかった場合は終了コード 1 を返します。
 
+  ファイル共有（SMB）の接続は Windows の System プロセスが持つため、アプリのプロセスには
+  出てきません。監視中に新しく現れた SMB の接続（445・139 番）も「要確認」として表示します。
+
   アプリを起動し、ファイルを開く・比較する・Mermaid 図を表示するなどの操作をしながら
   -Watch を付けて実行すると、操作中に外部通信が発生しないことを確認できます。
 
@@ -91,7 +94,15 @@ function Invoke-Check {
   return [pscustomobject]@{ Processes = $procs; Rows = $rows }
 }
 
+function Get-SmbConnections {
+  @(Get-NetTCPConnection -OwningProcess 4 -ErrorAction SilentlyContinue |
+    Where-Object { ($_.RemotePort -eq 445 -or $_.RemotePort -eq 139) -and -not (Test-LocalAddress $_.RemoteAddress) } |
+    ForEach-Object { '{0}:{1}' -f $_.RemoteAddress, $_.RemotePort })
+}
+
 $found = $false
+$smbBefore = @{}
+foreach ($k in (Get-SmbConnections)) { $smbBefore[$k] = $true }
 $deadline = (Get-Date).AddSeconds([Math]::Max(0, $Watch))
 $reported = @{}
 do {
@@ -119,6 +130,13 @@ do {
     }
   }
   if ($ext.Count -gt 0) { $found = $true }
+  foreach ($k in (Get-SmbConnections)) {
+    if (-not $smbBefore.ContainsKey($k) -and -not $reported.ContainsKey("smb|$k")) {
+      $reported["smb|$k"] = $true
+      $found = $true
+      Write-Host ("[警告] 新しいファイル共有（SMB）の接続: System → {0}（ほかのアプリの可能性もあります）" -f $k) -ForegroundColor Red
+    }
+  }
   if ($Watch -gt 0) { Start-Sleep -Seconds 1 }
 } while ($Watch -gt 0 -and (Get-Date) -lt $deadline)
 

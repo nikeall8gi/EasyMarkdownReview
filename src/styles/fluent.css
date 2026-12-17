@@ -636,3 +636,46 @@ body.emr-row-resizing * {
   width: 3px;
   background: var(--brand-stroke);
 }
+
+/* コミットメッセージ（コード差分：変わった塊の上・カーソルのある行の行末。プレビュー：変わったブロックの上） */
+.cm-commitLens,
+.pv-lens {
+  font-family: var(--ui-font);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--fg3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+  cursor: default;
+}
+.cm-commitLens {
+  padding: 1px 0 0 4px;
+}
+.cm-commitLens::before,
+.pv-lens::before {
+  content: '◆ ';
+  color: var(--compound-brand);
+  font-size: 9px;
+  vertical-align: 1px;
+}
+/* カーソルのある行の枠（設定［GitLens］のカーソル行の枠） */
+.cm-line.cm-cursorFrame {
+  box-shadow: inset 0 0 0 1px var(--fg4);
+  border-radius: 2px;
+}
+.cm-commitNote {
+  margin-left: 2.5em;
+  font-family: var(--ui-font);
+  font-size: 0.86em;
+  color: var(--fg4);
+  opacity: 0.85;
+  font-style: italic;
+  user-select: none;
+  pointer-events: auto;
+}
+.pv-lens {
+  margin: 0 0 2px;
+  padding: 0 2px;
+}

@@ -265,6 +265,18 @@ pub async fn gitlab_all_commits(app: AppHandle, project: String, page: u32) -> R
     run(app, "gitlab_all_commits", move |c| c.all_commits(&project, page)).await
 }
 
+/// 範囲（from..to）のコミットと、ファイルごとの最後のコミット。Git が使えなければ null
+#[tauri::command]
+pub async fn gitlab_range_log(app: AppHandle, project: String, from: String, to: String) -> Result<Option<super::git::RangeLog>, String> {
+    run(app, "gitlab_range_log", move |c| c.range_log(&project, &from, &to)).await
+}
+
+/// to の版のファイルの、行ごとの「範囲の中で最後に変えたコミット」。Git が使えなければ null
+#[tauri::command]
+pub async fn gitlab_blame(app: AppHandle, project: String, from: String, to: String, path: String, old_path: Option<String>) -> Result<Option<super::git::Blame>, String> {
+    run(app, "gitlab_blame", move |c| c.blame(&project, &from, &to, &path, old_path.as_deref())).await
+}
+
 #[tauri::command]
 pub async fn gitlab_read_file(app: AppHandle, project: String, sha: String, path: String) -> Result<TextDoc, String> {
     run(app, "gitlab_read_file", move |c| c.read_file(&project, &sha, &path)).await
@@ -386,13 +398,14 @@ pub async fn gitlab_server_data_delete(id: Option<String>) -> Result<u64, String
 
 /// PC に保存した GitLab の一覧（キャッシュ）の大きさ・件数
 #[tauri::command]
-pub fn gitlab_cache_info() -> super::diskcache::CacheInfo {
-    super::diskcache::info()
+pub async fn gitlab_cache_info() -> Result<super::diskcache::CacheInfo, String> {
+    // 数万ファイルあると時間がかかるので、画面のスレッドでは数えない
+    tauri::async_runtime::spawn_blocking(super::diskcache::info).await.map_err(|e| e.to_string())
 }
 
 /// PC に保存した GitLab の一覧（キャッシュ）をすべて消す。戻り値は消した大きさ（バイト）
 #[tauri::command]
-pub fn gitlab_cache_clear() -> u64 {
+pub async fn gitlab_cache_clear() -> Result<u64, String> {
     api::clear_memory_cache();
-    super::diskcache::clear()
+    tauri::async_runtime::spawn_blocking(super::diskcache::clear).await.map_err(|e| e.to_string())
 }

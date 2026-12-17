@@ -1,12 +1,19 @@
 // 複数行・矩形選択での Tab インデント（src/lib/editor/indent.ts）と、左右入れ替えで変更有りにならないこと
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import { EditorState, EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { indentExtensions, tabIndent, tabOutdent } from '../src/lib/editor/indent';
 
+const views: EditorView[] = [];
 function view(doc: string, sel: EditorSelection, readOnly = false) {
-  return new EditorView({ state: EditorState.create({ doc, selection: sel, extensions: [indentExtensions(), EditorState.readOnly.of(readOnly)] }) });
+  const v = new EditorView({ state: EditorState.create({ doc, selection: sel, extensions: [indentExtensions(), EditorState.readOnly.of(readOnly)] }) });
+  views.push(v);
+  return v;
 }
+// テストの後で CodeMirror が jsdom にない機能（getClientRects）を呼ばないよう、作ったエディタを閉じる
+afterEach(() => {
+  for (const v of views.splice(0)) v.destroy();
+});
 
 describe('Tab でのインデント', () => {
   it('複数行を選んで Tab：各行の先頭を下げ、Shift+Tab で戻す', () => {

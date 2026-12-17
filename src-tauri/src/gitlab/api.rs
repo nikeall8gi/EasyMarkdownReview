@@ -154,7 +154,7 @@ pub struct TreeItem {
     pub id: String,
 }
 
-#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(default, rename_all(serialize = "camelCase"))]
 pub struct Commit {
     pub id: String,
@@ -340,20 +340,25 @@ pub fn doc_path(project: &str, sha: &str, file_path: &str) -> String {
     format!("gitlab:{}:{}:{}", sha, project, file_path)
 }
 
+/// ハッシュの先頭 8 文字（文字の境界で切る）
+fn short_sha(sha: &str) -> String {
+    sha.chars().take(8).collect()
+}
+
 /// 画面用の表示名: `ファイル名@短いハッシュ`
 pub fn doc_name(sha: &str, file_path: &str) -> String {
     let name = file_path.rsplit('/').next().unwrap_or(file_path);
     if sha == NULL_SHA {
         return format!("{}（なし）", name);
     }
-    format!("{}@{}", name, &sha[..sha.len().min(8)])
+    format!("{}@{}", name, short_sha(sha))
 }
 
 /// その版にファイルが無いときの説明
 pub fn not_in_version(sha: &str, file_path: &str) -> String {
     format!(
         "このコミット（{}）に「{}」はありません。このコミットで削除・名前変更されたか、このファイルを含まないブランチのコミットです",
-        &sha[..sha.len().min(8)],
+        short_sha(sha),
         file_path
     )
 }
@@ -1390,6 +1395,29 @@ impl Client {
         Ok(CommitPage { commits, has_more })
     }
 
+    /// 2 つのコミットの範囲（from..to）のコミットと、ファイルごとの最後のコミット（コミットメッセージの表示用）。
+    /// Git だけで求める（API で求めるとコミットの数だけ要求が増えるので）。Git が使えなければ None
+    pub fn range_log(&self, project: &str, from: &str, to: &str) -> Result<Option<super::git::RangeLog>, ApiError> {
+        let project = check_project(project)?;
+        let (from, to) = (from.to_lowercase(), to.to_lowercase());
+        if !is_full_sha(&from) || !is_full_sha(&to) || from == NULL_SHA || to == NULL_SHA {
+            return Err(ApiError::from("コミットの指定が正しくありません".to_string()));
+        }
+        self.by_git_as(project, "コミットを受け取っています", |q| super::git::range_log(q, &from, &to))
+    }
+
+    /// to の版のファイルの、行ごとの「範囲（from..to）の中で最後に変えたコミット」。Git が使えなければ None
+    pub fn blame(&self, project: &str, from: &str, to: &str, path: &str, old_path: Option<&str>) -> Result<Option<super::git::Blame>, ApiError> {
+        let project = check_project(project)?;
+        let (from, to) = (from.to_lowercase(), to.to_lowercase());
+        if !is_full_sha(&from) || !is_full_sha(&to) || from == NULL_SHA || to == NULL_SHA {
+            return Err(ApiError::from("コミットの指定が正しくありません".to_string()));
+        }
+        let path = check_path(path)?;
+        let old = old_path.map(check_path).transpose()?;
+        self.by_git_as(project, "行のコミットを調べています", |q| super::git::blame(q, &from, &to, &path, old.as_deref()))
+    }
+
     /// 複数のファイル（比較の左右など）をまとめて取得する。Git が使えれば 1〜2 回の受け取りで済ませ、
     /// 使えなければ 1 つずつ read_file で取る。items：(コミット, ファイルのパス)
     pub fn read_files(&self, project: &str, items: &[(String, String)]) -> Result<Vec<TextDoc>, ApiError> {
@@ -1829,6 +1857,9 @@ mod tests {
         assert_eq!(doc_path("g/r", sha, "docs/a.md"), format!("gitlab:{}:g/r:docs/a.md", sha));
         assert_eq!(doc_name(sha, "docs/a.md"), "a.md@01234567");
         assert_eq!(doc_name(NULL_SHA, "docs/a.md"), "a.md（なし）");
+        // 16 進でない値・多バイト文字でも落ちない
+        assert_eq!(doc_name("ああああああああああ", "a.md"), "a.md@ああああああああ");
+        assert!(not_in_version("é1234567890", "a.md").contains("é1234567"));
     }
 
     #[test]

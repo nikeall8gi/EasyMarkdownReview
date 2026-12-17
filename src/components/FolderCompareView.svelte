@@ -669,7 +669,7 @@
     <div class="tbody" role="grid" tabindex="0" bind:this={body} bind:clientHeight={viewH} onscroll={() => ((scrollTop = body.scrollTop), head && (head.scrollLeft = body.scrollLeft))} onkeydown={onKey}>
       {#if rows.length === 0}
         <div class="state muted">
-          {tab.result.entries.length === 0 ? (ext.mode === 'all' ? tl('ファイルがありません') : tl('比較対象のファイル（{describeExtFilter}）がありません', { describeExtFilter: describeExtFilter(ext) })) : tab.nameFilter?.trim() ? tl('名前に一致する項目はありません') : tl('表示条件に一致する項目はありません（ツールバーの［表示］で選べます）')}
+          {tab.result.entries.length === 0 ? (ext.mode === 'all' ? tl('ファイルがありません') : tl('比較対象のファイル（{describeExtFilter}）がありません', { describeExtFilter: describeExtFilter(ext) })) : tab.nameFilter?.trim() ? tl('名前に一致する項目はありません') : tl('表示条件に一致する項目はありません（ツール バーの［表示］で選べます）')}
         </div>
       {/if}
       <div class="spacer" style="height:{rows.length * ROW_H}px">

@@ -4,6 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { renderDoc, isExternalUrl, isLocalResourceUrl, sanitize } from '../src/lib/markdown/render';
+import { imageResolver, resolveLocalPath } from '../src/lib/api';
 
 const resolveImage = (src: string) => `http://asset.localhost/${encodeURIComponent('C:\\Docs\\' + src)}`;
 
@@ -140,5 +141,47 @@ describe('Markdown 描画（ブロックと行番号）', () => {
     const el = r.blocks[0].el;
     expect(el.querySelectorAll('.task-box')).toHaveLength(2);
     expect(el.querySelectorAll('.task-box.done')).toHaveLength(1);
+  });
+});
+
+describe('ほかのサーバーの共有（UNC パス）へは接続しない', () => {
+  const docPath = 'C:\\Docs\\a.md';
+  const uncDoc = '\\\\srv\\share\\docs\\a.md';
+
+  it('resolveLocalPath：別の共有は null、同じ共有は許す', () => {
+    expect(resolveLocalPath('C:\\Docs', '\\\\host\\share\\x.png')).toBeNull();
+    expect(resolveLocalPath('C:\\Docs', '//host/share/x.png')).toBeNull();
+    expect(resolveLocalPath('C:\\Docs', '\\\\host@80\\share\\x.png')).toBeNull();
+    expect(resolveLocalPath('C:\\Docs', '%5C%5Chost%5Cshare%5Cx.png')).toBeNull();
+    expect(resolveLocalPath('C:\\Docs', '\\\\?\\UNC\\host\\share\\x.png')).toBeNull();
+    expect(resolveLocalPath('C:\\Docs', '\\\\.\\pipe\\x')).toBeNull();
+    expect(resolveLocalPath('C:\\Docs', 'img/x.png')).toBe('C:\\Docs\\img\\x.png');
+    expect(resolveLocalPath('\\\\srv\\share\\docs', 'img/x.png')).toBe('\\\\srv\\share\\docs\\img\\x.png');
+    expect(resolveLocalPath('\\\\srv\\share\\docs', '\\\\SRV\\Share\\other\\x.png')).toBe('\\\\SRV\\Share\\other\\x.png');
+    expect(resolveLocalPath('\\\\srv\\share\\docs', '\\\\srv\\other\\x.png')).toBeNull();
+    // .. で共有より上へは出ない
+    expect(resolveLocalPath('\\\\srv\\share\\docs', '../../../evil/share/x.png')).toBe('\\\\srv\\share\\evil\\share\\x.png');
+    expect(resolveLocalPath('C:\\Docs', '../../x.png')).toBe('C:\\x.png');
+  });
+
+  it('画像の解決：UNC は表示しない', () => {
+    const r = imageResolver(docPath);
+    expect(r('\\\\host\\share\\x.png')).toBeNull();
+    expect(r('file:\\\\host\\share\\x.png')).toBeNull();
+    expect(r('file://host/share/x.png')).toBeNull();
+    expect(r('file:///C:/Docs/x.png')).not.toBeNull();
+    expect(r('img/x.png')).not.toBeNull();
+    expect(imageResolver(uncDoc)('img/x.png')).not.toBeNull();
+    expect(imageResolver(uncDoc)('\\\\other\\share\\x.png')).toBeNull();
+  });
+
+  it('生 HTML の <img src="\\\\host\\…"> は読み込まない', () => {
+    const resolveImage = imageResolver(docPath);
+    for (const src of ['\\\\host\\share\\x.png', '\\\\host@80\\share\\x.png', '/\\host\\share\\x.png', '\\/host/share/x.png']) {
+      const r = renderDoc(`<img src="${src}">\n\n![x](${src.replace(/\\/g, '\\\\')})\n`, { resolveImage });
+      const root = document.createElement('div');
+      for (const b of r.blocks) root.append(b.el);
+      for (const img of root.querySelectorAll('img')) expect(img.getAttribute('src'), src).toBeNull();
+    }
   });
 });

@@ -214,7 +214,7 @@
     <LeftViews />
     <span class="sp"></span>
     <button class="btn subtle icon small" title={tl('フォルダを開く')} onclick={pickRoot}><Icon name="folderOpen" size={16} /></button>
-    <button class="btn subtle icon small" title={tl('最新の情報に更新')} onclick={refreshAll} disabled={!root}><Icon name="refresh" size={16} /></button>
+    <button class="btn subtle icon small" title={tl('再読み込み')} onclick={refreshAll} disabled={!root}><Icon name="refresh" size={16} /></button>
     <button class="btn subtle icon small" title={tl('閉じる (Ctrl+B)')} onclick={() => app.setPane('left', false)}><Icon name="close" size={16} /></button>
   </header>
   <div data-tour="tree-filter"><FileFilterBar idPrefix="tree" {ext} bind:name={nameQuery} onExt={(f: ExtFilter) => app.update('treeFilter', f)} /></div>

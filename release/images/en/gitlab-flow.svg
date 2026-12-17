@@ -26,7 +26,7 @@
   <text x="140" y="133" class="xs">ID/password</text>
   <text x="40" y="164" class="xs">Token → Credential Manager</text>
   <text x="40" y="184" class="xs">Password → never saved</text>
-  <text x="40" y="210" class="xs">[Test] shows version and user</text>
+  <text x="40" y="210" class="xs">[Test connection]: version, user</text>
 
   <path d="M240 135 H282" stroke="#0f6cbd" stroke-width="2" fill="none" marker-end="url(#ar)"/>
 

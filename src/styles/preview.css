@@ -113,8 +113,8 @@
 .pblk[data-status="added"] {
   background: var(--ins-bg);
 }
-.pblk[data-status="added"] > :not(.mermaid-block),
-.pblk[data-status="added"] > :not(.mermaid-block) * {
+.pblk[data-status="added"] > :not(.mermaid-block, .pv-lens),
+.pblk[data-status="added"] > :not(.mermaid-block, .pv-lens) * {
   color: var(--ins);
   text-decoration-line: underline;
   text-decoration-color: var(--ins);
@@ -123,8 +123,8 @@
 .pblk[data-status="removed"] {
   background: var(--del-bg);
 }
-.pblk[data-status="removed"] > :not(.mermaid-block),
-.pblk[data-status="removed"] > :not(.mermaid-block) * {
+.pblk[data-status="removed"] > :not(.mermaid-block, .pv-lens),
+.pblk[data-status="removed"] > :not(.mermaid-block, .pv-lens) * {
   color: var(--del);
   text-decoration-line: line-through;
   text-decoration-color: var(--del);

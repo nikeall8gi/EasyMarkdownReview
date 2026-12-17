@@ -28,7 +28,7 @@
   <text x="400" y="182" class="xs">Line at the center</text>
 
   <rect x="50" y="244" width="480" height="130" rx="6" fill="#ffffff" stroke="#c7c7c7"/>
-  <text x="66" y="268" class="s" font-weight="600">Bottom: preview diff (side by side / redline)</text>
+  <text x="66" y="268" class="s" font-weight="600">Bottom: preview diff (side by side / redline / new only)</text>
   <rect x="66" y="280" width="215" height="80" fill="#fafafa" stroke="#e0e0e0"/>
   <rect x="297" y="280" width="215" height="80" fill="#fafafa" stroke="#e0e0e0"/>
   <rect x="66" y="310" width="215" height="22" fill="#fde2e1"/><rect x="297" y="310" width="215" height="22" fill="#fde2e1"/>
@@ -44,7 +44,8 @@
   <!-- ポップアップ -->
   <g filter="url(#sh)"><rect x="640" y="90" width="330" height="250" rx="8" fill="#fff" stroke="#d1d1d1"/></g>
   <text x="658" y="118" class="h">Pop-out (separate window)</text>
-  <text x="658" y="142" class="xs">Side by side / Redline · ☑ Changes only · ☑ Sync</text>
+  <text x="658" y="142" class="xs">Side by side / Redline / New only</text>
+  <text x="658" y="335" class="xs">☑ Changes only · ☑ Sync with text compare</text>
   <rect x="658" y="156" width="294" height="166" fill="#fafafa" stroke="#e0e0e0"/>
   <rect x="658" y="226" width="294" height="24" fill="#fde2e1"/>
   <line x1="658" y1="238" x2="952" y2="238" stroke="#d13438" stroke-dasharray="4 3"/>

@@ -48,6 +48,8 @@ export type FromPopup =
   | { type: 'addComment'; tabId: string; anchor: CommentAnchor; category: string; author: string; body: string }
   | { type: 'selectComment'; tabId: string; id: string }
   | { type: 'openLocal'; path: string }
+  /** 右クリックの［辞書に追加…］（本体の表記チェックの辞書を開き、選んだ文字を「誤」に入れる） */
+  | { type: 'openDictionary'; text: string }
   /** 本文を横いっぱいに表示するか（本体の設定に保存し、両方の画面に反映する） */
   | { type: 'wide'; wide: boolean }
   /** ポップアップで画面中央に表示している行（メインの差分ビューが追従する） */

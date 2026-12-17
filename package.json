@@ -1,7 +1,7 @@
 {
   "name": "easy-markdown-review",
   "private": true,
-  "version": "1.21.0",
+  "version": "1.22.0",
   "license": "MIT",
   "description": "Markdown をプレビューで比較・レビューし、コメントを Markdown で書き出す軽量デスクトップアプリ",
   "type": "module",
@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --no-fail-fast",
     "test:all": "pnpm test && pnpm test:rust",
     "tauri": "tauri",
     "build:release": "node scripts/build-release.mjs",

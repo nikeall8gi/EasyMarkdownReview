@@ -22,12 +22,23 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, TryLockError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// 使える Git の版（環境変数で設定を渡せる 2.31 以降）
-const MIN_VERSION: (u32, u32) = (2, 31);
+/// 使える Git の版（環境変数で設定を渡せて、利用者の設定ファイルを読ませない GIT_CONFIG_GLOBAL がある 2.32 以降）
+const MIN_VERSION: (u32, u32) = (2, 32);
 /// 一覧だけならここまで大きくならない。超えたら中身まで届いているとみなして止める
 const MAX_RECEIVE: u64 = 300 * 1024 * 1024;
-/// Git から何の知らせも無いまま待つ時間
-const STALL: Duration = Duration::from_secs(300);
+/// Git から何の知らせも無いまま待つ時間（通信が細ったときは、Git 自身が http.lowSpeedTime で先にやめる）
+const STALL: Duration = Duration::from_secs(120);
+/// 受け取りが 1 秒あたりこのバイト数を下回ったまま LOW_SPEED_SECS 秒続いたら、Git がやめる
+const LOW_SPEED_BYTES: u32 = 1000;
+const LOW_SPEED_SECS: u32 = 60;
+/// 1 回の先読みで受け取る量の上限（大きな MR で PC の空きを使い切らない）
+const PREFETCH_BUDGET: u64 = 512 * 1024 * 1024;
+/// 受け取ったデータ（保存先すべて）の合計の上限。超えたら、長く使っていないものから消す
+fn store_max() -> u64 {
+    if crate::limits::large() { 8 * 1024 * 1024 * 1024 } else { 2 * 1024 * 1024 * 1024 }
+}
+/// 合計の大きさを確かめる間隔（保存先をすべて数えるので、毎回はしない）
+const TRIM_EVERY: Duration = Duration::from_secs(600);
 /// 使えなかったプロジェクトを、次に試すまでの時間
 const RETRY: Duration = Duration::from_secs(600);
 
@@ -313,7 +324,7 @@ fn net_config(approved: &Approved, auth: &Auth) -> Vec<(String, String)> {
         Auth::Bearer { access, .. } => access,
     };
     let base = approved.base().as_str().trim_end_matches('/');
-    vec![
+    let mut v = vec![
         // 承認した GitLab へ送るときだけトークンを付ける
         (format!("http.{}/.extraHeader", base), format!("Authorization: Basic {}", base64(format!("oauth2:{}", token).as_bytes()))),
         // PC に保存された別の Git のログインは使わない・入力画面も出さない
@@ -326,7 +337,15 @@ fn net_config(approved: &Approved, auth: &Auth) -> Vec<(String, String)> {
         ("http.schannelCheckRevoke".into(), "false".into()),
         ("protocol.allow".into(), "never".into()),
         (format!("protocol.{}.allow", approved.base().scheme()), "always".into()),
-    ]
+        // 通信が細ったまま止まったら、長く待たずにやめる
+        ("http.lowSpeedLimit".into(), LOW_SPEED_BYTES.to_string()),
+        ("http.lowSpeedTime".into(), LOW_SPEED_SECS.to_string()),
+    ];
+    // 利用者の Git の設定は読まないので、プロキシはアプリの通信と同じ経路を渡す（分かっているときだけ。空なら直接）
+    if let Some(p) = super::http::git_proxy(approved.base()) {
+        v.push(("http.proxy".into(), p));
+    }
+    v
 }
 
 /// PC の中だけで動かすときの設定（足りないものがあっても通信させない）
@@ -349,6 +368,9 @@ fn command(git: &Path, dir: &Path, config: &[(String, String)]) -> Command {
             c.env_remove(&k);
         }
     }
+    // 利用者・PC 全体の Git の設定（gitconfig）も読まない。insteadOf で承認していない接続先へ行ったり、
+    // sslVerify = false で証明書を確かめなかったりしないように
+    c.env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" });
     let common = [("core.hooksPath", "/dev/null"), ("gc.auto", "0"), ("maintenance.auto", "false"), ("fetch.recurseSubmodules", "false"), ("core.longpaths", "true")];
     let all: Vec<(&str, &str)> = common.into_iter().chain(config.iter().map(|(k, v)| (k.as_str(), v.as_str()))).collect();
     c.env("GIT_CONFIG_COUNT", all.len().to_string());
@@ -903,6 +925,7 @@ pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &
         // 受け取り終えたまとまりの番号
         let (tx, rx) = std::sync::mpsc::channel::<Result<usize, GitError>>();
         let (approved, auth, project, git, dir) = (q.approved, q.auth, q.project, c.git, c.dir);
+        let size_before = size_of(dir);
         let repo = &c.using.0;
         let (mut got, mut error, mut cancelled) = (0usize, None, false);
         std::thread::scope(|s| {
@@ -952,6 +975,11 @@ pub fn prefetch(q: &Request, items: &[(String, String)], workers: usize, done: &
                         let mut now: Vec<usize> = chunks[k].iter().flat_map(|id| owners[id].iter().copied()).collect();
                         now.sort_unstable();
                         done(had + got, total, &now);
+                        // 受け取った量が上限に達したら、残りは先読みしない（開いたときに受け取る）
+                        if error.is_none() && size_of(dir).saturating_sub(size_before) > PREFETCH_BUDGET {
+                            error = Some("先読みの受け取り量が上限に達した".to_string());
+                            stop.store(true, Ordering::Relaxed);
+                        }
                     }
                     Ok(Err(GitError::Cancelled)) => {}
                     Ok(Err(GitError::Unusable(m) | GitError::Failed(m))) => {
@@ -1061,6 +1089,293 @@ pub fn log(q: &Request, page: u32, per: usize) -> Result<(Vec<Commit>, bool), Gi
         v.truncate(per);
         Ok((v, more))
     })
+}
+
+// ------------------------------------------------------------------ コミットメッセージ（比べる範囲の中だけ）
+
+/// 範囲のコミットを受け取る深さ（届かなければ次へ。最後でも届かなければ使わない）
+const RANGE_DEPTHS: [usize; 3] = [64, 512, 4096];
+/// 範囲に入れてよいコミットの数（多すぎると blame が重くなる）
+const RANGE_MAX: usize = 5000;
+/// 1 つのファイルの blame で受け取ってよい中身の数（範囲の中でそのファイルを変えたコミットと、その親の分）
+const BLAME_MAX_VERSIONS: usize = 400;
+
+/// 範囲の中のコミットの一覧（新しい順）と、ファイルごとの最後のコミット（commits の番号）
+#[derive(serde::Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RangeLog {
+    pub commits: Vec<Commit>,
+    pub files: Vec<(String, usize)>,
+}
+
+/// ファイルの行ごとの、範囲の中で最後に変えたコミット（commits の番号。範囲より前からある行は -1）
+#[derive(serde::Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Blame {
+    pub commits: Vec<Commit>,
+    pub lines: Vec<i32>,
+}
+
+/// コミットの情報の書式（parse_commits で読む）
+const COMMIT_FORMAT: &str = "--format=%x1e%H%x1f%h%x1f%s%x1f%an%x1f%aI%x1f%P%x1f";
+
+/// COMMIT_FORMAT の 1 件（\x1e の後ろ）を読む。残り（--name-only のファイル名）も返す
+fn parse_commit(rec: &str) -> Option<(Commit, &str)> {
+    let mut f = rec.splitn(7, '\x1f');
+    let (id, short, title, author, date, parents) = (f.next()?, f.next()?, f.next()?, f.next()?, f.next()?, f.next()?);
+    if !is_full_sha(id) {
+        return None;
+    }
+    let commit = Commit {
+        id: id.into(),
+        short_id: short.into(),
+        title: title.into(),
+        author_name: author.into(),
+        committed_date: date.into(),
+        parent_ids: parents.split_whitespace().map(String::from).collect(),
+    };
+    Some((commit, f.next().unwrap_or("")))
+}
+
+/// 浅く受け取った保存先で、親を持たないことにしているコミット
+fn shallow_set(dir: &Path) -> HashSet<String> {
+    fs::read_to_string(dir.join("shallow")).map(|s| s.lines().map(|l| l.trim().to_string()).filter(|l| is_full_sha(l)).collect()).unwrap_or_default()
+}
+
+/// from と to の分岐点（範囲の手前）。範囲のコミットがすべて親までそろっていなければ None
+fn range_start(c: &Ctx, from: &str, to: &str) -> Option<String> {
+    let out = local(c.git, c.dir, &["merge-base", from, to]).ok()?;
+    let base = String::from_utf8_lossy(&out).trim().to_string();
+    if !is_full_sha(&base) {
+        return None;
+    }
+    // 途中で親が切れている（浅い）コミットが範囲に入っていると、そこより前の変更までそのコミットのものに見えるので、もっと受け取る
+    let shallow = shallow_set(c.dir);
+    if !shallow.is_empty() {
+        let list = local(c.git, c.dir, &["rev-list", &format!("{}..{}", base, to)]).ok()?;
+        if String::from_utf8_lossy(&list).lines().any(|l| shallow.contains(l.trim())) {
+            return None;
+        }
+    }
+    Some(base)
+}
+
+/// to の歴史を from との分岐点まで受け取って、分岐点を返す（フォルダの一覧も受け取り、中身は受け取らない）。
+/// 前に受け取っていれば通信しない。MR の分岐点は to の祖先なので、まず to だけを深くする
+fn ensure_range(c: &Ctx, q: &Request, from: &str, to: &str) -> Result<String, GitError> {
+    if let Some(b) = range_start(c, from, to) {
+        return Ok(b);
+    }
+    for (i, d) in RANGE_DEPTHS.iter().enumerate() {
+        {
+            let _w = c.write(q.cancelled)?;
+            // 待っている間に、ほかの操作が受け取っていれば受け取らない
+            if let Some(b) = range_start(c, from, to) {
+                return Ok(b);
+            }
+            (q.progress)(None);
+            let mut args: Vec<String> = vec!["--filter=blob:none".into(), format!("--depth={}", d), "origin".into(), format!("+{}:refs/emr/{}", to, to)];
+            // 分かれたブランチどうしを比べるときは、from の歴史も要る（2 回目から）
+            if i > 0 {
+                args.push(format!("+{}:refs/emr/{}", from, from));
+            }
+            fetch(c.git, c.dir, q, &[], &args)?;
+        }
+        if (q.cancelled)() {
+            return Err(GitError::Cancelled);
+        }
+        if let Some(b) = range_start(c, from, to) {
+            return Ok(b);
+        }
+    }
+    Err(GitError::Failed("範囲のコミットが多すぎる".into()))
+}
+
+/// 範囲のコミットの数を確かめる
+fn check_range_size(c: &Ctx, range: &str) -> Result<(), GitError> {
+    let out = local(c.git, c.dir, &["rev-list", "--count", range]).map_err(|e| {
+        crate::applog::error("Git でのコミットの数", &e);
+        GitError::Failed("Git でコミットを読めない".into())
+    })?;
+    let n: usize = String::from_utf8_lossy(&out).trim().parse().unwrap_or(0);
+    if n > RANGE_MAX {
+        return Err(GitError::Failed("範囲のコミットが多すぎる".into()));
+    }
+    Ok(())
+}
+
+/// from..to（from が to の祖先でなければ分岐点..to）のコミットと、ファイルごとの最後のコミット。
+/// コミットとフォルダの一覧だけを受け取り、ファイルの中身は受け取らない
+pub fn range_log(q: &Request, from: &str, to: &str) -> Result<RangeLog, GitError> {
+    with_repo(q, &[from, to], |c| {
+        let base = ensure_range(c, q, from, to)?;
+        let range = format!("{}..{}", base, to);
+        check_range_size(c, &range)?;
+        // 名前の変更は探さない（探すと中身が要る）。マージはファイルを出さない（取り込んだ側のコミットに出る）
+        let out = local(c.git, c.dir, &["-c", "core.quotePath=false", "log", "--no-renames", "--name-only", COMMIT_FORMAT, &range, "--"]).map_err(|e| {
+            crate::applog::error("Git での範囲のコミット", &e);
+            GitError::Failed("Git でコミットを読めない".into())
+        })?;
+        let text = String::from_utf8_lossy(&out);
+        let mut log = RangeLog::default();
+        let mut seen: HashSet<String> = HashSet::new();
+        for rec in text.split('\x1e') {
+            let Some((commit, names)) = parse_commit(rec) else { continue };
+            let n = log.commits.len();
+            log.commits.push(commit);
+            for name in names.lines().map(str::trim).filter(|s| !s.is_empty()) {
+                // 新しい順なので、最初に出たものが最後のコミット
+                if seen.insert(name.to_string()) {
+                    log.files.push((name.to_string(), n));
+                }
+            }
+        }
+        Ok(log)
+    })
+}
+
+/// to の版のファイル path の、行ごとの「範囲の中で最後に変えたコミット」。
+/// 範囲の中でこのファイルを変えた版の中身だけを、まとめて 1 回で受け取ってから、PC の中で git blame を動かす。
+/// old_path：範囲の中で名前が変わったときの、変更前の名前
+pub fn blame(q: &Request, from: &str, to: &str, path: &str, old_path: Option<&str>) -> Result<Blame, GitError> {
+    with_repo(q, &[from, to], |c| {
+        let base = ensure_range(c, q, from, to)?;
+        let range = format!("{}..{}", base, to);
+        check_range_size(c, &range)?;
+        let mut paths = vec![path];
+        if let Some(o) = old_path.filter(|o| *o != path && !o.is_empty()) {
+            paths.push(o);
+        }
+        // このファイルを変えたコミットと、その親（変更前）の版
+        let mut args = vec!["log", "--full-history", "--no-renames", "--format=%H %P", range.as_str(), "--"];
+        args.extend(paths.iter().copied());
+        let out = local(c.git, c.dir, &args).map_err(|e| {
+            crate::applog::error("Git でのファイルのコミット", &e);
+            GitError::Failed("Git でコミットを読めない".into())
+        })?;
+        let mut shas: Vec<String> = vec![to.to_string()];
+        let mut edges: Vec<(String, Vec<String>)> = Vec::new();
+        for l in String::from_utf8_lossy(&out).lines() {
+            let mut it = l.split_whitespace().filter(|s| is_full_sha(s)).map(String::from);
+            let Some(commit) = it.next() else { continue };
+            let parents: Vec<String> = it.collect();
+            shas.push(commit.clone());
+            shas.extend(parents.iter().cloned());
+            edges.push((commit, parents));
+        }
+        shas.sort_unstable();
+        shas.dedup();
+        let mut ids: Vec<String> = Vec::new();
+        let mut has: HashMap<&str, bool> = HashMap::new();
+        for sha in &shas {
+            let mut any = false;
+            for p in &paths {
+                if let Some(id) = c.blob_id(sha, p)? {
+                    ids.push(id);
+                    any = true;
+                }
+            }
+            has.insert(sha.as_str(), any);
+        }
+        // ファイルを足したコミットでは、git blame が名前の変更を探して、同じコミットで消したファイルの中身と比べる。
+        // その中身も一緒に受け取る（足りないと blame が止まる。Git が 1 つずつ取りに行くこともしない）
+        for (commit, parents) in &edges {
+            if !has.get(commit.as_str()).copied().unwrap_or(false) {
+                continue;
+            }
+            for parent in parents.iter().filter(|p| !has.get(p.as_str()).copied().unwrap_or(false)) {
+                let out = local(c.git, c.dir, &["diff-tree", "-r", "--no-renames", "--diff-filter=D", "--no-abbrev", parent, commit]).map_err(|e| {
+                    crate::applog::error("Git でのファイルのコミット", &e);
+                    GitError::Failed("Git でコミットを読めない".into())
+                })?;
+                for l in String::from_utf8_lossy(&out).lines() {
+                    // :100644 000000 消したファイルの ID 0000… D\tパス
+                    if let Some(id) = l.split_whitespace().nth(2).filter(|s| is_full_sha(s)) {
+                        ids.push(id.to_string());
+                    }
+                }
+            }
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.len() > BLAME_MAX_VERSIONS {
+            return Err(GitError::Failed("ファイルを変えたコミットが多すぎる".into()));
+        }
+        let missing = absent(c.git, c.dir, &ids)?;
+        if !missing.is_empty() {
+            let _urgent = Urgent::new(&c.using.0.urgent);
+            let _w = c.write(q.cancelled)?;
+            let mut args: Vec<String> = vec!["--filter=blob:none".into(), "origin".into()];
+            args.extend(missing.iter().cloned());
+            fetch(c.git, c.dir, q, &[("fetch.negotiationAlgorithm".into(), "noop".into())], &args)?;
+            c.using.0.fetched.lock().unwrap_or_else(|e| e.into_inner()).extend(missing.iter().cloned());
+        }
+        if (q.cancelled)() {
+            return Err(GitError::Cancelled);
+        }
+        // 足りない中身があっても取りに行かない（local は通信を止めてある）。名前の変更は、ファイルごと移したときだけたどる
+        let out = local(c.git, c.dir, &["blame", "--porcelain", &range, "--", path]).map_err(|e| {
+            crate::applog::error("Git での blame", &e);
+            GitError::Failed("Git で行のコミットを読めない".into())
+        })?;
+        let (shas, lines) = parse_blame(&String::from_utf8_lossy(&out));
+        let mut b = Blame { commits: Vec::new(), lines };
+        if !shas.is_empty() {
+            let mut args = vec!["log", "--no-walk=unsorted", COMMIT_FORMAT];
+            args.extend(shas.iter().map(String::as_str));
+            let out = local(c.git, c.dir, &args).map_err(|e| {
+                crate::applog::error("Git でのコミットの情報", &e);
+                GitError::Failed("Git でコミットを読めない".into())
+            })?;
+            let text = String::from_utf8_lossy(&out);
+            let got: HashMap<String, Commit> = text.split('\x1e').filter_map(parse_commit).map(|(c, _)| (c.id.clone(), c)).collect();
+            b.commits = shas.iter().map(|s| got.get(s).cloned().unwrap_or_else(|| Commit { id: s.clone(), short_id: s[..8].to_string(), ..Default::default() })).collect();
+        }
+        Ok(b)
+    })
+}
+
+/// `git blame --porcelain` の出力を読む。返すのは、出てきたコミット（範囲の手前＝boundary は除く）と、
+/// 行ごとのコミットの番号（範囲の手前からある行は -1）
+fn parse_blame(text: &str) -> (Vec<String>, Vec<i32>) {
+    let mut order: Vec<String> = Vec::new();
+    let mut index: HashMap<String, i32> = HashMap::new();
+    let mut boundary: HashSet<String> = HashSet::new();
+    // 行の番号（1 から）と、その行のコミット。boundary は行の後ろに出ることがあるので、最後に決める
+    let mut rows: Vec<(usize, String)> = Vec::new();
+    let mut current = String::new();
+    for line in text.lines() {
+        if line.starts_with('\t') {
+            continue;
+        }
+        let mut t = line.split(' ');
+        let first = t.next().unwrap_or("");
+        if is_full_sha(first) {
+            if let (Some(_orig), Some(fin)) = (t.next(), t.next()) {
+                if let Ok(n) = fin.parse::<usize>() {
+                    current = first.to_string();
+                    rows.push((n, current.clone()));
+                    continue;
+                }
+            }
+        }
+        if first == "boundary" && !current.is_empty() {
+            boundary.insert(current.clone());
+        }
+    }
+    let max = rows.iter().map(|r| r.0).max().unwrap_or(0);
+    let mut lines = vec![-1i32; max];
+    for (n, sha) in rows {
+        if n == 0 || boundary.contains(&sha) {
+            continue;
+        }
+        let i = *index.entry(sha.clone()).or_insert_with(|| {
+            order.push(sha.clone());
+            (order.len() - 1) as i32
+        });
+        lines[n - 1] = i;
+    }
+    (order, lines)
 }
 
 /// PC の中の Git の出力（\0 区切り）を、1 件ずつ渡す
@@ -1203,6 +1518,9 @@ fn with_store<R>(q: &Request, store: Store, shas: &[&str], use_repo: impl FnOnce
         return Err(GitError::Unusable(f.2.clone()));
     }
     let r = run(q, project, &key, store, shas, use_repo);
+    if r.is_ok() {
+        trim_stored(&id_of(&key));
+    }
     let mut failed = FAILED.lock().unwrap_or_else(|e| e.into_inner());
     match &r {
         Err(GitError::Cancelled) => {}
@@ -1260,13 +1578,75 @@ fn run<R>(q: &Request, project: &str, key: &str, store: Store, shas: &[&str], us
         }
         use_repo(&Ctx { git: &git, dir: &dir, using: &using })
     })();
-    // 失敗したときは、壊れた・余計なものを残さない（次は最初から受け取り直す）。ほかの操作が使っている間は消さない
-    if matches!(&r, Err(GitError::Unusable(_))) && using.alone() {
+    // 壊れた疑いがあるときは、残さない（次は最初から受け取り直す）。ほかの操作が使っている間は消さない。
+    // 通信の失敗（VPN につながっていない・応答なしなど）では、受け取り済みのデータは消さない（まだ何も受け取っていなければ消す）
+    let failed = matches!(&r, Err(GitError::Unusable(_)));
+    if failed && (r.as_ref().err().is_some_and(suspect_broken) || !has_data(&dir)) && using.alone() {
         let _w = using.0.write.lock().unwrap_or_else(|e| e.into_inner());
         *using.0.batch.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let _ = remove_tree(&dir);
     }
     r
+}
+
+/// 保存先が壊れた疑いのある失敗か。通信・権限・Git の有無など、保存先の中身と関係ない失敗では false
+fn suspect_broken(e: &GitError) -> bool {
+    const NOT_BROKEN: [&str; 10] = [
+        "GitLab から応答なし",
+        "Git で GitLab に接続できない",
+        "証明書を確認できない",
+        "トークンに read_repository の権限なし",
+        "Git を起動できない",
+        "Git が入っていない",
+        "Git が古い",
+        "プロジェクトが名前で指定されていない",
+        "コミットの指定が正しくない",
+        "GitLab が中身の省略に未対応",
+    ];
+    match e {
+        GitError::Unusable(m) => !NOT_BROKEN.iter().any(|s| m.starts_with(s)),
+        _ => false,
+    }
+}
+
+/// 保存先に受け取ったデータがあるか（受け取った版の印があるか）
+fn has_data(dir: &Path) -> bool {
+    dir.join("packed-refs").is_file() || fs::read_dir(dir.join("refs").join("emr")).is_ok_and(|mut d| d.next().is_some())
+}
+
+/// 受け取ったデータの合計が上限を超えていたら、長く使っていないものから消す（使っている最中のものと keep は消さない）。
+/// 間隔を空けて確かめる。ほかの操作が動いている間はしない
+fn trim_stored(keep: &str) {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| t.elapsed() < TRIM_EVERY) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+    let Ok(_g) = USE.try_write() else { return };
+    let mut list = stored();
+    let mut total: u64 = list.iter().map(|s| s.bytes).sum();
+    let max = store_max();
+    if total <= max {
+        return;
+    }
+    // 古い順に消す
+    list.sort_by_key(|s| s.used);
+    stop_batches();
+    for s in list {
+        if total <= max {
+            break;
+        }
+        if s.id == keep {
+            continue;
+        }
+        if remove_tree(&root().join(&s.id)).is_ok() {
+            crate::applog::error("Git の保存先の整理", &format!("合計が上限を超えたため、長く使っていないデータを消しました：{}（{} バイト）", s.project, s.bytes));
+            total = total.saturating_sub(s.bytes);
+        }
+    }
 }
 
 /// 保存先を用意する。ほかに使っている操作が無ければ、前に途中で止めたときの残りも片付ける
@@ -1399,9 +1779,30 @@ mod tests {
     fn versions_and_progress() {
         assert_eq!(parse_version("git version 2.41.0.windows.3"), Some((2, 41)));
         assert_eq!(parse_version("not git"), None);
-        assert!(!usable_version(Some("git version 2.30.1")) && usable_version(Some("git version 2.31.0")));
+        assert!(!usable_version(Some("git version 2.31.1")) && usable_version(Some("git version 2.32.0")));
         assert_eq!(percent("Receiving objects:  45% (450/1000), 1.20 MiB"), Some(45));
         assert_eq!(percent("remote: Counting objects: 100%"), None);
+    }
+
+    #[test]
+    fn only_suspicious_failures_remove_the_store() {
+        // 通信の失敗では、受け取り済みのデータを消さない
+        for m in ["GitLab から応答なし", "Git で GitLab に接続できない", "証明書を確認できない", "Git を起動できない（x）"] {
+            assert!(!suspect_broken(&GitError::Unusable(m.into())), "{m}");
+        }
+        assert!(!suspect_broken(&GitError::Cancelled));
+        assert!(!suspect_broken(&GitError::Failed("x".into())));
+        for m in ["Git でファイルを読めない", "Git の一覧を読めない", "Git で受け取れない", "受け取る量が多すぎる"] {
+            assert!(suspect_broken(&GitError::Unusable(m.into())), "{m}");
+        }
+    }
+
+    #[test]
+    fn user_git_config_is_not_read() {
+        let c = command(Path::new("git"), Path::new("."), &[]);
+        let env: HashMap<String, String> = c.get_envs().filter_map(|(k, v)| Some((k.to_string_lossy().to_string(), v?.to_string_lossy().to_string()))).collect();
+        assert_eq!(env.get("GIT_CONFIG_NOSYSTEM").map(String::as_str), Some("1"));
+        assert!(env.get("GIT_CONFIG_GLOBAL").is_some_and(|v| v == "NUL" || v == "/dev/null"));
     }
 
     #[test]
