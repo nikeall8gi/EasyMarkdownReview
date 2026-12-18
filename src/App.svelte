@@ -30,6 +30,7 @@
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import { suggestGit } from './lib/git';
   import Toasts from './components/Toasts.svelte';
+  import BusyWindow from './components/BusyWindow.svelte';
   import SettingsView from './components/SettingsView.svelte';
   import HelpView from './components/HelpView.svelte';
   import Tour from './components/Tour.svelte';
@@ -693,6 +694,7 @@
 
   {#if app.ask}<ConfirmDialog ask={app.ask} onanswer={(ok) => app.answer(ok)} />{/if}
 
+  <BusyWindow />
   <Toasts raised={!app.settings.helpSeen && app.overlay === 'none' && app.tourStep < 0} />
 {/if}
 

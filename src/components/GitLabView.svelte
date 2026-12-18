@@ -1781,7 +1781,7 @@
             {@render mrMeta(mrLoading)}
             <span class="muted small">{mrLoading.sourceBranch} → {mrLoading.targetBranch}</span>
           </div>
-          <div class="empty muted mrwait" role="status"><span class="spin"></span>{tl('変更されたファイルを読み込んでいます（進み具合は画面下のバー）')}</div>
+          <div class="empty muted mrwait" role="status"><span class="spin"></span>{tl('変更されたファイルを読み込んでいます')}</div>
         {:else if tab.mr}
           <div class="mrhead">
             <button class="mrlink" title={tl('GitLab のマージリクエストの画面を、既定のブラウザーで開きます')} onclick={() => openMrPage(tab.mr!.mr.iid)}><strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong><Icon name="external" size={12} /></button>

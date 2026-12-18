@@ -39,14 +39,7 @@
     return s ? tl('差異 {different}・左のみ {leftOnly}・右のみ {rightOnly}・同一 {identical}', { different: s.different, leftOnly: s.leftOnly, rightOnly: s.rightOnly, identical: s.identical }) : undefined;
   });
   /** 件数の多い取得の進み具合（選択中のタブの分） */
-  const load = $derived.by(() => {
-    if (!t) return null;
-    const l = app.loads[t.id] ?? app.loads[t.id + ':free'];
-    if (l) return l;
-    if (t.kind === 'folder' && t.loading)
-      return { label: t.expanding ? tl('フォルダ内のファイルを取得中') : t.gitlab ? tl('フォルダの一覧を取得中') : tl('フォルダを比較中'), p: t.progress ?? null, cancel: () => app.cancelFolderCompare(t.id) };
-    return null;
-  });
+  const load = $derived(app.activeLoad());
   const eol = (e: string) => (e === 'None' ? tl('改行なし') : e === 'Mixed' ? tl('改行混在') : e);
 </script>
 
