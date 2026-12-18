@@ -604,7 +604,7 @@ fn route_big(url: &Url, sub: &str, proj: &str) -> (u16, Vec<(String, String)>, V
     let per_page: Option<usize> = q("per_page").and_then(|p| p.parse().ok());
     let segs: Vec<&str> = sub.split('/').collect();
     match segs.as_slice() {
-        // 画面から開くとき（manual_server）に使う：プロジェクト・ブランチ・MR の一覧
+        // プロジェクト・ブランチ・MR の一覧
         [""] => json(serde_json::json!({"id": 8, "name": "big", "path_with_namespace": proj, "default_branch": "main", "web_url": "http://gitlab.invalid/grp/big"})),
         ["repository", "branches"] => json(serde_json::json!([{"name": "main", "default": true, "commit": {"id": b.head}}])),
         ["repository", "commits", rf] => {
@@ -742,17 +742,11 @@ fn read_request(s: &mut TcpStream) -> Option<Seen> {
     Some(Seen { method, target, proxied, headers, body })
 }
 
-/// 手動確認用：フォルダの一覧の応答を遅らせる（ミリ秒。遅い GitLab で［中止］の効き方を見る）
-static TREE_DELAY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// busy-once に答えた回数
 static BUSY_ONCE: AtomicUsize = AtomicUsize::new(0);
 
 fn start(old_gitlab: bool, redirect_port: u16) -> Server {
     start_with(TcpListener::bind("127.0.0.1:0").unwrap(), old_gitlab, redirect_port)
-}
-
-fn start_on(port: u16, old_gitlab: bool) -> Server {
-    start_with(TcpListener::bind(("127.0.0.1", port)).unwrap(), old_gitlab, 0)
 }
 
 fn start_with(l: TcpListener, old_gitlab: bool, redirect_port: u16) -> Server {
@@ -779,10 +773,6 @@ fn start_with(l: TcpListener, old_gitlab: bool, redirect_port: u16) -> Server {
                     // 同時に取っていれば分かるよう、ページ番号で取る一覧は少し遅らせる
                     if req.target.contains("big-dup") && req.target.contains("&page=") {
                         std::thread::sleep(std::time::Duration::from_millis(20));
-                    }
-                    let delay = TREE_DELAY_MS.load(Ordering::Relaxed);
-                    if delay > 0 && req.target.contains("repository/tree") {
-                        std::thread::sleep(std::time::Duration::from_millis(delay));
                     }
                     let (code, headers, body) = route(old_gitlab, redirect_port, &req);
                     busy3.fetch_sub(1, Ordering::SeqCst);
@@ -1275,30 +1265,6 @@ fn auth_and_errors() {
     }
     assert!(seen.iter().any(|s| s.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("private-token") && v == TOKEN)));
     assert!(seen.iter().any(|s| s.method == "POST"));
-}
-
-/// 実際のアプリで確認するための偽 GitLab サーバー（通常のテストでは実行しない）。
-/// `cargo test --test gitlab_mock manual_server -- --ignored --nocapture` で起動し、
-/// アプリの GitLab の URL に `http://127.0.0.1:18080`、トークンに `glpat-test-token` を設定する。
-#[test]
-#[ignore]
-fn manual_server() {
-    let r = repo();
-    let srv = start_on(18080, false);
-    println!("偽 GitLab: http://127.0.0.1:{} プロジェクト {} MR !1（base {} / head {}）", srv.port, PROJECT, &r.base[..8], &r.head[..8]);
-    let b = big();
-    println!("大きなプロジェクト {} MR !5：変更ファイル {} 件（base {} / head {}）", BIG_PROJECT, BIG_MODIFIED + big_code().len() + BIG_DELETED + BIG_RENAMED + BIG_ADDED, &b.base[..8], &b.head[..8]);
-    TREE_DELAY_MS.store(std::env::var("EMR_MOCK_DELAY_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(0), Ordering::Relaxed);
-    let secs: u64 = std::env::var("EMR_MOCK_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(600);
-    let mut last = 0;
-    for _ in 0..secs {
-        std::thread::sleep(std::time::Duration::from_secs(1));
-        let seen = srv.seen.lock().unwrap();
-        for s in seen.iter().skip(last) {
-            println!("{} {}", s.method, s.target);
-        }
-        last = seen.len();
-    }
 }
 
 /// 比較の左右など、同時に出した要求がそれぞれ正しく返ること
