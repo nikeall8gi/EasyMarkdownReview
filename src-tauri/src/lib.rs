@@ -138,6 +138,7 @@ pub fn run() {
             gitlab::cmd::gitlab_all_commits,
             gitlab::cmd::gitlab_range_log,
             gitlab::cmd::gitlab_blame,
+            gitlab::cmd::gitlab_blame_old,
             gitlab::cmd::gitlab_folder_files,
             gitlab::cmd::gitlab_read_file,
             gitlab::cmd::gitlab_read_files,

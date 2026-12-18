@@ -158,6 +158,8 @@ export const api = {
   /** to の版のファイルの、行ごとの「範囲の中で最後に変えたコミット」（lines は commits の番号。範囲より前からある行は -1）。Git が使えなければ null */
   gitlabBlame: (project: string, from: string, to: string, path: string, oldPath: string | null) =>
     invoke<{ commits: GitLabCommit[]; lines: number[] } | null>('gitlab_blame', { project, from, to, path, oldPath }),
+  /** from の版のファイルの行ごとの、from から過去 depth コミットの中で最後に変えたコミット（比較の左に出す） */
+  gitlabBlameOld: (project: string, from: string, path: string, depth: number) => invoke<{ commits: GitLabCommit[]; lines: number[] } | null>('gitlab_blame_old', { project, from, path, depth }),
   gitlabReadFile: (project: string, sha: string, path: string) => invoke<TextDoc>('gitlab_read_file', { project, sha, path }),
   /** 複数のファイル（比較の左右など）をまとめて取得する。Git ならまとめて 1〜2 回の受け取りで済む */
   /** localOnly：手元（Git の保存先）にある中身だけを読み、無ければ取りに行かずに失敗する */

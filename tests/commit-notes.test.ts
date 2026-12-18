@@ -8,8 +8,9 @@ import { EditorView } from '@codemirror/view';
 import { MergeView } from '@codemirror/merge';
 import { i18n } from '../src/lib/i18n.svelte';
 import { ago, blockText, commitsOfLines, rangeOfPaths, rememberRange, noteText, type BlameNotes } from '../src/lib/commitNotes';
-import { commitLens, setLensOpts, setNotes } from '../src/lib/editor/commitLens';
+import { commitLens, commitLensOld, sendLens, sendNotes, setLensOpts, setNotes } from '../src/lib/editor/commitLens';
 import { gitlabDocPath, NULL_SHA } from '../src/lib/api';
+import { defaultSettings, mergeSettings } from '../src/lib/settings';
 import type { GitLabCommit } from '../src/lib/types';
 
 const commit = (n: number, title: string, date: string): GitLabCommit => ({ id: String(n).repeat(40), shortId: String(n).repeat(8), title, authorName: '佐藤 花子', committedDate: date });
@@ -52,11 +53,20 @@ describe('行ごとのコミット', () => {
   });
 });
 
+describe('設定［GitLens］：左の件名をさかのぼる数', () => {
+  it('既定は 256。選べるのは 0（出さない）・64・256・1024 だけで、ほかは既定に戻す', () => {
+    expect(defaultSettings('').gitOldDepth).toBe(256);
+    expect(mergeSettings({ gitOldDepth: 0 }, '').gitOldDepth).toBe(0);
+    expect(mergeSettings({ gitOldDepth: 1024 }, '').gitOldDepth).toBe(1024);
+    for (const bad of [5000, -1, '64', null]) expect(mergeSettings({ gitOldDepth: bad }, '').gitOldDepth).toBe(256);
+  });
+});
+
 describe('比較の左右から範囲を求める', () => {
   const base = 'a'.repeat(40);
   const head = 'b'.repeat(40);
   it('GitLab の同じプロジェクトの 2 つの版：左..右', () => {
-    expect(rangeOfPaths(gitlabDocPath('g/p', base, 'docs/旧.md'), gitlabDocPath('g/p', head, 'docs/新.md'))).toEqual({ range: { project: 'g/p', from: base, to: head }, path: 'docs/新.md', oldPath: 'docs/旧.md' });
+    expect(rangeOfPaths(gitlabDocPath('g/p', base, 'docs/旧.md'), gitlabDocPath('g/p', head, 'docs/新.md'))).toEqual({ range: { project: 'g/p', from: base, to: head }, path: 'docs/新.md', oldPath: 'docs/旧.md', added: false });
   });
   it('手元のファイル・別のプロジェクト・削除（右がなし）は出さない', () => {
     expect(rangeOfPaths('C:/a.md', gitlabDocPath('g/p', head, 'a.md'))).toBeNull();
@@ -68,6 +78,8 @@ describe('比較の左右から範囲を求める', () => {
     expect(rangeOfPaths(gitlabDocPath('g/p', NULL_SHA, 'n.md'), gitlabDocPath('g/p', c, 'n.md'))).toBeNull();
     rememberRange('g/p', base, c);
     expect(rangeOfPaths(gitlabDocPath('g/p', NULL_SHA, 'n.md'), gitlabDocPath('g/p', c, 'n.md'))?.range).toEqual({ project: 'g/p', from: base, to: c });
+    // 左に古い版が無いので、左のコミットは求めない
+    expect(rangeOfPaths(gitlabDocPath('g/p', NULL_SHA, 'n.md'), gitlabDocPath('g/p', c, 'n.md'))?.added).toBe(true);
   });
 });
 
@@ -93,6 +105,41 @@ describe('コード差分の表示（CodeMirror）', () => {
     expect(lens[1]).toMatch(/^四行目を足す/);
     // 古い側には出さない
     expect(mv.a.dom.querySelectorAll('.cm-commitLens').length).toBe(0);
+    mv.destroy();
+  });
+
+  it('古い側（左）には、同じ塊の古い行を変えたコミットを出す。分からない所は同じ高さの空き', () => {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    let mv: MergeView | null = null;
+    mv = new MergeView({
+      a: { doc: '1\n2\n3\n', extensions: [commitLensOld(() => mv?.b.state)] },
+      b: { doc: '1\n二\n3\n四\n', extensions: [commitLens()] },
+      parent,
+    });
+    const OLD = commit(9, '二行目を作る', '2026-10-01T10:00:00+09:00');
+    const lensOf = (v: EditorView) => [...v.dom.querySelectorAll('.cm-commitLens')];
+    // 右だけ届いた：左は、右と同じ塊に空きだけを置く。行を足しただけの塊（四）には置かない（MergeView が空きを入れる）
+    sendNotes(mv, { a: null, b: notes });
+    expect(lensOf(mv.a).length).toBe(1);
+    expect(lensOf(mv.a)[0].classList.contains('cm-commitLensEmpty')).toBe(true);
+    // 左も届いた：変わった行「2」の上に、その行を変えた昔のコミット
+    sendNotes(mv, { a: { commits: [OLD], lines: [-1, 0, -1] }, b: notes });
+    const left = lensOf(mv.a);
+    expect(left.map((e) => e.classList.contains('cm-commitLensEmpty'))).toEqual([false]);
+    expect(left[0].textContent).toMatch(/^二行目を作る · 佐藤 花子/);
+    expect(left[0].nextElementSibling?.textContent).toBe('2');
+    expect(lensOf(mv.b).map((e) => e.textContent?.split(' · ')[0])).toEqual(['二行目を直す', '四行目を足す']);
+    // 行末の件名と枠は、左には出さない
+    mv.a.dispatch({ selection: EditorSelection.cursor(mv.a.state.doc.line(2).from) });
+    expect(mv.a.dom.querySelectorAll('.cm-commitNote, .cm-cursorFrame').length).toBe(0);
+    // 右のコミットが無い塊には、左にも何も置かない
+    sendNotes(mv, { a: { commits: [OLD], lines: [-1, 0, -1] }, b: null });
+    expect(lensOf(mv.a).length).toBe(0);
+    // 設定で消すと、左右とも消える
+    sendNotes(mv, { a: { commits: [OLD], lines: [-1, 0, -1] }, b: notes });
+    sendLens(mv, setLensOpts.of({ lens: false, blame: true, frame: true }));
+    expect(lensOf(mv.a).length + lensOf(mv.b).length).toBe(0);
     mv.destroy();
   });
 

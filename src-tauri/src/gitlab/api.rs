@@ -1418,6 +1418,20 @@ impl Client {
         self.by_git_as(project, "行のコミットを調べています", |q| super::git::blame(q, &from, &to, &path, old.as_deref()))
     }
 
+    /// from の版のファイルの、行ごとの「from から過去 depth コミットの中で最後に変えたコミット」（比較の左に出す）。Git が使えなければ None
+    pub fn blame_old(&self, project: &str, from: &str, path: &str, depth: usize) -> Result<Option<super::git::Blame>, ApiError> {
+        let project = check_project(project)?;
+        let from = from.to_lowercase();
+        if !is_full_sha(&from) || from == NULL_SHA {
+            return Err(ApiError::from("コミットの指定が正しくありません".to_string()));
+        }
+        if depth == 0 || depth > super::git::OLD_DEPTH_MAX {
+            return Err(ApiError::from("さかのぼる数の指定が正しくありません".to_string()));
+        }
+        let path = check_path(path)?;
+        self.by_git_as(project, "行のコミットを調べています", |q| super::git::blame_old(q, &from, &path, depth))
+    }
+
     /// 複数のファイル（比較の左右など）をまとめて取得する。Git が使えれば 1〜2 回の受け取りで済ませ、
     /// 使えなければ 1 つずつ read_file で取る。items：(コミット, ファイルのパス)
     pub fn read_files(&self, project: &str, items: &[(String, String)]) -> Result<Vec<TextDoc>, ApiError> {

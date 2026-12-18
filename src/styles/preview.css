@@ -570,6 +570,10 @@ span.emr-mm-tdel {
   border-bottom: 1px dashed var(--stroke1);
   user-select: none;
 }
+/* 左右に並べたときは 2 列にまたがる（1 列だけだと、後ろの左右のセルが入れ替わって並ぶ） */
+.pv-side > .pv-gap {
+  grid-column: 1 / -1;
+}
 .diff-only .pv-row[data-status='same'],
 .diff-only .pv-inline > .pblk[data-status='same'] {
   display: none;

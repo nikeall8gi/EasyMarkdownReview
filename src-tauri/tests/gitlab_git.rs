@@ -472,9 +472,33 @@ fn folder_compare_by_git_listing() {
     assert_eq!(client().range_log(PROJECT, &mr_base, &mr_head).unwrap().unwrap(), log);
     assert_eq!(client().blame(PROJECT, &mr_base, &mr_head, "mr/a.md", None).unwrap().unwrap(), b);
     assert!(take().is_empty(), "2 回目に通信している");
+    // 古い側（左）：その版の行ごとの、過去 256 コミットの中で最後に変えたコミット（MR の範囲より前のコミットも出す）
+    let ob = client().blame_old(PROJECT, &mr_head, "mr/a.md", 256).unwrap().expect("Git で求める");
+    assert_eq!(ob.lines.iter().map(|&i| ob.commits[i as usize].title.as_str()).collect::<Vec<_>>(), vec!["土台", "二行目を直す", "土台", "四行目を足す"]);
+    let s = take();
+    assert!(s.iter().all(|x| x.0.contains(".git/")) && s.len() <= 4, "{s:?}");
+    assert_eq!(client().blame_old(PROJECT, &mr_head, "mr/a.md", 256).unwrap().unwrap(), ob);
+    assert!(take().is_empty(), "2 回目に通信している");
+    // さかのぼる数を減らすと、それより前に変えた行には出さない（四行目を足すから 2 個前までなら、b 68・b 69・四行目を足す）
+    let near = client().blame_old(PROJECT, &mr_head, "mr/a.md", 3).unwrap().unwrap();
+    assert_eq!(near.lines, vec![-1, -1, -1, 0]);
+    assert_eq!(near.commits[0].title, "四行目を足す");
+    assert!(client().blame_old(PROJECT, &mr_head, "mr/a.md", 0).is_err());
+    take();
     // 分かれたブランチどうし（左が右の祖先でない）は、分岐点からの範囲
     let side = client().range_log(PROJECT, &copied, &mr_head).unwrap().unwrap();
     assert_eq!(side.commits.len(), 74);
+    git::delete(None).unwrap();
+    take();
+    // 古い側だけを、何も受け取っていない状態から：歴史（過去 256 コミット）と、要る版の中身だけ
+    let t0 = Instant::now();
+    assert_eq!(client().blame_old(PROJECT, &mr_head, "mr/a.md", 256).unwrap().unwrap(), ob);
+    let s = take();
+    println!("古い側の blame（初回）: {:?} 要求 {} 回", t0.elapsed(), s.len());
+    assert!(s.iter().all(|x| x.0.contains(".git/")) && s.len() <= 8, "{s:?}");
+    let lists = git::stored().into_iter().find(|x| x.project == PROJECT).unwrap();
+    let objects = run(&tmp, &["--git-dir", tmp.join("git").join(&lists.id).to_str().unwrap(), "cat-file", "--batch-all-objects", "--batch-check"]);
+    assert_eq!(objects.matches(" blob ").count(), 3, "a.md の 3 つの版だけ: {objects}");
     git::delete(None).unwrap();
     take();
 

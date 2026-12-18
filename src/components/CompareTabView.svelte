@@ -10,7 +10,7 @@
   import PreviewPane from './PreviewPane.svelte';
   import Icon from './Icon.svelte';
   import { tl } from '../lib/i18n.svelte';
-  import { blameNotes, notesOn, rangeOfPaths, type BlameNotes } from '../lib/commitNotes';
+  import { loadSideNotes, notesOn, rangeOfPaths, sameRange, type SideNotes } from '../lib/commitNotes';
   import { untrack } from 'svelte';
 
   let { tab, onPopup }: { tab: CompareTab; onPopup?: () => void } = $props();
@@ -22,16 +22,18 @@
   const follow = $derived(app.settings.diffPaneFollow ? (tab.sync ?? null) : null);
 
   /** GitLab の 2 つの版を比べているとき：変わったブロックの上に出すコミットメッセージ（テキスト比較と同じものを使う） */
-  let notes = $state<BlameNotes | null>(null);
+  let notes = $state<SideNotes | null>(null);
   $effect(() => {
     const got = rangeOfPaths(tab.left?.path, tab.right?.path);
     void app.settings.commitNotes;
     void app.settings.gitCompare;
+    void app.settings.gitOldDepth;
+    void app.settings.gitCodeLens;
     untrack(() => {
       notes = null;
       if (!got || !notesOn()) return;
-      void blameNotes(got.range, got.path, got.oldPath !== got.path ? got.oldPath : null).then((n) => {
-        if (n && rangeOfPaths(tab.left?.path, tab.right?.path)?.range.to === got.range.to) notes = n;
+      loadSideNotes(got.range, got.path, got.oldPath, got.added, (n) => {
+        if (sameRange(rangeOfPaths(tab.left?.path, tab.right?.path), got)) notes = n;
       });
     });
   });

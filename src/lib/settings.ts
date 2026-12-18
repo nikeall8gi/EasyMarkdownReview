@@ -124,6 +124,8 @@ export interface Settings {
   gitInlineBlame: boolean;
   /** GitLens：カーソルのある行を灰色の枠で囲む（既定はオフ） */
   gitLineFrame: boolean;
+  /** GitLens：左（旧）の件名を求めるとき、さかのぼるコミットの数（0 / 64 / 256 / 1024。0 で求めない。既定は 256） */
+  gitOldDepth: number;
   /** 色分けの言語の割り当て（拡張子またはファイル名 → 言語の名前。「なし」で色分けしない） */
   syntaxMap: Record<string, string>;
   /** ブランチの流れで、今のブランチに含まれるコミットだけを出す */
@@ -327,6 +329,7 @@ export function defaultSettings(userName = ''): Settings {
     gitCodeLens: true,
     gitInlineBlame: true,
     gitLineFrame: false,
+    gitOldDepth: 256,
     syntaxMap: {},
     gitlabGraphOnly: false,
     gitlabOwnOnly: true,
@@ -396,6 +399,7 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.gitCodeLens = s.gitCodeLens !== false;
   s.gitInlineBlame = s.gitInlineBlame !== false;
   s.gitLineFrame = s.gitLineFrame === true;
+  if (![0, 64, 256, 1024].includes(s.gitOldDepth)) s.gitOldDepth = 256;
   if (s.shellOpenWindow !== 'tab') s.shellOpenWindow = 'new';
   s.gitlabGraphOnly = s.gitlabGraphOnly === true;
   s.gitlabOwnOnly = s.gitlabOwnOnly !== false;

@@ -1,6 +1,7 @@
 /**
  * コミットメッセージの表示（MR の差分一覧・差分の箇所・カーソルのある行）。
- * Git で、比べる範囲（分岐点..変更後）の中だけを求める。範囲より前からある行には何も出さない。
+ * 新しい側（右）は、Git で比べる範囲（分岐点..変更後）の中だけを求める。範囲より前からある行には何も出さない。
+ * 古い側（左）は、その版から過去 256 コミット（設定 gitOldDepth）の中で求める（昔のコミット → 新しいコミットと見比べられる）。
  * Git が使えない・設定がオフのときは null（何も出さない）。
  * 一度求めたものは覚えておき、同じ範囲・同じファイルでは GitLab に取りに行かない。
  */
@@ -21,6 +22,12 @@ export interface BlameNotes {
   lines: number[];
 }
 
+/** 左右の行ごとのコミット（a：古い側＝左、b：新しい側＝右。分からなければ null） */
+export interface SideNotes {
+  a: BlameNotes | null;
+  b: BlameNotes | null;
+}
+
 /** 比べる範囲（project の from..to） */
 export interface NoteRange {
   project: string;
@@ -36,6 +43,7 @@ export const lensOpts = () => ({ lens: app.settings.gitCodeLens, blame: app.sett
 
 const ranges = new Map<string, Promise<RangeNotes | null>>();
 const blames = new Map<string, Promise<BlameNotes | null>>();
+const oldBlames = new Map<string, Promise<BlameNotes | null>>();
 /** MR の変更後 → 分岐点（追加されたファイルの比較は左が「なし」なので、範囲の始まりをここから引く） */
 const bases = new Map<string, string>();
 
@@ -78,14 +86,45 @@ export function blameNotes(r: NoteRange, path: string, oldPath?: string | null):
   return once(blames, `${r.project}|${r.from}|${r.to}|${path}|${oldPath ?? ''}`, () => api.gitlabBlame(r.project, r.from, r.to, path, oldPath ?? null));
 }
 
+/** 古い側（左）をさかのぼるコミットの数（設定［GitLens］。0 で求めない） */
+export const OLD_DEPTHS = [0, 64, 256, 1024] as const;
+export const oldDepth = () => (notesOn() && app.settings.gitCodeLens ? app.settings.gitOldDepth : 0);
+
+/** 古い側（from の版のファイル path）の行ごとのコミット（from から過去 gitOldDepth コミットの中） */
+export function blameOldNotes(project: string, from: string, path: string): Promise<BlameNotes | null> {
+  const depth = oldDepth();
+  if (!depth) return Promise.resolve(null);
+  return once(oldBlames, `${project}|${from}|${path}|${depth}`, () => api.gitlabBlameOld(project, from, path, depth));
+}
+
+/**
+ * 左右の行ごとのコミットを求め、届いた順に set へ渡す（右が先に届けば右だけ出し、左はあとから）
+ * oldPath：古い側のファイル名（名前が変わっていれば変更前の名前）。added：MR で足したファイル（古い側が無い）
+ */
+export function loadSideNotes(r: NoteRange, path: string, oldPath: string | null, added: boolean, set: (n: SideNotes) => void) {
+  let cur: SideNotes = { a: null, b: null };
+  void blameNotes(r, path, oldPath && oldPath !== path ? oldPath : null).then((b) => {
+    if (b) set((cur = { ...cur, b }));
+  });
+  if (!added)
+    void blameOldNotes(r.project, r.from, oldPath || path).then((a) => {
+      if (a) set((cur = { ...cur, a }));
+    });
+}
+
 /** 比較の左右（GitLab の文書）から範囲を求める。GitLab の同じプロジェクトどうしでなければ null */
-export function rangeOfPaths(leftPath: string | null | undefined, rightPath: string | null | undefined): { range: NoteRange; path: string; oldPath: string } | null {
+export function rangeOfPaths(leftPath: string | null | undefined, rightPath: string | null | undefined): { range: NoteRange; path: string; oldPath: string; added: boolean } | null {
   const r = rightPath ? parseGitlabDocPath(rightPath) : null;
   const l = leftPath ? parseGitlabDocPath(leftPath) : null;
   if (!r || !l || r.project !== l.project || r.sha === NULL_SHA) return null;
   const from = l.sha === NULL_SHA ? bases.get(`${r.project}|${r.sha}`) : l.sha;
   if (!from || from === r.sha || from.length !== 40 || r.sha.length !== 40) return null;
-  return { range: { project: r.project, from, to: r.sha }, path: r.filePath, oldPath: l.filePath };
+  return { range: { project: r.project, from, to: r.sha }, path: r.filePath, oldPath: l.filePath, added: l.sha === NULL_SHA };
+}
+
+/** rangeOfPaths の結果が同じ比較か（求めている間に別のファイルへ移っていたら、届いたものを使わない） */
+export function sameRange(a: ReturnType<typeof rangeOfPaths>, b: ReturnType<typeof rangeOfPaths>): boolean {
+  return !!a && !!b && a.range.project === b.range.project && a.range.from === b.range.from && a.range.to === b.range.to && a.path === b.path && a.oldPath === b.oldPath;
 }
 
 /**

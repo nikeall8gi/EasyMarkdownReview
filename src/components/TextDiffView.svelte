@@ -46,8 +46,8 @@
   import type { CommentAnchor, ReviewComment } from '../lib/types';
   import Icon from './Icon.svelte';
   import { dragSplitX } from '../lib/splitDrag';
-  import { commitLens, setLensOpts, setNotes } from '../lib/editor/commitLens';
-  import { blameNotes, lensOpts, notesOn, rangeOfPaths, type BlameNotes } from '../lib/commitNotes';
+  import { commitLens, commitLensOld, sendLens, sendNotes, setLensOpts } from '../lib/editor/commitLens';
+  import { lensOpts, loadSideNotes, notesOn, rangeOfPaths, sameRange, type SideNotes } from '../lib/commitNotes';
 
   let { tab }: { tab: CompareTab } = $props();
 
@@ -391,7 +391,8 @@
 
   function extensions(side: 'left' | 'right'): Extension[] {
     return [
-      side === 'right' ? commitLens(lensOpts()) : [],
+      // コミットメッセージ：左にも変わった塊の上の見出しを出す（左右で行がずれない）
+      side === 'right' ? commitLens(lensOpts()) : commitLensOld(() => mv?.b.state, lensOpts()),
       lnComp.of(app.settings.showLineNumbers ? lineNumbers() : []),
       bmGutter,
       bmField,
@@ -499,25 +500,27 @@
       }
     }
     applyComments();
-    if (notes) mv.b.dispatch({ effects: setNotes.of(notes) });
+    if (notes) sendNotes(mv, notes);
     updateCounts();
     scheduleMeasure();
   }
 
   // ---------------------------------------------------------------- コミットメッセージ（GitLab の 2 つの版を比べているときだけ）
-  let notes: BlameNotes | null = null;
+  let notes: SideNotes | null = null;
   $effect(() => {
     const got = rangeOfPaths(tab.left?.path, tab.right?.path);
     void app.settings.commitNotes;
     void app.settings.gitCompare;
+    void app.settings.gitOldDepth;
+    void app.settings.gitCodeLens;
     untrack(() => {
       notes = null;
-      mv?.b.dispatch({ effects: setNotes.of(null) });
+      sendNotes(mv, null);
       if (!got || !notesOn()) return;
-      void blameNotes(got.range, got.path, got.oldPath !== got.path ? got.oldPath : null).then((n) => {
-        if (!n || rangeOfPaths(tab.left?.path, tab.right?.path)?.range.to !== got.range.to) return;
+      loadSideNotes(got.range, got.path, got.oldPath, got.added, (n) => {
+        if (!n || !sameRange(rangeOfPaths(tab.left?.path, tab.right?.path), got)) return;
         notes = n;
-        mv?.b.dispatch({ effects: setNotes.of(n) });
+        sendNotes(mv, n);
       });
     });
   });
@@ -525,7 +528,7 @@
   // 設定［GitLens］の切り替え
   $effect(() => {
     const o = lensOpts();
-    untrack(() => mv?.b.dispatch({ effects: setLensOpts.of(o) }));
+    untrack(() => sendLens(mv, setLensOpts.of(o)));
   });
 
   // ---------------------------------------------------------------- 差分ナビゲーション

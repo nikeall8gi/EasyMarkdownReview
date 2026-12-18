@@ -652,7 +652,11 @@ body.emr-row-resizing * {
   user-select: none;
   cursor: default;
 }
+/* 高さは commitLens.ts の LENS_HEIGHT と同じ（左右の空きを正しく計算させるため、固定する） */
 .cm-commitLens {
+  box-sizing: border-box;
+  height: 20px;
+  line-height: 19px;
   padding: 1px 0 0 4px;
 }
 .cm-commitLens::before,
@@ -666,6 +670,11 @@ body.emr-row-resizing * {
   background: var(--compound-brand);
   -webkit-mask: var(--commit-icon) center / 12px 12px no-repeat;
   mask: var(--commit-icon) center / 12px 12px no-repeat;
+}
+/* 左（古い側）でコミットが分からない所：印も文字も出さず、同じ高さの空きだけ（左右で行がずれない） */
+.cm-commitLensEmpty::before,
+.pv-lens-empty::before {
+  visibility: hidden;
 }
 /* カーソルのある行の枠（設定［GitLens］のカーソル行の枠） */
 .cm-line.cm-cursorFrame {
