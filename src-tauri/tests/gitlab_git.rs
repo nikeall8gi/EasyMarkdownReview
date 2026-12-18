@@ -501,6 +501,43 @@ fn folder_compare_by_git_listing() {
     assert_eq!(objects.matches(" blob ").count(), 3, "a.md の 3 つの版だけ: {objects}");
     git::delete(None).unwrap();
     take();
+    // コミットメッセージの先読み：MR の変更ファイルの左右に要る中身をまとめて受け取り、あとで開くときは通信しない
+    let files = vec![(Some("mr/a.md".to_string()), Some("mr/a.md".to_string())), (Some("mr/new.md".to_string()), None), (None, Some("mr/old.md".to_string()))];
+    let t0 = Instant::now();
+    let pf = client().prefetch_notes(PROJECT, &mr_base, &mr_head, &files, 256).unwrap();
+    let s = take();
+    println!("コミットメッセージの先読み（3 ファイル）: {:?} 要求 {} 回", t0.elapsed(), s.len());
+    assert_eq!((pf.total, pf.error.as_deref(), pf.unused), (3, None, false));
+    assert!(s.iter().all(|x| x.0.contains(".git/")) && s.len() <= 10, "{s:?}");
+    assert_eq!(client().blame(PROJECT, &mr_base, &mr_head, "mr/a.md", None).unwrap().unwrap(), b);
+    assert_eq!(client().blame(PROJECT, &mr_base, &mr_head, "mr/new.md", None).unwrap().unwrap(), nb);
+    let ob_base = client().blame_old(PROJECT, &mr_base, "mr/a.md", 256).unwrap().unwrap();
+    assert_eq!(ob_base.lines.iter().map(|&i| ob_base.commits[i as usize].title.as_str()).collect::<Vec<_>>(), vec!["土台", "土台", "土台"]);
+    let s = take();
+    assert!(s.is_empty(), "先読みのあとに通信している: {s:?}");
+    // 2 回目の先読みは、要る中身がそろっているので受け取らない
+    let again = client().prefetch_notes(PROJECT, &mr_base, &mr_head, &files, 256).unwrap();
+    assert_eq!((again.had, again.fetched), (3, 0));
+    assert!(take().is_empty(), "2 回目の先読みで通信している");
+    git::delete(None).unwrap();
+    take();
+    // 中身の先読みとコミットメッセージの先読みを同時に動かしても、どちらも終わり、あとで開くときは通信しない
+    let items: Vec<(String, String)> = vec![(mr_head.clone(), "mr/a.md".into()), (mr_base.clone(), "mr/a.md".into()), (mr_head.clone(), "mr/new.md".into())];
+    let t0 = Instant::now();
+    let (pa, pb) = std::thread::scope(|sc| {
+        let a = sc.spawn(|| client().prefetch_files(PROJECT, &items).unwrap());
+        let b = sc.spawn(|| client().prefetch_notes(PROJECT, &mr_base, &mr_head, &files, 256).unwrap());
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    let s = take();
+    println!("中身とコミットメッセージの先読み（同時）: {:?} 要求 {} 回", t0.elapsed(), s.len());
+    assert_eq!((pa.error.as_deref(), pb.error.as_deref(), pb.total), (None, None, 3));
+    assert!(s.iter().all(|x| x.0.contains(".git/")) && s.len() <= 14, "{s:?}");
+    assert_eq!(client().blame(PROJECT, &mr_base, &mr_head, "mr/a.md", None).unwrap().unwrap(), b);
+    assert_eq!(client().blame_old(PROJECT, &mr_head, "mr/a.md", 256).unwrap().unwrap(), ob);
+    assert!(take().is_empty(), "同時の先読みのあとに通信している");
+    git::delete(None).unwrap();
+    take();
 
     // 5. ［中止］ですぐ止まり、Git も残らない。止めたあとは使える
     sv.mode.store(HANG, Ordering::SeqCst);

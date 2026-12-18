@@ -19,11 +19,11 @@ export function statusLabel(e: FolderEntry): string {
   return e.message ? `${s}: ${e.message}` : s;
 }
 
-/** 表示中の行を CSV にする（Excel でそのまま開けるよう BOM 付きの UTF-8・改行は CRLF） */
-export function folderCompareCsv(entries: FolderEntry[]): string {
+/** 表示中の行を CSV にする（Excel でそのまま開けるよう BOM 付きの UTF-8・改行は CRLF）。no：画面の番号（無ければ並びの通し番号） */
+export function folderCompareCsv(entries: FolderEntry[], no?: (e: FolderEntry) => number): string {
   const rows: (string | number)[][] = [
     [tl('番号'), tl('相対パス'), tl('名前'), tl('フォルダ'), tl('種類'), tl('比較結果'), tl('拡張子')],
-    ...entries.map((e, i) => [i + 1, e.relPath, e.name, e.folder, e.isDir ? tl('フォルダ') : tl('ファイル'), statusLabel(e), e.ext]),
+    ...entries.map((e, i) => [no ? no(e) : i + 1, e.relPath, e.name, e.folder, e.isDir ? tl('フォルダ') : tl('ファイル'), statusLabel(e), e.ext]),
   ];
   return '﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }

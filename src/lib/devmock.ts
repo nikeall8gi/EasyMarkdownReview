@@ -226,6 +226,7 @@ function glCount(cmd: string, a: Record<string, unknown>): number {
       // 過去 256 コミットの歴史（初回だけ）と、その中の版の中身
       return once(`blameold|${a.from}|${a.path}`);
     case 'gitlab_prefetch_files':
+    case 'gitlab_prefetch_notes':
       // 進み具合は中で模擬する
       return 0;
     case 'gitlab_open_mr':
@@ -267,7 +268,7 @@ function manyChanges(n: number) {
   });
 }
 async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
-  const net = ['gitlab_check', 'gitlab_projects', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_read_files', 'gitlab_prefetch_files', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_open_mr', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login', 'gitlab_range_log', 'gitlab_blame', 'gitlab_blame_old'];
+  const net = ['gitlab_check', 'gitlab_projects', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_read_files', 'gitlab_prefetch_files', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_open_mr', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login', 'gitlab_range_log', 'gitlab_blame', 'gitlab_blame_old', 'gitlab_prefetch_notes'];
   if (net.includes(cmd)) {
     if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
     if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
@@ -358,6 +359,26 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
         const from = done;
         done = sizes.slice(0, i).reduce((x, y) => x + y, 0);
         ch?.onmessage?.({ stage: 'ファイルを先読み中', done, total, items: idx.slice(from, done) });
+      });
+      return { total, had: 0, fetched: total, error: null, unused: false };
+    }
+    case 'gitlab_prefetch_notes': {
+      // 行ごとのコミットに要る中身をまとめて受け取る模擬：40 件、150 件、あとは 300 件ずつ、要求 1 回ずつ
+      const total = (a.files as unknown[]).length;
+      const ch = a.onProgress as GlChannel;
+      const sizes: number[] = [];
+      for (let left = total, k = 0; left > 0; k++) {
+        const n = Math.min(left, [40, 150][k] ?? 300);
+        sizes.push(n);
+        left -= n;
+      }
+      let done = 0;
+      ch?.onmessage?.({ stage: 'コミットメッセージを先読み中', done: 0, total });
+      await glRequests(sizes.length + 1, Number(a.op), (i) => {
+        if (i === 1) return;
+        const from = done;
+        done = sizes.slice(0, i - 1).reduce((x, y) => x + y, 0);
+        ch?.onmessage?.({ stage: 'コミットメッセージを先読み中', done, total, items: Array.from({ length: done - from }, (_, k) => from + k) });
       });
       return { total, had: 0, fetched: total, error: null, unused: false };
     }

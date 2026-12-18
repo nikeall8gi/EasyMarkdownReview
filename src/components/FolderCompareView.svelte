@@ -21,7 +21,7 @@
   let { tab }: { tab: FolderTab } = $props();
 
   const ROW_H = 28;
-  type SortKey = 'name' | 'folder' | 'status' | 'lmod' | 'rmod' | 'ext';
+  type SortKey = 'no' | 'name' | 'folder' | 'status' | 'lmod' | 'rmod' | 'ext';
   let sortKey = $state<SortKey>('name');
   let sortAsc = $state(true);
   let scrollTop = $state(0);
@@ -48,6 +48,15 @@
     // ツリー表示では、階層に並べるところで並べ替える
     return view.tree ? list : sorted(list);
   });
+  /** 番号：表示条件で絞り込んだ一覧（比べた結果の並び）の通し番号。並べ替えても変わらず、CSV も同じ番号 */
+  const nums = $derived.by(() => {
+    const f = tab.show;
+    const m = pathMatcher(tab.nameFilter ?? '');
+    const map = new Map<FolderEntry, number>();
+    let n = 0;
+    for (const e of entries) if ((!m || m(e.name, e.relPath)) && (e.status === 'error' || f[e.status])) map.set(e, ++n);
+    return map;
+  });
   $effect(() => {
     tab.shown = visible.length;
   });
@@ -56,8 +65,11 @@
   function sorted(list: FolderEntry[]): FolderEntry[] {
     if (list.length < 2) return list;
     const dir = sortAsc ? 1 : -1;
+    const no = nums;
     const key = (e: FolderEntry): string | number => {
       switch (sortKey) {
+        case 'no':
+          return no.get(e) ?? 0;
         case 'status':
           return STATUS_ORDER[e.status];
         case 'lmod':
@@ -339,10 +351,11 @@
     // フォルダの見出しに足した行は書き出さない。閉じているフォルダの中は書き出す
     const list = buildRows(new Set()).filter((r) => !r.synth).map((r) => r.e);
     if (list.length === 0) return app.toast(tl('書き出す項目がありません'), 'info', 1500);
+    const no = nums;
     const g = tab.gitlab;
     const name = folderCsvFileName(g && glSha ? { project: g.project, left: glSha.l, right: glSha.r } : null);
     try {
-      const saved = await api.exportCsv(name, folderCompareCsv(list));
+      const saved = await api.exportCsv(name, folderCompareCsv(list, (e) => no.get(e) ?? 0));
       if (saved) app.toast(tl('書き出しました（{length} 件）：{saved}', { length: list.length, saved }), 'success', 5000);
     } catch (e) {
       app.toast(String(e), 'error');
@@ -536,6 +549,7 @@
 
   /** 列（def：既定の幅、min：最小の幅 px）。幅は見出しの右端のドラッグで変え、設定 colWidths に「folder.列」で保存する */
   const cols: { k: SortKey; label: string; def: string; min: number }[] = $derived([
+    { k: 'no', label: tl('番号'), def: '64px', min: 48 },
     { k: 'name', label: tl('名前'), def: 'minmax(180px, 2fr)', min: 180 },
     { k: 'folder', label: tl('フォルダ'), def: 'minmax(120px, 2fr)', min: 120 },
     { k: 'status', label: tl('比較結果'), def: 'minmax(130px, 1.3fr)', min: 130 },
@@ -688,6 +702,7 @@
             ondblclick={() => open(e)}
             oncontextmenu={(ev) => menu(ev, i)}
           >
+            <span class="td c-no">{row.synth ? '' : (nums.get(e) ?? '')}</span>
             <span class="td c-name" title={e.relPath} style:padding-left="{10 + row.depth * 18}px">
               {#if view.tree}
                 {#if row.kids}
@@ -966,6 +981,12 @@
   }
   button.tw:hover {
     color: var(--fg1);
+  }
+  /* 番号：右寄せ・数字の幅をそろえる */
+  .td.c-no {
+    justify-content: flex-end;
+    font-variant-numeric: tabular-nums;
+    color: var(--fg3);
   }
   .tr.st-dir .c-name {
     font-weight: 600;

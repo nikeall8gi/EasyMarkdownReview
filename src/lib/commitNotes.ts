@@ -98,18 +98,15 @@ export function blameOldNotes(project: string, from: string, path: string): Prom
 }
 
 /**
- * 左右の行ごとのコミットを求め、届いた順に set へ渡す（右が先に届けば右だけ出し、左はあとから）
+ * 左右の行ごとのコミットを求め、両方そろってから set へ渡す（右だけ先に出すと、左と行の見え方がずれるため）。
+ * 片方が分からなければ、分かった側だけ渡す。どちらも分からなければ渡さない。戻り値は渡したか
  * oldPath：古い側のファイル名（名前が変わっていれば変更前の名前）。added：MR で足したファイル（古い側が無い）
  */
-export function loadSideNotes(r: NoteRange, path: string, oldPath: string | null, added: boolean, set: (n: SideNotes) => void) {
-  let cur: SideNotes = { a: null, b: null };
-  void blameNotes(r, path, oldPath && oldPath !== path ? oldPath : null).then((b) => {
-    if (b) set((cur = { ...cur, b }));
-  });
-  if (!added)
-    void blameOldNotes(r.project, r.from, oldPath || path).then((a) => {
-      if (a) set((cur = { ...cur, a }));
-    });
+export async function loadSideNotes(r: NoteRange, path: string, oldPath: string | null, added: boolean, set: (n: SideNotes) => void): Promise<boolean> {
+  const [a, b] = await Promise.all([added ? null : blameOldNotes(r.project, r.from, oldPath || path), blameNotes(r, path, oldPath && oldPath !== path ? oldPath : null)]);
+  if (!a && !b) return false;
+  set({ a, b });
+  return true;
 }
 
 /** 比較の左右（GitLab の文書）から範囲を求める。GitLab の同じプロジェクトどうしでなければ null */
@@ -171,6 +168,8 @@ export function noteTitle(c: GitLabCommit): string {
 
 /** 行 from〜to（1 から・両端を含む）を変えたコミット（新しい順・重なりなし） */
 export function commitsOfLines(b: BlameNotes, from: number, to: number): GitLabCommit[] {
+  // 形の違うもの（作り直しの途中など）が来ても落ちない
+  if (!Array.isArray(b?.lines)) return [];
   const seen = new Set<number>();
   for (let n = from; n <= to; n++) {
     const i = b.lines[n - 1];

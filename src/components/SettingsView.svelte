@@ -647,6 +647,19 @@
           <div class="ctl">{@render numbox('diffContext', 0, 20, tl('行'), tl('Diff コンテキストの行数'), !s.collapseUnchanged)}</div>
         </div>
         <div class="row">
+          <SettingsArt name="mr-diff-end" />
+          <div class="lbl">
+            <strong>{tl('最後の差分で Alt+↓')}</strong>
+            <span>{tl('MR のプレビューで、最後の差分から先へ進むときの動き')}</span>
+          </div>
+          <div class="ctl">
+            <select class="select" bind:value={s.gitlabMrDiffEnd} onchange={saveNow} aria-label={tl('最後の差分で Alt+↓')}>
+              <option value="next">{tl('次のファイル（既定）')}</option>
+              <option value="top">{tl('最初の差分に戻る')}</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
           <div class="lbl"><strong>{tl('フォルダ比較')}</strong><span>{tl('比べるファイルの種類と改行コードの扱い')}</span></div>
           <div class="ctl col">
             <label class="chk"><input type="checkbox" bind:checked={s.folderMarkdownOnly} onchange={save} />{tl('Markdown（.md など）のみ比較')}</label>
@@ -874,7 +887,7 @@
           <SettingsArt name="prefetch" />
           <div class="lbl">
             <strong>{tl('MR の先読み')}</strong>
-            <span>{tl('MR を選ぶと、変更ファイルを一覧の順に裏で受け取る（Git を使うときだけ）')}</span>
+            <span>{tl('MR を選ぶと、変更ファイルとコミットを一覧の順に裏で受け取る（Git を使うときだけ）')}</span>
           </div>
           <div class="ctl">
             <label class="switch"><input type="checkbox" bind:checked={s.gitlabPrefetch} onchange={saveNow} /><span>{s.gitlabPrefetch ? tl('オン') : tl('オフ')}</span></label>

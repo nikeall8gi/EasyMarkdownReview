@@ -163,6 +163,9 @@
         [tl('PC に残ったデータを消したい'), tl('設定 →「サーバーデータ」の［削除］、いつでも消せる')],
         [tl('一度開いた MR をまた開くのが遅い'), tl('2 回目からは PC に保存した一覧を使う')],
         [tl('MR のプレビューが遅い'), tl('上から順に先読み、選んだファイルは最優先、済みは緑の丸')],
+        [tl('一覧を並べ替えたい'), tl('MR の変更ファイル・フォルダ比較の見出しを押す、もう一度で逆の順')],
+        [tl('MR の差分を続けて見たい'), tl('最後の差分で Alt+↓ を押すと次のファイルへ、設定で最初の差分に戻すことも可能')],
+        [tl('左右のコミットメッセージが出るのが遅い'), tl('MR の先読みで受け取る、件名の左の丸が緑なら済み')],
         [tl('フォルダ比較・検索・先読みをもっと速くしたい'), tl('設定 →「一般」の「使用 Core」を増やす（既定 4・ファイルは 2 倍の本数で読む）')],
         [tl('「差分の上限を超えた」と出る'), tl('GitLab は件数・行数・大きさで打ち切る、全件を求め直すので漏れはない')],
         [tl('もっと大きな一覧・ファイルを扱いたい'), tl('16GB 以上の PC なら 設定 →「メモリ」を大容量に')],
@@ -520,11 +523,12 @@
                 <div class="mrow shead"><span class="sno"></span><span class="skind"></span><span class="sico"></span><span class="sname">{tl('ファイル')}</span><span class="snote">{tl('コミットメッセージ')}</span></div>
                 {#each SAMPLE_MR_DETAIL.changes as ch, i}
                   {@const c = sampleMrNotes().get(ch.deletedFile ? ch.oldPath : ch.newPath)}
-                  <div class="mrow"><span class="sno">{i + 1}</span><span class="skind s-{changeKind(ch)}">{changeKindLabel(changeKind(ch))}</span><Icon name={ch.newPath.endsWith('.md') ? 'fileMd' : 'file'} size={14} /><span class="sname">{changeLabel(ch)}</span><span class="snote">{c ? noteText(c) : ''}</span></div>
+                  <div class="mrow"><span class="sno">{i + 1}</span><span class="skind s-{changeKind(ch)}">{changeKindLabel(changeKind(ch))}</span><Icon name={ch.newPath.endsWith('.md') ? 'fileMd' : 'file'} size={14} /><span class="sname">{changeLabel(ch)}</span><span class="snote">{#if c}<span class="sdot" class:on={i < 2}></span>{/if}{c ? noteText(c) : ''}</span></div>
                 {/each}
               </div>
             </div>
             <p class="cap">{tl('1 クリックで下にプレビュー（↑↓で次へ）、ダブルクリックで「マージ先 ⇔ 変更後」を比較')}</p>
+            <p class="cap">{tl('件名の左の緑の丸：左右の件名を先読み済み')}</p>
           </figure>
           <figure class="shot card fshot">
             <figcaption><Icon name="folderCompare" size={16} /><span class="ttl">{tl('フォルダ比較')}</span><span class="muted">{tl('コミットを 2 つ選んで［フォルダ比較］')}</span></figcaption>
@@ -1334,6 +1338,19 @@
   .shead {
     font-size: 11px;
     color: var(--fg3);
+  }
+  /* コミットメッセージの先読み：緑は済み、灰色はまだ（アプリの一覧と同じ） */
+  .sdot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 4px;
+    border-radius: 50%;
+    vertical-align: 1px;
+    background: var(--stroke2);
+  }
+  .sdot.on {
+    background: var(--success);
   }
   .shead .snote {
     color: var(--fg3);

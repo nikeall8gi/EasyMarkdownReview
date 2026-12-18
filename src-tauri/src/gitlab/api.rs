@@ -1509,6 +1509,39 @@ impl Client {
         })
     }
 
+    /// MR の変更ファイルの「行ごとのコミット」に要る中身を、まとめて先に受け取っておく（コミットメッセージの先読み）。
+    /// Git を使えるときだけ行う。files：(新しい側のパス, 古い側のパス)。depth：左をさかのぼる数（0 で左は求めない）。
+    /// 進み具合の items は、そろった files の番号
+    pub fn prefetch_notes(&self, project: &str, from: &str, to: &str, files: &[(Option<String>, Option<String>)], depth: usize) -> Result<PrefetchResult, ApiError> {
+        let project = check_project(project)?;
+        let (from, to) = (from.to_lowercase(), to.to_lowercase());
+        if !is_full_sha(&from) || !is_full_sha(&to) || from == NULL_SHA || to == NULL_SHA {
+            return Err(ApiError::from("コミットの指定が正しくありません".to_string()));
+        }
+        if depth > super::git::OLD_DEPTH_MAX {
+            return Err(ApiError::from("さかのぼる数の指定が正しくありません".to_string()));
+        }
+        let mut checked = Vec::with_capacity(files.len());
+        for (n, o) in files {
+            checked.push((n.as_deref().map(check_path).transpose()?, o.as_deref().map(check_path).transpose()?));
+        }
+        if checked.is_empty() {
+            return Ok(PrefetchResult::default());
+        }
+        let stage = "コミットメッセージを先読み中";
+        let got = self.by_git_as(project, stage, |q| {
+            super::git::blame_prefetch(q, &from, &to, &checked, depth, &|d, t, now| {
+                if let Some(f) = &self.progress {
+                    f(Progress { stage: stage.to_string(), done: d as u64, total: Some(t as u64), items: now.iter().map(|&i| i as u32).collect() });
+                }
+            })
+        })?;
+        Ok(match got {
+            Some(p) => PrefetchResult { total: p.total, had: p.had, fetched: p.fetched, error: p.error, unused: false },
+            None => PrefetchResult { unused: true, ..Default::default() },
+        })
+    }
+
     /// 特定コミットのファイルを取得して文字コードを判定する
     pub fn read_file(&self, project: &str, sha: &str, file_path: &str) -> Result<TextDoc, ApiError> {
         let project = check_project(project)?;

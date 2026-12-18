@@ -40,6 +40,14 @@ describe('CSV 書き出し', () => {
     expect(rows[1]).toBe('1,docs/a.md,a.md,docs,ファイル,差異あり,md');
     expect(rows[2]).toBe('2,docs/廃止,廃止,docs,フォルダ,左のみ,');
   });
+  it('画面の番号（並べ替えても変わらない）を渡すと、その番号で書く', () => {
+    const list = [E('b.md', 'different'), E('a.md', 'leftOnly')];
+    const no = new Map([[list[0], 2], [list[1], 1]]);
+    expect(folderCompareCsv(list, (e) => no.get(e) ?? 0).slice(1).split('\r\n').slice(1, 3).map((r) => r.split(',')[0])).toEqual(['2', '1']);
+    const v = src('components/FolderCompareView.svelte');
+    expect(v).toContain("{ k: 'no', label: tl('番号'), def: '64px', min: 48 },");
+    expect(v).toContain("case 'no':");
+  });
   it('数式として動かない・カンマや引用符を含んでも崩れない', () => {
     expect(csv).toContain(",'=SUM(1).md,");
     expect(csv).toContain('"新規, ""資料"".md"');
@@ -52,7 +60,7 @@ describe('CSV 書き出し', () => {
   it('表示中の一覧（絞り込み・並べ替えのまま）を保存先を選んで書き出す', () => {
     const v = src('components/FolderCompareView.svelte');
     expect(v).toContain('const list = buildRows(new Set()).filter((r) => !r.synth).map((r) => r.e);');
-    expect(v).toContain('api.exportCsv(name, folderCompareCsv(list))');
+    expect(v).toContain('api.exportCsv(name, folderCompareCsv(list, (e) => no.get(e) ?? 0))');
   });
 });
 

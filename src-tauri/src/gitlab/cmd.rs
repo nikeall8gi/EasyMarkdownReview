@@ -308,6 +308,16 @@ pub async fn gitlab_prefetch_files(app: AppHandle, project: String, items: Vec<(
     run_progress(app, "gitlab_prefetch_files", op, on_progress, move |c| c.prefetch_files(&project, &items)).await
 }
 
+/// MR の変更ファイルの行ごとのコミットに要る中身を、まとめて先に受け取る（コミットメッセージの先読み。op で中止できる）
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn gitlab_prefetch_notes(app: AppHandle, project: String, from: String, to: String, files: Vec<(Option<String>, Option<String>)>, depth: usize, op: u64, on_progress: Channel<Progress>) -> Result<api::PrefetchResult, String> {
+    if files.len() > crate::limits::max_list_items() {
+        return Err("先読みするファイルが多すぎます".into());
+    }
+    run_progress(app, "gitlab_prefetch_notes", op, on_progress, move |c| c.prefetch_notes(&project, &from, &to, &files, depth)).await
+}
+
 #[tauri::command]
 pub async fn gitlab_merge_requests(app: AppHandle, project: String, state: String, search: String) -> Result<Vec<MergeRequest>, String> {
     run(app, "gitlab_merge_requests", move |c| c.merge_requests(&project, &state, &search)).await
