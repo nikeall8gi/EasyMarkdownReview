@@ -116,6 +116,8 @@ export interface Settings {
   gitlabMrPreviewRatio: number;
   /** MR のコード表示で、変わっていない行も畳まずに全体を出す（既定は差分の前後だけ） */
   gitlabMrPreviewWhole: boolean;
+  /** MR のプレビューで、最後の差分から Alt+↓ を押したとき：次のファイル（next）か、同じファイルの最初の差分（top）。既定は次のファイル */
+  gitlabMrDiffEnd: 'next' | 'top';
   /** MR の差分一覧・差分の箇所・カーソルのある行に、変えたコミットの件名を出す（Git を使うときだけ。既定はオン） */
   commitNotes: boolean;
   /** GitLens：変わった所の上に件名（Git CodeLens。既定はオン） */
@@ -325,6 +327,7 @@ export function defaultSettings(userName = ''): Settings {
     gitlabMrPreviewView: 'preview',
     gitlabMrPreviewRatio: 0.6,
     gitlabMrPreviewWhole: false,
+    gitlabMrDiffEnd: 'next',
     commitNotes: true,
     gitCodeLens: true,
     gitInlineBlame: true,
@@ -395,6 +398,7 @@ export function mergeSettings(saved: Record<string, unknown>, fallbackUser: stri
   s.gitlabMrPreviewRatio = clampRatio(s.gitlabMrPreviewRatio, 0.6);
   s.syntaxMap = cleanSyntaxMap(s.syntaxMap);
   if (typeof s.gitlabMrPreviewWhole !== 'boolean') s.gitlabMrPreviewWhole = false;
+  if (s.gitlabMrDiffEnd !== 'top') s.gitlabMrDiffEnd = 'next';
   s.commitNotes = s.commitNotes !== false;
   s.gitCodeLens = s.gitCodeLens !== false;
   s.gitInlineBlame = s.gitInlineBlame !== false;

@@ -70,7 +70,7 @@ describe('列の幅', () => {
     for (const k of ['hist.hash', 'hist.date', 'hist.author', 'hist.text', 'graph.flow', 'graph.text', 'graph.date', 'graph.author', 'mr.no', 'mr.kind', 'mr.file', 'mr.notes']) {
       expect(v).toContain(`grip('${k}')`);
     }
-    expect(v).toMatch(/class="colgrip"[^>]*onpointerdown=\{\(e\) => startCol\(e, key\)\}[^>]*ondblclick=\{\(\) => resetCol\(key\)\}/);
+    expect(v).toMatch(/class="colgrip"[^>]*onpointerdown=\{\(e\) => startCol\(e, key\)\}[^\n]*ondblclick=\{\(e\) => \(e\.stopPropagation\(\), resetCol\(key\)\)\}/);
     expect(v).toContain('table-layout: fixed');
   });
 });

@@ -167,6 +167,9 @@ export const api = {
   /** ファイルの中身を、手元に無いものだけ並びの順に先読みする（Git を使えるときだけ。op で中止できる） */
   gitlabPrefetchFiles: (project: string, items: [sha: string, path: string][], op: number, onProgress?: (p: LoadProgress) => void) =>
     invoke<GitLabPrefetch>('gitlab_prefetch_files', { project, items, op, onProgress: progressChannel(onProgress) }),
+  /** MR の変更ファイルの行ごとのコミットに要る中身を先読みする（files：[新しい側のパス, 古い側のパス]。depth：左をさかのぼる数。進み具合の items は files の番号） */
+  gitlabPrefetchNotes: (project: string, from: string, to: string, files: [newPath: string | null, oldPath: string | null][], depth: number, op: number, onProgress?: (p: LoadProgress) => void) =>
+    invoke<GitLabPrefetch>('gitlab_prefetch_notes', { project, from, to, files, depth, op, onProgress: progressChannel(onProgress) }),
   gitlabMergeRequests: (project: string, state: string, search: string) =>
     invoke<GitLabMergeRequest[]>('gitlab_merge_requests', { project, state, search }),
   /** op：中止に使う取得の番号（gitlabJob.ts の newOp） */

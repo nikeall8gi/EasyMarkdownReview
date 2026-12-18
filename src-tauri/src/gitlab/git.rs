@@ -1239,6 +1239,8 @@ pub fn range_log(q: &Request, from: &str, to: &str) -> Result<RangeLog, GitError
 /// old_path：範囲の中で名前が変わったときの、変更前の名前
 pub fn blame(q: &Request, from: &str, to: &str, path: &str, old_path: Option<&str>) -> Result<Blame, GitError> {
     with_repo(q, &[from, to], |c| {
+        // 画面で開いたファイル：歴史の受け取りから blame まで、先読みは次を受け取らずに待つ
+        let _urgent = Urgent::new(&c.using.0.urgent);
         let base = ensure_range(c, q, from, to)?;
         let range = format!("{}..{}", base, to);
         check_range_size(c, &range)?;
@@ -1259,6 +1261,8 @@ pub const OLD_DEPTH_MAX: usize = 4096;
 pub fn blame_old(q: &Request, from: &str, path: &str, depth: usize) -> Result<Blame, GitError> {
     let depth = depth.clamp(1, OLD_DEPTH_MAX);
     with_repo(q, &[from], |c| {
+        // 画面で開いたファイル：歴史の受け取りから blame まで、先読みは次を受け取らずに待つ
+        let _urgent = Urgent::new(&c.using.0.urgent);
         let (range, root) = ensure_old(c, q, from, depth)?;
         blame_in(c, q, from, &range, root, &[path])
     })
@@ -1404,6 +1408,201 @@ fn blame_in(c: &Ctx, q: &Request, tip: &str, range: &str, root: bool, paths: &[&
         }
         Ok(b)
     }
+}
+
+/// コミットメッセージの先読みで 1 回に受け取る中身の数（最初は少なく、あとはまとめて）
+const NOTES_CHUNKS: [usize; 2] = [40, 150];
+
+/// ファイルのパス → それを変えた (コミット, 親たち)
+type Touched = HashMap<String, Vec<(String, Vec<String>)>>;
+
+/// 範囲 range の中のコミットごとの「変えたファイル」と親（マージは親ごとに比べる）。
+/// 戻り値：ファイルのパス → それを変えた (コミット, 親たち)
+fn touched_files(c: &Ctx, range: &str) -> Result<Touched, GitError> {
+    let out = local(c.git, c.dir, &["-c", "core.quotePath=false", "log", "-m", "--no-renames", "--name-only", "--format=%x1e%H %P", range, "--"]).map_err(|e| {
+        crate::applog::error("Git でのファイルのコミット", &e);
+        GitError::Failed("Git でコミットを読めない".into())
+    })?;
+    let text = String::from_utf8_lossy(&out);
+    let mut map: Touched = HashMap::new();
+    for rec in text.split('\x1e') {
+        let mut lines = rec.lines();
+        let Some(head) = lines.next() else { continue };
+        let mut it = head.split_whitespace().filter(|s| is_full_sha(s)).map(String::from);
+        let Some(commit) = it.next() else { continue };
+        let parents: Vec<String> = it.collect();
+        for name in lines.map(str::trim).filter(|s| !s.is_empty()) {
+            let v = map.entry(name.to_string()).or_default();
+            if !v.iter().any(|(c0, _)| *c0 == commit) {
+                v.push((commit.clone(), parents.clone()));
+            }
+        }
+    }
+    Ok(map)
+}
+
+/// 1 つのファイルの blame に要る中身の ID を ids に足す（blame_in と同じ考え：変えたコミットと親の版、足したコミットで消したファイル）
+#[allow(clippy::too_many_arguments)]
+fn blame_needs(c: &Ctx, t: &mut Trees, lists: &mut HashMap<String, Vec<Entry>>, dirs: &mut HashMap<String, Option<String>>, deleted: &mut HashMap<(String, String), Vec<String>>, tip: &str, touched: &Touched, paths: &[&str], ids: &mut Vec<String>) -> Result<(), GitError> {
+    let mut shas: Vec<String> = vec![tip.to_string()];
+    let mut edges: Vec<(String, Vec<String>)> = Vec::new();
+    for p in paths {
+        for (commit, parents) in touched.get(*p).map(|v| v.as_slice()).unwrap_or(&[]) {
+            shas.push(commit.clone());
+            shas.extend(parents.iter().cloned());
+            edges.push((commit.clone(), parents.clone()));
+        }
+    }
+    shas.sort_unstable();
+    shas.dedup();
+    let mut has: HashMap<&str, bool> = HashMap::new();
+    for sha in &shas {
+        let mut any = false;
+        for p in paths {
+            let (dir, name) = p.rsplit_once('/').unwrap_or(("", p));
+            let Some(tid) = tree_of(t, lists, dirs, sha, dir)? else { continue };
+            if let Some(id) = listing(t, lists, &tid)?.iter().find(|e| e.0 == "blob" && e.1 == name).map(|e| e.2.clone()) {
+                ids.push(id);
+                any = true;
+            }
+        }
+        has.insert(sha.as_str(), any);
+    }
+    for (commit, parents) in &edges {
+        if !has.get(commit.as_str()).copied().unwrap_or(false) {
+            continue;
+        }
+        for parent in parents.iter().filter(|p| !has.get(p.as_str()).copied().unwrap_or(false)) {
+            let key = (parent.clone(), commit.clone());
+            if !deleted.contains_key(&key) {
+                let out = local(c.git, c.dir, &["diff-tree", "-r", "--no-renames", "--diff-filter=D", "--no-abbrev", parent, commit]).map_err(|e| {
+                    crate::applog::error("Git でのファイルのコミット", &e);
+                    GitError::Failed("Git でコミットを読めない".into())
+                })?;
+                let v = String::from_utf8_lossy(&out).lines().filter_map(|l| l.split_whitespace().nth(2).filter(|s| is_full_sha(s)).map(String::from)).collect();
+                deleted.insert(key.clone(), v);
+            }
+            ids.extend(deleted[&key].iter().cloned());
+        }
+    }
+    Ok(())
+}
+
+/// MR の変更ファイルの「行ごとのコミット」を求めるのに要る中身を、手元に無いものだけ、並びの順にまとめて受け取っておく
+/// （コミットメッセージの先読み。受け取ったあとの blame・blame_old は通信しない）。
+/// - files：(新しい側のパス（消したファイルは None）, 古い側のパス（足したファイルは None）)
+/// - depth：古い側（左）をさかのぼる数。0 なら左は求めない
+/// - 最初は少しずつ、あとはまとめて受け取る。画面で選んだファイルを受け取っている間は待つ
+/// - done(そろった数, 全体, 新しくそろった files の番号) で進み具合を知らせる
+pub fn blame_prefetch(q: &Request, from: &str, to: &str, files: &[(Option<String>, Option<String>)], depth: usize, done: &dyn Fn(usize, usize, &[usize])) -> Result<Prefetched, GitError> {
+    with_repo(q, &[from, to], |c| {
+        let base = ensure_range(c, q, from, to)?;
+        let range = format!("{}..{}", base, to);
+        check_range_size(c, &range)?;
+        let old = if depth > 0 { Some(ensure_old(c, q, from, depth.clamp(1, OLD_DEPTH_MAX))?) } else { None };
+        let right = touched_files(c, &range)?;
+        let left = match &old {
+            Some((r, _)) => Some(touched_files(c, r)?),
+            None => None,
+        };
+        // ファイルごとに要る中身
+        let mut need: Vec<Vec<String>> = Vec::with_capacity(files.len());
+        {
+            let mut t = Trees::open(c.git, c.dir, q.cancelled)?;
+            let (mut lists, mut dirs, mut deleted) = (HashMap::new(), HashMap::new(), HashMap::new());
+            for (new_path, old_path) in files {
+                if (q.cancelled)() {
+                    return Err(GitError::Cancelled);
+                }
+                let mut ids = Vec::new();
+                if let Some(np) = new_path {
+                    let mut paths = vec![np.as_str()];
+                    if let Some(op) = old_path.as_deref().filter(|o| *o != np) {
+                        paths.push(op);
+                    }
+                    blame_needs(c, &mut t, &mut lists, &mut dirs, &mut deleted, to, &right, &paths, &mut ids)?;
+                }
+                if let (Some(lt), Some(op)) = (&left, old_path) {
+                    blame_needs(c, &mut t, &mut lists, &mut dirs, &mut deleted, from, lt, &[op.as_str()], &mut ids)?;
+                }
+                ids.sort_unstable();
+                ids.dedup();
+                // 多すぎるファイルは先読みしない（開いたときに求める。blame も同じ上限で止まる）
+                if ids.len() > BLAME_MAX_VERSIONS {
+                    ids.clear();
+                }
+                need.push(ids);
+            }
+        }
+        let all: Vec<String> = {
+            let mut seen: HashSet<&String> = HashSet::new();
+            need.iter().flatten().filter(|id| seen.insert(id)).cloned().collect()
+        };
+        let missing = absent(c.git, c.dir, &all)?;
+        let mut lacking: HashSet<String> = missing.iter().cloned().collect();
+        let total = files.len();
+        let mut ready = vec![false; total];
+        let mut count = 0usize;
+        let report = |lacking: &HashSet<String>, ready: &mut Vec<bool>, count: &mut usize| {
+            let now: Vec<usize> = (0..total).filter(|&i| !ready[i] && need[i].iter().all(|id| !lacking.contains(id))).collect();
+            for &i in &now {
+                ready[i] = true;
+            }
+            *count += now.len();
+            done(*count, total, &now);
+        };
+        report(&lacking, &mut ready, &mut count);
+        let had = count;
+        let size_before = size_of(c.dir);
+        let repo = &c.using.0;
+        let (mut rest, mut k, mut got, mut error) = (&missing[..], 0usize, 0usize, None);
+        while !rest.is_empty() {
+            // 画面で選んだファイルを受け取っている間は待つ
+            while repo.urgent.load(Ordering::SeqCst) > 0 && !(q.cancelled)() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            if (q.cancelled)() {
+                return Err(GitError::Cancelled);
+            }
+            let n = NOTES_CHUNKS.get(k).copied().unwrap_or(PREFETCH_MAX_CHUNK).min(rest.len());
+            let (chunk, next) = rest.split_at(n);
+            rest = next;
+            k += 1;
+            // 同時に動く中身の先読みや、画面で開いたファイルが受け取った分は飛ばす（手元を確かめ直す。
+            // 覚えている「受け取った中身」は、保存先を消しても残るので使わない）
+            let want = absent(c.git, c.dir, chunk)?;
+            if !want.is_empty() {
+                let mut args: Vec<String> = vec!["origin".into()];
+                args.extend(want.iter().cloned());
+                match fetch_with(c.git, c.dir, q, &[("fetch.negotiationAlgorithm".into(), "noop".into())], &args, u64::MAX) {
+                    Ok(()) => {
+                        got += want.len();
+                        repo.fetched.lock().unwrap_or_else(|e| e.into_inner()).extend(want.iter().cloned());
+                    }
+                    Err(GitError::Cancelled) => return Err(GitError::Cancelled),
+                    Err(GitError::Unusable(m) | GitError::Failed(m)) => {
+                        error = Some(m);
+                        break;
+                    }
+                }
+            }
+            for id in chunk {
+                lacking.remove(id);
+            }
+            report(&lacking, &mut ready, &mut count);
+            if size_of(c.dir).saturating_sub(size_before) > PREFETCH_BUDGET {
+                error = Some("先読みの受け取り量が上限に達した".to_string());
+                break;
+            }
+        }
+        if got > 0 {
+            let _w = c.write(q.cancelled)?;
+            if let Err(e) = local(c.git, c.dir, &["multi-pack-index", "write"]) {
+                crate::applog::error("Git の索引", &e);
+            }
+        }
+        Ok(Prefetched { total, had, fetched: got, error })
+    })
 }
 
 /// `git blame --porcelain` の出力を読む。返すのは、出てきたコミット（範囲の手前＝boundary は除く）と、

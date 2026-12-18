@@ -6,7 +6,7 @@
    * - フォルダ比較は、比べるフォルダ以下の一覧だけを取得する（ファイルの中身は取得しない）
    * - 取得した内容はタブに保持し、タブを切り替えても再取得しない
    */
-  import { frozen } from '../lib/bulk';
+  import { collator, frozen } from '../lib/bulk';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { api, gitlabDocPath, NULL_SHA } from '../lib/api';
   import { createGitLabJob } from '../lib/gitlabJob';
@@ -35,7 +35,7 @@
   import PreviewPane, { type DocInput } from './PreviewPane.svelte';
   import CodeDiffView from './CodeDiffView.svelte';
   import { i18n, tl } from '../lib/i18n.svelte';
-  import { loadSideNotes, noteText, noteTitle, notesOn, rangeNotes, rememberRange, type RangeNotes, type SideNotes } from '../lib/commitNotes';
+  import { loadSideNotes, noteText, noteTitle, notesOn, oldDepth, rangeNotes, rememberRange, type RangeNotes, type SideNotes } from '../lib/commitNotes';
   import { sampleMrBlame, sampleMrBlameOld, sampleMrNotes } from '../lib/gitlabSample';
 
   let { tab }: { tab: GitLabTab } = $props();
@@ -48,12 +48,33 @@
   const setCodeCtl = (c: ViewController | null) => (codeCtl = c);
   const prevCtlOf = () => (prevAsCode ? codeCtl : pvCtl);
   const mrCtl: ViewController = {
-    next: () => prevCtlOf()?.next(),
+    next: () => nextDiff(),
     prev: () => prevCtlOf()?.prev(),
     first: () => prevCtlOf()?.first(),
     last: () => prevCtlOf()?.last(),
     current: () => prevCtlOf()?.current(),
   };
+  /**
+   * Alt+↓：次の差分へ。最後の差分（差分が無い・開けないファイルも）からは、設定に合わせて
+   * 次のファイルの最初の差分へ進む（既定）か、同じファイルの最初の差分へ戻る
+   */
+  function nextDiff() {
+    const c = prevCtlOf();
+    const shown = !!prevChange;
+    if (c && !(shown && (c.atEnd?.() ?? false))) return c.next();
+    if (!shown) return;
+    if (app.settings.gitlabMrDiffEnd === 'top') return c?.first();
+    if (selectedChange >= changes.length - 1) return app.toast(tl('最後のファイルです'), 'info', 1500);
+    firstOnOpen = true;
+    selectRow(selectedChange + 1);
+  }
+  /** 次のファイルへ進んだので、開いたら最初の差分を出す */
+  let firstOnOpen = false;
+  function openedFirst() {
+    if (!firstOnOpen) return;
+    firstOnOpen = false;
+    queueMicrotask(() => prevCtlOf()?.first());
+  }
   onMount(() => app.controllers.set(tab.id, mrCtl));
   onDestroy(() => {
     if (app.controllers.get(tab.id) === mrCtl) app.controllers.delete(tab.id);
@@ -111,6 +132,8 @@
     if (tab.demo) return;
     await refreshStatus();
     if (!ready) showConn = true;
+    // タブを切り替えて戻ってきたとき：選んであった MR の先読み済みの印を出し直す（手元にある分は受け取らない。残りは続きから）
+    else if (tab.mr) void startPrefetch();
   });
 
   async function refreshStatus() {
@@ -739,9 +762,13 @@
   type Prefetch = { iid: number; done: number; total: number | null; state: 'run' | 'done' | 'stopped' | 'failed'; note: string };
   let prefetch = $state<Prefetch | null>(null);
   const prefetchJob = createGitLabJob();
-  /** MR を選んだら、変更ファイルの中身を一覧（いまの絞り込み）の順に、裏で受け取っておく。Git で受け取れるときだけ */
+  /** コミットメッセージの先読み（中身の先読みと同時に進める。Git どうしは同時に送ってよい） */
+  const notesJob = createGitLabJob();
+  const stopMsg = (m: string) => m === tl('取得を中止しました') || m === '取得を中止しました';
+  /** MR を選んだら、変更ファイルの中身とコミットメッセージに要るものを、一覧（いまの絞り込み）の順に、裏で同時に受け取っておく。Git で受け取れるときだけ */
   async function startPrefetch() {
     prefetchJob.cancel();
+    notesJob.cancel();
     prefetch = null;
     const mr = tab.mr;
     prefetchFor = 0;
@@ -749,6 +776,7 @@
     // ツアー用のサンプル：通信せず、先読みが済んだ見本を出す
     if (tab.demo) {
       markReady(pairItems(changes, mr));
+      markNotesReady(changes.filter((c) => !isBinaryPath(c.newPath) && !isBinaryPath(c.oldPath)), mr);
       return void (prefetch = { iid: mr.mr.iid, done: changes.length, total: changes.length, state: 'done', note: '' });
     }
     const items = pairItems(changes, mr);
@@ -758,6 +786,11 @@
     const op = prefetchJob.start();
     const iid = mr.mr.iid;
     prefetch = { iid, done: 0, total: null, state: 'run', note: '' };
+    // コミットメッセージの先読みも、すぐ始める（中身の先読みが終わるのを待たない）
+    const nop = notesJob.start();
+    const notes = prefetchNotes(mr, nop)
+      .catch((e) => ({ error: String(e).replace(/^Error: /, '') }))
+      .finally(() => notesJob.end(nop));
     try {
       const r = await api.gitlabPrefetchFiles(tab.project, items, op, (p) => {
         if (p.items?.length) markReady(p.items.map((i) => items[i]).filter(Boolean));
@@ -766,17 +799,36 @@
       if (!prefetchJob.isCurrent(op)) return;
       // Git を使えないときは、選んだファイルをその都度取る（今までどおり）。表示も出さない
       if (r.unused) {
+        notesJob.cancel();
         prefetch = null;
         prefetchFor = 0;
+        return;
       }
-      else prefetch = { iid, done: r.had + r.fetched, total: r.total, state: r.error ? 'failed' : 'done', note: r.error ?? '' };
+      if (r.error) return void (prefetch = { iid, done: r.had + r.fetched, total: r.total, state: 'failed', note: r.error });
+      prefetch = { iid, done: r.had + r.fetched, total: r.total, state: 'run', note: '' };
+      // コミットメッセージの先読みが終わるまでは「先読み中」のまま
+      const nr = await notes;
+      if (!prefetchJob.isCurrent(op)) return;
+      const ne = nr?.error ?? '';
+      prefetch = { iid, done: r.had + r.fetched, total: r.total, state: !ne ? 'done' : stopMsg(ne) ? 'stopped' : 'failed', note: ne };
     } catch (e) {
       if (!prefetchJob.isCurrent(op)) return;
       const m = String(e).replace(/^Error: /, '');
-      prefetch = prefetch && { ...prefetch, state: m === tl('取得を中止しました') || m === '取得を中止しました' ? 'stopped' : 'failed', note: m };
+      if (stopMsg(m)) notesJob.cancel();
+      prefetch = prefetch && { ...prefetch, state: stopMsg(m) ? 'stopped' : 'failed', note: m };
     } finally {
       prefetchJob.end(op);
     }
+  }
+  /** コミットメッセージの先読み：変更ファイル（バイナリを除く）の左右の行ごとのコミットに要る中身を、一覧の順に受け取る */
+  async function prefetchNotes(mr: NonNullable<GitLabTab['mr']>, op: number) {
+    if (!notesOn()) return null;
+    const list = changes.filter((c) => !isBinaryPath(c.newPath) && !isBinaryPath(c.oldPath));
+    if (!list.length) return null;
+    const files = list.map((c): [string | null, string | null] => [c.deletedFile ? null : c.newPath, c.newFile ? null : c.oldPath]);
+    return api.gitlabPrefetchNotes(tab.project, mr.baseSha, mr.headSha, files, oldDepth(), op, (p) => {
+      if (p.items?.length) markNotesReady(p.items.map((i) => list[i]).filter(Boolean), mr);
+    });
   }
   /** 先読みしている並び（絞り込みが変わったかを見分ける）と、その MR（先読みしないときは 0） */
   let prefetchSig = '';
@@ -796,16 +848,29 @@
       }, 600);
     });
   });
+  // コミットメッセージの設定（左をさかのぼる数など）を変えたら、先読みし直す（手元にある分は受け取り直さない）
+  $effect(() => {
+    void app.settings.commitNotes;
+    void app.settings.gitOldDepth;
+    void app.settings.gitCodeLens;
+    untrack(() => {
+      const mr = tab.mr;
+      if (mr && !tab.demo && prefetchFor === mr.mr.iid && prefetch?.state !== 'stopped' && prefetch?.state !== 'run') void startPrefetch();
+    });
+  });
   // ツアー用のサンプルは MR を選ばずに出るので、ここで見本を出す
   $effect(() => {
     const mr = tab.mr;
     if (tab.demo && mr && untrack(() => prefetch?.iid) !== mr.mr.iid) untrack(() => startPrefetch());
   });
   function stopPrefetch() {
-    if (prefetchJob.cancel() && prefetch) prefetch = { ...prefetch, state: 'stopped' };
+    const a = prefetchJob.cancel();
+    const b = notesJob.cancel();
+    if ((a || b) && prefetch) prefetch = { ...prefetch, state: 'stopped' };
   }
   onDestroy(() => {
     prefetchJob.cancel();
+    notesJob.cancel();
     clearTimeout(refilterTimer);
     // タブを切り替えたら、読み込み中の取得（MR など）も止める。
     // 残すと、後から届いた結果が、切り替えた先で開いた別の MR の表示を上書きする
@@ -840,6 +905,23 @@
   }
   /** 印を出すか（先読みが使えるときだけ） */
   const showReady = $derived(app.settings.gitlabPrefetch && app.settings.gitCompare);
+
+  // ------------------------------------------------------------------ コミットメッセージの先読み済みの印
+  /** 開くとすぐ左右のコミットメッセージが出るファイル（MR の範囲・左をさかのぼる数・パスごと） */
+  const notesReadySet = new Set<string>();
+  let notesReadyVer = $state(0);
+  const notesKey = (c: GitLabMrChange, mr: NonNullable<GitLabTab['mr']>) => [tab.project, mr.baseSha, mr.headSha, oldDepth(), c.oldPath, c.newPath].join('|');
+  function markNotesReady(list: GitLabMrChange[], mr: NonNullable<GitLabTab['mr']>) {
+    for (const c of list) notesReadySet.add(notesKey(c, mr));
+    notesReadyVer++;
+  }
+  /** 変更ファイルのコミットメッセージを先読み済みか（バイナリなど、出さないものは null） */
+  function isNotesReady(c: GitLabMrChange): boolean | null {
+    void notesReadyVer;
+    const mr = tab.mr;
+    if (!mr || isBinaryPath(c.newPath) || isBinaryPath(c.oldPath)) return null;
+    return notesReadySet.has(notesKey(c, mr));
+  }
 
 
   // ------------------------------------------------------------------ MR のコメント（読み取りだけ）
@@ -912,12 +994,46 @@
     app.controller()?.revealComment?.(cm);
   }
 
-  const changes = $derived.by(() => {
+  /** 絞り込んだ一覧（GitLab の並び）。番号はこの並びの通し番号 */
+  const mrFiltered = $derived.by(() => {
     const m = nameMatcher(mrName);
     return (tab.mr?.changes ?? []).filter(
       (c) => (extMatches(c.newPath, ext) || extMatches(c.oldPath, ext)) && (!m || m(c.newPath) || m(c.oldPath)),
     );
   });
+  /** 番号（並べ替えても変わらない。CSV も同じ番号） */
+  const mrNo = $derived(new Map(mrFiltered.map((c, i) => [c, i + 1])));
+  // ------------------------------------------------------------------ 見出しのクリックで並べ替え（同じ列をもう一度で昇順・降順を切り替え）
+  type MrSortKey = 'no' | 'kind' | 'file' | 'commit' | 'notes';
+  let mrSort = $state<{ k: MrSortKey; asc: boolean }>({ k: 'no', asc: true });
+  const KIND_ORDER: Record<string, number> = { 追加: 0, 変更: 1, 名前変更: 2, 削除: 3 };
+  const changes = $derived.by(() => {
+    const list = mrFiltered;
+    const { k, asc } = mrSort;
+    if (k === 'no' && asc) return list;
+    const no = mrNo;
+    const dir = asc ? 1 : -1;
+    const key = (c: GitLabMrChange): string | number => {
+      if (k === 'kind') return KIND_ORDER[changeKind(c)] ?? 9;
+      if (k === 'file') return changeLabel(c).toLowerCase();
+      if (k === 'commit') return noteOf(c)?.committedDate ?? '';
+      if (k === 'notes') return countOf(c);
+      return no.get(c) ?? 0;
+    };
+    const cmp = (a: string | number, b: string | number) => (typeof a === 'string' && typeof b === 'string' ? collator.compare(a, b) : a < b ? -1 : a > b ? 1 : 0);
+    return list
+      .map((c) => ({ c, v: key(c) }))
+      .sort((a, b) => cmp(a.v, b.v) * dir || (no.get(a.c) ?? 0) - (no.get(b.c) ?? 0))
+      .map((x) => x.c);
+  });
+  /** 見出しを押した：同じ列なら昇順・降順を切り替え、別の列なら昇順から。選んでいたファイルは選んだまま */
+  function sortMr(k: MrSortKey) {
+    const cur = changes[selectedChange];
+    mrSort = mrSort.k === k ? { k, asc: !mrSort.asc } : { k, asc: true };
+    selectedChange = cur ? changes.indexOf(cur) : -1;
+    if (selectedChange >= 0) selectRow(selectedChange);
+  }
+  const sortAria = (k: MrSortKey) => (mrSort.k === k ? (mrSort.asc ? 'ascending' : 'descending') : 'none');
   // 絞り込みを変えたら、選択していた行（一覧の位置）は別のファイルを指すので解除する
   $effect(() => {
     void mrName;
@@ -981,7 +1097,11 @@
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
     if (changes.length === 0) return;
-    const n = Math.max(0, Math.min(changes.length - 1, selectedChange + (e.key === 'ArrowDown' ? 1 : -1)));
+    selectRow(selectedChange + (e.key === 'ArrowDown' ? 1 : -1));
+  }
+  /** 一覧の n 行目を選び、見えるところまでスクロールする */
+  function selectRow(i: number) {
+    const n = Math.max(0, Math.min(changes.length - 1, i));
     selectedChange = n;
     if (!mrWrap) return;
     const head = mrWrap.querySelector('thead')?.getBoundingClientRect().height ?? 0;
@@ -1050,14 +1170,18 @@
   let notesTimer: ReturnType<typeof setTimeout> | undefined;
   function loadPrevNotes(c: GitLabMrChange, mr: NonNullable<GitLabTab['mr']>, key: string) {
     clearTimeout(notesTimer);
+    // 先読み済みなら通信しないので待たずに求める。まだなら ↑↓ で止まった行だけを、先読みより先に受け取る
     if (prevNotes?.key !== key) prevNotes = null;
     if (c.deletedFile || !notesOn() || isBinaryPath(c.newPath)) return;
     if (tab.demo) return void (prevNotes = { key, notes: { b: sampleMrBlame(isMd(c.newPath), c.newFile), a: c.newFile ? null : sampleMrBlameOld() } });
     notesTimer = setTimeout(() => {
-      loadSideNotes({ project: tab.project, from: mr.baseSha, to: mr.headSha }, c.newPath, c.oldPath, c.newFile, (n) => {
+      void loadSideNotes({ project: tab.project, from: mr.baseSha, to: mr.headSha }, c.newPath, c.oldPath, c.newFile, (n) => {
         if (mrPrev?.key === key) prevNotes = { key, notes: n };
+      }).then((ok) => {
+        // 一度求めたファイルは、手元にそろっている（次はすぐ出る）
+        if (ok && tab.mr === mr) markNotesReady([c], mr);
       });
-    }, 400);
+    }, isNotesReady(c) ? 0 : 400);
   }
   // 設定［GitLens］のさかのぼる数を変えたら、表示中のファイルの左右を求め直す
   $effect(() => {
@@ -1141,7 +1265,7 @@
     const mr = tab.mr;
     if (!mr || changes.length === 0) return;
     try {
-      const saved = await api.exportCsv(mrCsvFileName(tab.project, mr.mr.iid), mrChangesCsv(changes));
+      const saved = await api.exportCsv(mrCsvFileName(tab.project, mr.mr.iid), mrChangesCsv(changes, (c) => mrNo.get(c) ?? 0));
       if (saved) app.toast(tl('書き出しました（{length} 件）：{saved}', { length: changes.length, saved }), 'success', 5000);
     } catch (e) {
       app.toast(String(e), 'error');
@@ -1235,8 +1359,13 @@
 {/snippet}
 
 {#snippet grip(key: string)}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <span class="colgrip" data-col={key} class:active={liveCol?.key === key} title={tl('ドラッグで列の幅を変更（ダブルクリックで元に戻す）')} onpointerdown={(e) => startCol(e, key)} ondblclick={() => resetCol(key)}></span>
+  <!-- 押しても見出しの並べ替えにしない -->
+  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+  <span class="colgrip" data-col={key} class:active={liveCol?.key === key} title={tl('ドラッグで列の幅を変更（ダブルクリックで元に戻す）')} onpointerdown={(e) => startCol(e, key)} onclick={(e) => e.stopPropagation()} ondblclick={(e) => (e.stopPropagation(), resetCol(key))}></span>
+{/snippet}
+
+{#snippet sortMark(k: string)}
+  {#if mrSort.k === k}<span class="sortmark"><Icon name={mrSort.asc ? 'chevronDown' : 'up'} size={12} /></span>{/if}
 {/snippet}
 
 {#snippet filterRow(graph: boolean)}
@@ -1631,13 +1760,13 @@
                 {#each mrCols as w}<col style:width="{w}px" />{/each}
                 <col />
               </colgroup>
-              <thead><tr><th class="num" title={tl('表示中の一覧の通し番号（CSV と同じ番号）')}>{tl('番号')}{@render grip('mr.no')}</th><th>{tl('状態')}{@render grip('mr.kind')}</th>{#if showReady}<th class="pfcol" data-tour="gitlab-mr-prefetch" title={tl('先読み（緑：済み、灰色：まだ）')} aria-label={tl('先読み')}></th>{/if}<th>{tl('ファイル')} <span class="cnt">{mrCount}</span>{@render grip('mr.file')}</th>{#if mrNotesCol}<th title={tl('ファイルを最後に変えたコミット（分岐点から後）')}>{tl('コミットメッセージ')}{@render grip('mr.commit')}</th>{/if}{#if noteCount}<th class="num" title={tl('ファイルの行に付いたコメントの数')}>{tl('コメント')}{@render grip('mr.notes')}</th>{/if}</tr></thead>
+              <thead><tr><th class="num sortable" data-tour="gitlab-mr-sort" title={tl('一覧の通し番号（CSV と同じ番号）・クリックで並べ替え')} aria-sort={sortAria('no')} onclick={() => sortMr('no')}>{tl('番号')}{@render sortMark('no')}{@render grip('mr.no')}</th><th class="sortable" title={tl('クリックで並べ替え')} aria-sort={sortAria('kind')} onclick={() => sortMr('kind')}>{tl('状態')}{@render sortMark('kind')}{@render grip('mr.kind')}</th>{#if showReady}<th class="pfcol" data-tour="gitlab-mr-prefetch" title={tl('先読み（緑：済み、灰色：まだ）')} aria-label={tl('先読み')}></th>{/if}<th class="sortable" title={tl('クリックで並べ替え')} aria-sort={sortAria('file')} onclick={() => sortMr('file')}>{tl('ファイル')} <span class="cnt">{mrCount}</span>{@render sortMark('file')}{@render grip('mr.file')}</th>{#if mrNotesCol}<th class="sortable" data-tour="gitlab-mr-notes-ready" title={(showReady ? tl('ファイルを最後に変えたコミット（分岐点から後）・緑の丸：左右の件名を先読み済み') : tl('ファイルを最後に変えたコミット（分岐点から後）')) + '\n' + tl('クリックでコミットの日時の順に並べ替え')} aria-sort={sortAria('commit')} onclick={() => sortMr('commit')}>{tl('コミットメッセージ')}{@render sortMark('commit')}{@render grip('mr.commit')}</th>{/if}{#if noteCount}<th class="num sortable" title={tl('ファイルの行に付いたコメントの数・クリックで並べ替え')} aria-sort={sortAria('notes')} onclick={() => sortMr('notes')}>{tl('コメント')}{@render sortMark('notes')}{@render grip('mr.notes')}</th>{/if}</tr></thead>
               <tbody>
                 {#if mrFrom > 0}<tr class="gap" style:height="{mrFrom * mrRowH}px"><td colspan={mrColN}></td></tr>{/if}
                 {#each changes.slice(mrFrom, mrTo) as c, k (c.oldPath + '>' + c.newPath)}
                   {@const i = mrFrom + k}
                   <tr class="file" class:sel={selectedChange === i} onclick={() => (selectedChange = i)} ondblclick={() => openChange(c)}>
-                    <td class="num">{i + 1}</td>
+                    <td class="num">{mrNo.get(c)}</td>
                     <td class="cut"><span class="kind k-{changeKind(c)}">{changeKindLabel(changeKind(c))}</span></td>
                     {#if showReady}
                       {@const r = isReady(c)}
@@ -1651,7 +1780,8 @@
                     </td>
                     {#if mrNotesCol}
                       {@const n = noteOf(c)}
-                      <td class="cnote" data-tour="gitlab-mr-commit" title={n ? noteTitle(n) : null}>{n ? noteText(n) : ''}</td>
+                      {@const nr = showReady ? isNotesReady(c) : null}
+                      <td class="cnote" data-tour="gitlab-mr-commit" title={n ? noteTitle(n) : null}>{#if nr !== null}<span class="pf nr" class:on={nr} title={nr ? tl('左右の件名を先読み済み（すぐ出ます）') : tl('左右の件名はまだ読み込んでいません')}></span>{/if}{n ? noteText(n) : ''}</td>
                     {/if}
                     {#if noteCount}<td class="num">{countOf(c) || ''}</td>{/if}
                   </tr>
@@ -1687,9 +1817,9 @@
               </div>
               <div class="mrprev-body">
                 {#if mrPrev?.left && mrPrev.right && prevAsCode}
-                  <CodeDiffView left={mrPrev.left} right={mrPrev.right} whole={app.settings.gitlabMrPreviewWhole} register={setCodeCtl} notes={prevNoteList} />
+                  <CodeDiffView left={mrPrev.left} right={mrPrev.right} whole={app.settings.gitlabMrPreviewWhole} register={setCodeCtl} notes={prevNoteList} onBuilt={openedFirst} />
                 {:else if mrPrev?.left && mrPrev.right}
-                  <PreviewPane mode={app.settings.gitlabMrPreviewMode} left={mrPrev.left} right={mrPrev.right} opts={app.previewOpts} diffOnly={!app.settings.gitlabMrPreviewWhole} split={app.settings.previewSplitRatio} onWide={(w) => app.update('previewWide', w)} register={setPvCtl} notes={app.settings.gitCodeLens ? prevNoteList : null} />
+                  <PreviewPane mode={app.settings.gitlabMrPreviewMode} left={mrPrev.left} right={mrPrev.right} opts={app.previewOpts} diffOnly={!app.settings.gitlabMrPreviewWhole} split={app.settings.previewSplitRatio} onWide={(w) => app.update('previewWide', w)} register={setPvCtl} notes={app.settings.gitCodeLens ? prevNoteList : null} onCounts={(_, i) => i < 0 && openedFirst()} />
                 {:else if mrPrev?.error}
                   <div class="empty muted">{mrPrev.error}</div>
                 {:else if mrPrev}
@@ -1709,7 +1839,7 @@
             <label class="chk" title={tl('選んだファイルの差分を、一覧の下にプレビューで表示します')}><input type="checkbox" checked={app.settings.gitlabMrPreview} onchange={(e) => app.update('gitlabMrPreview', e.currentTarget.checked)} />{tl('プレビュー')}</label>
             <span class="muted small">{tl('ダブルクリック・Enter で比較を開きます')}</span>
             {#if prefetchText}
-              <span class="prefetch small" class:bad={prefetch?.state === 'failed'} role="status" title={prefetch?.note || tl('MR を選ぶと、変更ファイルの中身を一覧の順に裏で受け取ります（設定で切り替え）')}>
+              <span class="prefetch small" class:bad={prefetch?.state === 'failed'} role="status" title={prefetch?.note || tl('MR を選ぶと、変更ファイルの中身とコミットを一覧の順に裏で受け取ります（設定で切り替え）')}>
                 {#if prefetch?.state === 'run'}<span class="spin"></span>{:else}<Icon name="info" size={14} />{/if}
                 {prefetchText}
                 {#if prefetch?.state === 'run'}<button class="btn subtle small" onclick={stopPrefetch}>{tl('中止')}</button>{/if}
@@ -1991,6 +2121,11 @@
   .pf.on {
     background: var(--success);
   }
+  /* コミットメッセージの先読み：件名の左に同じ丸 */
+  .pf.nr {
+    margin-right: 6px;
+    vertical-align: 1px;
+  }
   .prefetch {
     display: inline-flex;
     align-items: center;
@@ -2126,6 +2261,20 @@
     padding: 5px 8px;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* 見出しのクリックで並べ替え */
+  .commits th.sortable {
+    cursor: pointer;
+    user-select: none;
+  }
+  .commits th.sortable:hover {
+    background: var(--bg-hover);
+  }
+  .sortmark {
+    display: inline-flex;
+    margin-left: 4px;
+    vertical-align: -2px;
+    color: var(--fg2);
   }
   .commits thead tr:last-child th {
     border-bottom: 1px solid var(--stroke2);

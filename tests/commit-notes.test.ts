@@ -2,12 +2,14 @@
  * コミットメッセージの表示（MR の差分一覧・差分の箇所・カーソルのある行）。
  * Git で求める部分は src-tauri/tests/gitlab_git.rs（範囲のコミットと blame・2 回目は通信しない）で確かめる
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EditorState, EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { MergeView } from '@codemirror/merge';
 import { i18n } from '../src/lib/i18n.svelte';
-import { ago, blockText, commitsOfLines, rangeOfPaths, rememberRange, noteText, type BlameNotes } from '../src/lib/commitNotes';
+import { ago, blockText, commitsOfLines, loadSideNotes, rangeOfPaths, rememberRange, noteText, type BlameNotes, type SideNotes } from '../src/lib/commitNotes';
+import { api } from '../src/lib/api';
+import { app } from '../src/lib/state/app.svelte';
 import { commitLens, commitLensOld, sendLens, sendNotes, setLensOpts, setNotes } from '../src/lib/editor/commitLens';
 import { gitlabDocPath, NULL_SHA } from '../src/lib/api';
 import { defaultSettings, mergeSettings } from '../src/lib/settings';
@@ -59,6 +61,38 @@ describe('設定［GitLens］：左の件名をさかのぼる数', () => {
     expect(mergeSettings({ gitOldDepth: 0 }, '').gitOldDepth).toBe(0);
     expect(mergeSettings({ gitOldDepth: 1024 }, '').gitOldDepth).toBe(1024);
     for (const bad of [5000, -1, '64', null]) expect(mergeSettings({ gitOldDepth: bad }, '').gitOldDepth).toBe(256);
+  });
+});
+
+describe('左右のコミットメッセージの出し方', () => {
+  const r = { project: 'grp/docs', from: 'a'.repeat(40), to: 'b'.repeat(40) };
+  const oldNotes: BlameNotes = { commits: [A], lines: [0, 0, -1] };
+  it('右が先に届いても、左がそろうまで出さない（右だけ出すと行の見え方がずれる）', async () => {
+    let giveOld: (v: BlameNotes) => void = () => {};
+    const b = vi.spyOn(api, 'gitlabBlame').mockResolvedValue(notes);
+    const o = vi.spyOn(api, 'gitlabBlameOld').mockReturnValue(new Promise((res) => (giveOld = res)));
+    const got: SideNotes[] = [];
+    const p = loadSideNotes(r, 'a.md', 'a.md', false, (n) => got.push(n));
+    await new Promise((res) => setTimeout(res, 0));
+    expect(got).toEqual([]);
+    giveOld(oldNotes);
+    expect(await p).toBe(true);
+    expect(got).toEqual([{ a: oldNotes, b: notes }]);
+    expect(o).toHaveBeenCalledWith('grp/docs', r.from, 'a.md', app.settings.gitOldDepth);
+    b.mockRestore();
+    o.mockRestore();
+  });
+  it('左が分からなければ右だけ、足したファイルは左を求めない', async () => {
+    const b = vi.spyOn(api, 'gitlabBlame').mockResolvedValue(notes);
+    const o = vi.spyOn(api, 'gitlabBlameOld').mockRejectedValue(new Error('x'));
+    const got: SideNotes[] = [];
+    expect(await loadSideNotes({ ...r, to: 'c'.repeat(40) }, 'b.md', 'b.md', false, (n) => got.push(n))).toBe(true);
+    expect(got).toEqual([{ a: null, b: notes }]);
+    o.mockClear();
+    expect(await loadSideNotes({ ...r, to: 'd'.repeat(40) }, 'n.md', 'n.md', true, (n) => got.push(n))).toBe(true);
+    expect(o).not.toHaveBeenCalled();
+    b.mockRestore();
+    o.mockRestore();
   });
 });
 

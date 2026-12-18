@@ -948,6 +948,7 @@
       first: () => show(0),
       last: () => show(changeEls.length - 1),
       current: () => show(cur < 0 ? 0 : cur),
+      atEnd: () => changeEls.length === 0 || cur === changeEls.length - 1,
       find,
       clearFind,
       revealComment: reveal,

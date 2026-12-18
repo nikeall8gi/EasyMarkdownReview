@@ -4,7 +4,7 @@
    * GitLab のマージリクエストの変更ファイルのプレビューで使う。
    */
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { MergeView, goToNextChunk, goToPreviousChunk } from '@codemirror/merge';
+  import { MergeView, getChunks, goToNextChunk, goToPreviousChunk } from '@codemirror/merge';
   import { Compartment, EditorState, type Extension } from '@codemirror/state';
   import { EditorView, highlightActiveLine, highlightActiveLineGutter, lineNumbers } from '@codemirror/view';
   import { highlightFor, initialLanguage, languageFor } from '../lib/editor/langFor';
@@ -21,7 +21,10 @@
   /** whole：変わっていない行も畳まずに全体を出す（畳むときの前後の行数は設定「Diff コンテキストの行数」） */
   /** register：差分の移動（Alt+↓ など）を受け付ける操作を親へ渡す */
   /** notes：左右の行ごとのコミット（変わった塊の上とカーソルのある行に、コミットメッセージを出す。左は塊の上だけ） */
-  let { left, right, whole = false, register, notes = null }: { left: Doc; right: Doc; whole?: boolean; register?: (c: ViewController | null) => void; notes?: SideNotes | null } = $props();
+  /** onBuilt：作り直したあと（次のファイルへ進んだとき、最初の差分を出すのに使う） */
+  let { left, right, whole = false, register, notes = null, onBuilt }: { left: Doc; right: Doc; whole?: boolean; register?: (c: ViewController | null) => void; notes?: SideNotes | null; onBuilt?: () => void } = $props();
+  /** 差分の移動で動いたか（作り直すと戻す。開いたままのカーソルは「最後の差分にいる」とみなさない） */
+  let moved = false;
 
   /** 新しい側（右）で、次・前の差分へカーソルを移して画面に出す */
   function jump(dir: 1 | -1, from?: 'start' | 'end') {
@@ -29,6 +32,14 @@
     if (!v) return;
     if (from) v.dispatch({ selection: { anchor: from === 'start' ? 0 : v.state.doc.length } });
     (dir > 0 ? goToNextChunk : goToPreviousChunk)({ state: v.state, dispatch: (tr) => v.dispatch(tr) });
+    moved = true;
+  }
+  /** 最後の塊にいるか（塊が無いときも true） */
+  function atEnd(): boolean {
+    const v = mv?.b;
+    const list = v ? getChunks(v.state)?.chunks : null;
+    if (!v || !list?.length) return true;
+    return moved && v.state.selection.main.head >= list[list.length - 1].fromB;
   }
   onMount(() =>
     register?.({
@@ -37,6 +48,7 @@
       first: () => jump(1, 'start'),
       last: () => jump(-1, 'end'),
       current: () => mv?.b.dispatch({ effects: EditorView.scrollIntoView(mv.b.state.selection.main.head, { y: 'center' }) }),
+      atEnd,
     }),
   );
 
@@ -90,6 +102,8 @@
     }
     void languageFor(left.path, app.settings.syntaxMap).then((l) => mv === built && setLang(built.a, l));
     void languageFor(right.path, app.settings.syntaxMap).then((l) => mv === built && setLang(built.b, l));
+    moved = false;
+    onBuilt?.();
   }
 
   $effect(() => {

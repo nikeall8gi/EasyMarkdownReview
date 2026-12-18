@@ -13,6 +13,8 @@ const SRC = import.meta.glob(
   [
     '../src/components/GitLabView.svelte',
     '../src/components/GitLabFreeCompare.svelte',
+    '../src/components/PreviewPane.svelte',
+    '../src/components/CodeDiffView.svelte',
     '../src/components/Tour.svelte',
     '../src/components/HelpView.svelte',
     '../src/components/StatusBar.svelte',
@@ -23,6 +25,7 @@ const SRC = import.meta.glob(
     '../src/lib/settings.ts',
     '../src/lib/state/app.svelte.ts',
     '../src-tauri/src/gitlab/api.rs',
+    '../src-tauri/src/gitlab/git.rs',
     '../release/README.md',
     '../README.md',
   ],
@@ -176,6 +179,29 @@ describe('マージリクエストの変更ファイル一覧（番号・CSV）'
     ]);
     // 絞り込んで表示している行だけを渡すと、画面と同じく 1 から振り直す
     expect(mrChangesCsv([list[3]]).slice(1).split('\r\n')[1]).toBe('1,docs/廃止.md,削除');
+    // 見出しで並べ替えたときは、画面の番号（並べ替えても変わらない）をそのまま書く
+    const no = new Map(list.map((c, i) => [c, i + 1]));
+    expect(mrChangesCsv([list[3], list[0]], (c) => no.get(c) ?? 0).slice(1).split('\r\n').slice(1, 3)).toEqual(['4,docs/廃止.md,削除', '1,docs/用語集.md,追加']);
+  });
+
+  it('最後の差分で Alt+↓：既定は次のファイルの最初の差分へ、設定で同じファイルの最初の差分へ', () => {
+    expect(defaultSettings('').gitlabMrDiffEnd).toBe('next');
+    expect(mergeSettings({ gitlabMrDiffEnd: 'top' }, '').gitlabMrDiffEnd).toBe('top');
+    expect(mergeSettings({ gitlabMrDiffEnd: 'x' }, '').gitlabMrDiffEnd).toBe('next');
+    const view = src('../src/components/GitLabView.svelte');
+    expect(view).toContain("if (app.settings.gitlabMrDiffEnd === 'top') return c?.first();");
+    expect(view).toContain('selectRow(selectedChange + 1);');
+    expect(src('../src/components/PreviewPane.svelte')).toContain('atEnd: () => changeEls.length === 0 || cur === changeEls.length - 1,');
+    expect(src('../src/components/CodeDiffView.svelte')).toContain('return moved && v.state.selection.main.head >= list[list.length - 1].fromB;');
+  });
+
+  it('見出しのクリックで並べ替える（番号・状態・ファイル・コミット・コメント、同じ列で昇順と降順を切り替え）', () => {
+    const view = src('../src/components/GitLabView.svelte');
+    expect(view).toContain("type MrSortKey = 'no' | 'kind' | 'file' | 'commit' | 'notes';");
+    expect(view).toContain('mrSort = mrSort.k === k ? { k, asc: !mrSort.asc } : { k, asc: true };');
+    for (const k of ['no', 'kind', 'file', 'commit', 'notes']) expect(view).toContain(`onclick={() => sortMr('${k}')}`);
+    // 列幅のつまみを押しても並べ替えない
+    expect(view).toContain('onclick={(e) => e.stopPropagation()} ondblclick={(e) => (e.stopPropagation(), resetCol(key))}');
   });
 
   it('引用符・改行を含む値は囲み、Excel が数式として扱う値は先頭に \' を付ける', () => {
@@ -194,9 +220,9 @@ describe('マージリクエストの変更ファイル一覧（番号・CSV）'
 
   it('画面は番号の列と件数を出し、表示中の一覧を CSV に書き出す（保存先は Rust 側のダイアログ）', () => {
     const view = src('../src/components/GitLabView.svelte');
-    expect(view).toContain('<td class="num">{i + 1}</td>');
+    expect(view).toContain('<td class="num">{mrNo.get(c)}</td>');
     expect(view).toContain('{mrCount}');
-    expect(view).toContain('api.exportCsv(mrCsvFileName(tab.project, mr.mr.iid), mrChangesCsv(changes))');
+    expect(view).toContain('api.exportCsv(mrCsvFileName(tab.project, mr.mr.iid), mrChangesCsv(changes, (c) => mrNo.get(c) ?? 0))');
     expect(src('../src/lib/api.ts')).toContain("invoke<string | null>('export_csv', { defaultName, content, title })");
   });
 });
@@ -266,5 +292,28 @@ describe('左右個別指定のフォルダ比較', () => {
     expect(folderRef({ ref: 'main', sha: 'old' }, commits)).toBe('old');
     expect(folderRef({ ref: 'main', sha: '' }, [])).toBe('main');
     expect(folderRef({ ref: 'main', sha: 'x' }, [])).toBe('x');
+  });
+});
+
+describe('MR のコミットメッセージを速く出す', () => {
+  it('コミットメッセージの先読みは、中身の先読みを待たずに同時に始める', () => {
+    const v = src('../src/components/GitLabView.svelte');
+    const body = v.slice(v.indexOf('async function startPrefetch()'), v.indexOf('async function prefetchNotes('));
+    // 中身の先読み（gitlabPrefetchFiles）を送る前に、コミットメッセージの先読みを始めている
+    expect(body.indexOf('prefetchNotes(mr, nop)')).toBeGreaterThan(0);
+    expect(body.indexOf('prefetchNotes(mr, nop)')).toBeLessThan(body.indexOf('api.gitlabPrefetchFiles('));
+    expect(body).not.toMatch(/await prefetchNotes\(/);
+    // ［中止］は両方を止める
+    expect(v).toMatch(/function stopPrefetch\(\) \{[\s\S]*?notesJob\.cancel\(\)/);
+  });
+  it('先読み済みのファイルは待たずに求め、開いたファイルは先読みより先に受け取る', () => {
+    expect(src('../src/components/GitLabView.svelte')).toMatch(/isNotesReady\(c\) \? 0 : 400/);
+    const g = src('../src-tauri/src/gitlab/git.rs');
+    for (const name of ['pub fn blame(', 'pub fn blame_old(']) {
+      const body = g.slice(g.indexOf(name), g.indexOf(name) + 600);
+      // 歴史の受け取り（ensure_range / ensure_old）より前に、先読みを待たせる印を立てる
+      expect(body.indexOf('Urgent::new'), name).toBeGreaterThan(0);
+      expect(body.indexOf('Urgent::new'), name).toBeLessThan(body.search(/ensure_(range|old)\(/));
+    }
   });
 });
