@@ -47,21 +47,33 @@ const oldBlames = new Map<string, Promise<BlameNotes | null>>();
 /** MR の変更後 → 分岐点（追加されたファイルの比較は左が「なし」なので、範囲の始まりをここから引く） */
 const bases = new Map<string, string>();
 
-/** MR の範囲を覚える（追加されたファイルの比較で使う） */
-export function rememberRange(project: string, base: string, head: string) {
-  bases.set(`${project}|${head}`, base);
+/** 覚えておく数（行ごとのコミットは行数ぶんの配列を持つので、多く開いても増え続けないように古いものから捨てる） */
+const MAX_RANGES = 50;
+const MAX_BLAMES = 200;
+const MAX_BASES = 500;
+
+/** 覚える。上限を超えたら、いちばん長く使っていないものから捨てる */
+function keep<V>(map: Map<string, V>, key: string, v: V, max: number) {
+  map.delete(key);
+  map.set(key, v);
+  while (map.size > max) map.delete(map.keys().next().value as string);
 }
 
-/** 失敗は覚えない（次に開いたときにもう一度試す。自動では取り直さない） */
-function once<T>(map: Map<string, Promise<T | null>>, key: string, get: () => Promise<T | null>): Promise<T | null> {
+/** MR の範囲を覚える（追加されたファイルの比較で使う） */
+export function rememberRange(project: string, base: string, head: string) {
+  keep(bases, `${project}|${head}`, base, MAX_BASES);
+}
+
+/** 失敗は覚えない（次に開いたときにもう一度試す。自動では取り直さない）。max 件を超えたら古いものから捨てる */
+export function once<T>(map: Map<string, Promise<T | null>>, key: string, get: () => Promise<T | null>, max: number): Promise<T | null> {
   let p = map.get(key);
   if (!p) {
     p = get().catch(() => {
-      map.delete(key);
+      if (map.get(key) === p) map.delete(key);
       return null;
     });
-    map.set(key, p);
   }
+  keep(map, key, p, max);
   return p;
 }
 
@@ -77,13 +89,13 @@ export function rangeNotes(r: NoteRange): Promise<RangeNotes | null> {
       if (c) files.set(path, c);
     }
     return { files };
-  });
+  }, MAX_RANGES);
 }
 
 /** 変更後のファイル path の行ごとのコミット。oldPath：範囲の中で名前が変わったときの変更前の名前 */
 export function blameNotes(r: NoteRange, path: string, oldPath?: string | null): Promise<BlameNotes | null> {
   if (!notesOn()) return Promise.resolve(null);
-  return once(blames, `${r.project}|${r.from}|${r.to}|${path}|${oldPath ?? ''}`, () => api.gitlabBlame(r.project, r.from, r.to, path, oldPath ?? null));
+  return once(blames, `${r.project}|${r.from}|${r.to}|${path}|${oldPath ?? ''}`, () => api.gitlabBlame(r.project, r.from, r.to, path, oldPath ?? null), MAX_BLAMES);
 }
 
 /** 古い側（左）をさかのぼるコミットの数（設定［GitLens］。0 で求めない） */
@@ -94,7 +106,7 @@ export const oldDepth = () => (notesOn() && app.settings.gitCodeLens ? app.setti
 export function blameOldNotes(project: string, from: string, path: string): Promise<BlameNotes | null> {
   const depth = oldDepth();
   if (!depth) return Promise.resolve(null);
-  return once(oldBlames, `${project}|${from}|${path}|${depth}`, () => api.gitlabBlameOld(project, from, path, depth));
+  return once(oldBlames, `${project}|${from}|${path}|${depth}`, () => api.gitlabBlameOld(project, from, path, depth), MAX_BLAMES);
 }
 
 /**

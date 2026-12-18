@@ -547,6 +547,14 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ## 18. Changelog
 
+### 1.22.7 (December 2026)
+
+- With two windows open, settings changed in one window now take effect in the other when you bring it to the front
+- The notation dictionary, column widths and syntax-highlighting assignments now keep the changes from both windows, even when each window changes them separately
+- In a large repository whose commit history is too big, only the commit messages are left out. Data already received is kept
+- For files whose names contain `[` `*` or `?` (like `[latest]design.md`), the app no longer receives unrelated commits
+- The commit-message memory now has a limit, so memory doesn't keep growing when you open many files
+
 ### 1.22.6 (December 2026)
 
 - Images and videos written in a document's HTML as `http://asset.localhost/…` are no longer loaded. Even if they point to another server's share, the app doesn't connect

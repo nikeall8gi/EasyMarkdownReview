@@ -59,6 +59,11 @@ impl From<ApiError> for GitError {
     }
 }
 
+/// 受け取る量が上限を超えたときの理由
+const TOO_MUCH: &str = "受け取る量が多すぎる";
+/// 歴史（コミットメッセージ用）の受け取りで、量が上限を超えたとき
+const HISTORY_TOO_BIG: &str = "歴史が大きすぎてコミットメッセージを出せない";
+
 fn unusable(s: &str) -> GitError {
     GitError::Unusable(s.to_string())
 }
@@ -378,6 +383,8 @@ fn command(git: &Path, dir: &Path, config: &[(String, String)]) -> Command {
         c.env(format!("GIT_CONFIG_KEY_{}", i), k).env(format!("GIT_CONFIG_VALUE_{}", i), v);
     }
     c.env("GIT_TERMINAL_PROMPT", "0").env("GCM_INTERACTIVE", "never").env("LC_ALL", "C");
+    // パス（-- の後ろ）の [ * ? をパターンにしない（[最新]設計書.md などで、ほかのファイルのコミットまで拾わない）
+    c.env("GIT_LITERAL_PATHSPECS", "1");
     c.current_dir(dir).arg("--git-dir").arg(dir).stdin(Stdio::null());
     c
 }
@@ -551,7 +558,7 @@ fn fetch_once(git: &Path, dir: &Path, q: &Request, extra: &[(String, String)], a
         if cap != u64::MAX && sized.elapsed() > Duration::from_secs(2) {
             sized = Instant::now();
             if size_of(dir).saturating_sub(before) > cap {
-                return Err(unusable("受け取る量が多すぎる"));
+                return Err(unusable(TOO_MUCH));
             }
         }
     }
@@ -1095,6 +1102,19 @@ pub fn log(q: &Request, page: u32, per: usize) -> Result<(Vec<Commit>, bool), Gi
 
 /// 範囲のコミットを受け取る深さ（届かなければ次へ。最後でも届かなければ使わない）
 const RANGE_DEPTHS: [usize; 3] = [64, 512, 4096];
+/// 歴史（コミットメッセージ用）を受け取る。量が上限を超えたときは、保存先を消さない失敗にして
+/// コミットメッセージだけをあきらめる（保存先が壊れたわけではないので、消しても同じことが起きる）
+fn fetch_history(c: &Ctx, q: &Request, args: &[String]) -> Result<(), GitError> {
+    fetch(c.git, c.dir, q, &[], args).map_err(history_error)
+}
+
+fn history_error(e: GitError) -> GitError {
+    match e {
+        GitError::Unusable(m) if m == TOO_MUCH => GitError::Failed(HISTORY_TOO_BIG.into()),
+        e => e,
+    }
+}
+
 /// 範囲に入れてよいコミットの数（多すぎると blame が重くなる）
 const RANGE_MAX: usize = 5000;
 /// 1 つのファイルの blame で受け取ってよい中身の数（範囲の中でそのファイルを変えたコミットと、その親の分）
@@ -1179,7 +1199,7 @@ fn ensure_range(c: &Ctx, q: &Request, from: &str, to: &str) -> Result<String, Gi
             if i > 0 {
                 args.push(format!("+{}:refs/emr/{}", from, from));
             }
-            fetch(c.git, c.dir, q, &[], &args)?;
+            fetch_history(c, q, &args)?;
         }
         if (q.cancelled)() {
             return Err(GitError::Cancelled);
@@ -1301,7 +1321,7 @@ fn ensure_old(c: &Ctx, q: &Request, from: &str, depth: usize) -> Result<(String,
         }
         (q.progress)(None);
         let args: Vec<String> = vec!["--filter=blob:none".into(), format!("--depth={}", depth + 1), "origin".into(), format!("+{}:refs/emr/{}", from, from)];
-        fetch(c.git, c.dir, q, &[], &args)?;
+        fetch_history(c, q, &args)?;
     }
     if (q.cancelled)() {
         return Err(GitError::Cancelled);
@@ -2065,6 +2085,24 @@ mod tests {
         for m in ["Git でファイルを読めない", "Git の一覧を読めない", "Git で受け取れない", "受け取る量が多すぎる"] {
             assert!(suspect_broken(&GitError::Unusable(m.into())), "{m}");
         }
+    }
+
+    #[test]
+    fn history_too_big_keeps_the_store() {
+        // 歴史の受け取りで量が上限を超えても、保存先を消さず、10 分止めない（Failed は消さない・覚えない）
+        let e = history_error(GitError::Unusable(TOO_MUCH.into()));
+        assert_eq!(e, GitError::Failed(HISTORY_TOO_BIG.into()));
+        assert!(!suspect_broken(&e));
+        // ほかの失敗はそのまま
+        assert_eq!(history_error(GitError::Unusable("GitLab から応答なし".into())), GitError::Unusable("GitLab から応答なし".into()));
+    }
+
+    #[test]
+    fn literal_pathspecs() {
+        // ファイル名の [ * ? を、パターンではなく文字として扱う
+        let c = command(Path::new("git"), Path::new("."), &[]);
+        let env: HashMap<String, String> = c.get_envs().filter_map(|(k, v)| Some((k.to_string_lossy().to_string(), v?.to_string_lossy().to_string()))).collect();
+        assert_eq!(env.get("GIT_LITERAL_PATHSPECS").map(String::as_str), Some("1"));
     }
 
     #[test]

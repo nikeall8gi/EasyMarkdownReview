@@ -7,7 +7,7 @@ import { EditorState, EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { MergeView } from '@codemirror/merge';
 import { i18n } from '../src/lib/i18n.svelte';
-import { ago, blockText, commitsOfLines, loadSideNotes, rangeOfPaths, rememberRange, noteText, type BlameNotes, type SideNotes } from '../src/lib/commitNotes';
+import { ago, blockText, commitsOfLines, loadSideNotes, once, rangeOfPaths, rememberRange, noteText, type BlameNotes, type SideNotes } from '../src/lib/commitNotes';
 import { api } from '../src/lib/api';
 import { app } from '../src/lib/state/app.svelte';
 import { commitLens, commitLensOld, sendLens, sendNotes, setLensOpts, setNotes } from '../src/lib/editor/commitLens';
@@ -237,5 +237,29 @@ describe('コード差分の表示（CodeMirror）', () => {
     expect(v.dom.querySelectorAll('.cm-commitLens').length).toBe(0);
     expect(v.dom.querySelector('.cm-commitNote')?.textContent).toMatch(/^二行目を直す/);
     v.destroy();
+  });
+});
+
+describe('覚えておく数の上限', () => {
+  it('上限を超えたら、いちばん長く使っていないものから捨てる', async () => {
+    const map = new Map<string, Promise<number | null>>();
+    let calls = 0;
+    const get = (n: number) => () => (calls++, Promise.resolve(n));
+    await once(map, 'a', get(1), 2);
+    await once(map, 'b', get(2), 2);
+    // a を使うと、いちばん古いのは b になる
+    expect(await once(map, 'a', get(9), 2)).toBe(1);
+    await once(map, 'c', get(3), 2);
+    expect([...map.keys()]).toEqual(['a', 'c']);
+    expect(calls).toBe(3);
+    // 捨てた b は、もう一度求める
+    expect(await once(map, 'b', get(4), 2)).toBe(4);
+    expect(map.size).toBe(2);
+  });
+
+  it('失敗は覚えない', async () => {
+    const map = new Map<string, Promise<number | null>>();
+    expect(await once(map, 'a', () => Promise.reject(new Error('x')), 5)).toBeNull();
+    expect(map.size).toBe(0);
   });
 });

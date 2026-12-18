@@ -408,6 +408,11 @@
     window.addEventListener('wheel', onWheel, { passive: false });
     const onUnload = () => void app.flushAll();
     window.addEventListener('beforeunload', onUnload);
+    // ほかのウィンドウで変えた設定を、前面に来たときに読み直す
+    const onFocus = () => {
+      if (app.ready) void app.reloadSettings();
+    };
+    window.addEventListener('focus', onFocus);
 
     bc = new BroadcastChannel(POPUP_CHANNEL);
     bc.onmessage = (ev: MessageEvent<FromPopup>) => {
@@ -482,6 +487,7 @@
       window.removeEventListener('emr-open-external', onOpenExternal);
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('focus', onFocus);
       unlisten.forEach((u) => u());
       bc?.close();
     };

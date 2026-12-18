@@ -452,6 +452,8 @@ class AppState {
   /** 保存してある設定（このウィンドウが知っている分）。項目ごとの JSON。変えた項目だけを保存するため */
   private settingsBase: Record<string, string> = {};
   private settingsSaving: Promise<void> = Promise.resolve();
+  /** 記入者の名前が空のときに使う名前（Windows のユーザー名） */
+  private defaultUser = '';
   private reviewTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** 保存してあるコメント（タブごと。このウィンドウが知っている分）。変えたコメントだけを保存するため */
   private reviewBase = new Map<string, { key: string; comments: Map<string, string> }>();
@@ -572,6 +574,7 @@ class AppState {
     } catch {
       user = 'reviewer';
     }
+    this.defaultUser = user;
     try {
       this.settings = mergeSettings(await api.loadSettings(), user);
     } catch {
@@ -652,19 +655,51 @@ class AppState {
       const snap = $state.snapshot(this.settings) as unknown as Record<string, unknown>;
       const now = jsonByKey(snap);
       const patch: Record<string, unknown> = {};
-      for (const k of Object.keys(now)) if (now[k] !== this.settingsBase[k]) patch[k] = snap[k];
+      const base: Record<string, unknown> = {};
+      for (const k of Object.keys(now)) {
+        if (now[k] === this.settingsBase[k]) continue;
+        patch[k] = snap[k];
+        if (this.settingsBase[k] !== undefined) base[k] = JSON.parse(this.settingsBase[k]);
+      }
       if (!Object.keys(patch).length) return;
       try {
-        const saved = await api.updateSettings(patch);
+        const saved = await api.updateSettings(patch, base);
         for (const k of Object.keys(patch)) this.settingsBase[k] = now[k];
-        // ほかのウィンドウで開いたファイルも、最近使ったファイルに出す（その間にこちらで変えていなければ）
-        if ('recent' in patch && Array.isArray(saved.recent) && JSON.stringify($state.snapshot(this.settings.recent)) === now.recent) {
-          const merged = mergeSettings({ recent: saved.recent }, this.settings.userName).recent;
-          this.settings.recent = merged;
-          this.settingsBase.recent = JSON.stringify(merged);
-        }
+        // ほかのウィンドウの変更と合わせた結果を画面に出す（最近使ったファイル・辞書・列の幅など）
+        this.adoptSaved(saved);
       } catch (e) {
         this.toast(tl('設定を保存できません：{e}', { e: String(e) }), 'error');
+      }
+    };
+    this.settingsSaving = this.settingsSaving.then(run, run);
+    return this.settingsSaving;
+  }
+
+  /**
+   * 保存されている設定のうち、ほかのウィンドウで変わった項目を画面に当てる。
+   * こちらで変えてまだ保存していない項目はそのまま（次の保存で合わせる）
+   */
+  private adoptSaved(raw: Record<string, unknown>) {
+    const disk = jsonByKey(mergeSettings(raw, this.defaultUser) as unknown as Record<string, unknown>);
+    const cur = jsonByKey($state.snapshot(this.settings) as unknown as Record<string, unknown>);
+    const changed: string[] = [];
+    for (const k of Object.keys(disk)) {
+      if (disk[k] === this.settingsBase[k] || cur[k] !== this.settingsBase[k]) continue;
+      (this.settings as unknown as Record<string, unknown>)[k] = JSON.parse(disk[k]);
+      this.settingsBase[k] = disk[k];
+      changed.push(k);
+    }
+    if (changed.includes('language')) this.applyLanguage();
+    if (changed.includes('notation') && this.settings.notation.glossaryPath !== this.glossary.path) void this.loadGlossary(true);
+  }
+
+  /** ほかのウィンドウで変えた設定を読み直す（ウィンドウが前面に来たとき） */
+  reloadSettings(): Promise<void> {
+    const run = async () => {
+      try {
+        this.adoptSaved(await api.loadSettings());
+      } catch (e) {
+        this.log('設定の読み直し', String(e));
       }
     };
     this.settingsSaving = this.settingsSaving.then(run, run);
