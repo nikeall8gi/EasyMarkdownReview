@@ -45,6 +45,8 @@ export interface RenderedDoc {
 interface Env {
   headings: Heading[];
   opts: RenderOptions;
+  /** この描画でアプリが解決した画像の URL（asset）。文書に直接書かれた asset の URL と区別する */
+  resolved?: Set<string>;
 }
 
 /** http(s)・プロトコル相対など、外部通信になる URL */
@@ -55,6 +57,15 @@ export function isExternalUrl(src: string): boolean {
 /** WebView 内で読み込んでよいリソース URL（asset / data / blob のみ） */
 export function isLocalResourceUrl(src: string): boolean {
   return /^\s*(asset:|http:\/\/asset\.localhost\/|https:\/\/asset\.localhost\/|data:image\/|blob:)/i.test(src);
+}
+
+/**
+ * asset プロトコルの URL（PC の中のファイルを WebView で開く）。
+ * 文書に直接書かれたものは通さない：Tauri はパスを戻して存在を確かめるため、
+ * http://asset.localhost/%5C%5Chost%5C… と書かれると、許可範囲を調べる前にほかのサーバーへつながる
+ */
+function isAssetUrl(src: string): boolean {
+  return /^\s*(asset:|https?:\/\/asset\.localhost(?:[/:?#\\]|$))/i.test(src);
 }
 
 const escapeHtml = (s: string) =>
@@ -143,6 +154,7 @@ function getMd(breaks: boolean): MarkdownIt {
     if (!resolved) {
       return tl('<span class="ext-blocked" data-url="{escapeHtml}">画像を表示できません: {escapeHtml2}</span>', { escapeHtml: escapeHtml(src), escapeHtml2: escapeHtml(alt || src) });
     }
+    if (resolved !== src) (env as unknown as Env).resolved?.add(resolved);
     t.attrSet('src', resolved);
     t.attrSet('alt', alt);
     t.attrSet('loading', 'lazy');
@@ -166,6 +178,7 @@ function getMd(breaks: boolean): MarkdownIt {
 // --------------------------------------------------------------------------
 
 let currentResolve: RenderOptions['resolveImage'] | undefined;
+let currentResolved: ReadonlySet<string> | undefined;
 let hooksInstalled = false;
 
 const FORBID_TAGS = ['script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'form', 'input', 'button', 'textarea', 'select', 'option', 'link', 'meta', 'base', 'noscript', 'template', 'portal'];
@@ -186,7 +199,8 @@ function installHooks() {
     for (const attr of ['src', 'poster', 'background', 'href', 'xlink:href', 'data']) {
       const v = el.getAttribute(attr);
       if (v === null) continue;
-      if (isLocalResourceUrl(v)) continue;
+      // asset の URL は、この描画でアプリが解決したものだけを通す
+      if (isAssetUrl(v) ? currentResolved?.has(v) : isLocalResourceUrl(v)) continue;
       if (attr === 'href' && v.startsWith('#')) continue;
       // 生 HTML の相対パス画像はローカルファイルとして解決
       if (attr === 'src' && el.tagName === 'IMG' && !isExternalUrl(v) && !/^[a-z]+:/i.test(v) && currentResolve) {
@@ -203,9 +217,10 @@ function installHooks() {
   });
 }
 
-export function sanitize(html: string, resolveImage?: RenderOptions['resolveImage']): string {
+export function sanitize(html: string, resolveImage?: RenderOptions['resolveImage'], resolved?: ReadonlySet<string>): string {
   installHooks();
   currentResolve = resolveImage;
+  currentResolved = resolved;
   try {
     return DOMPurify.sanitize(html, {
       FORBID_TAGS,
@@ -216,6 +231,7 @@ export function sanitize(html: string, resolveImage?: RenderOptions['resolveImag
     }) as unknown as string;
   } finally {
     currentResolve = undefined;
+    currentResolved = undefined;
   }
 }
 
@@ -239,10 +255,10 @@ function blockType(t: Token): string {
 /** Markdown をブロック単位の DOM 要素に変換する */
 export function renderDoc(src: string, opts: RenderOptions = {}): RenderedDoc {
   const md = getMd(!!opts.breaks);
-  const env: Env & Record<string | symbol, unknown> = { headings: [], opts };
+  const env: Env & Record<string | symbol, unknown> = { headings: [], opts, resolved: new Set() };
   const tokens = md.parse(src, env);
   const html = md.renderer.render(tokens, md.options, env);
-  const clean = sanitize(html, opts.resolveImage);
+  const clean = sanitize(html, opts.resolveImage, env.resolved);
   const tpl = document.createElement('template');
   tpl.innerHTML = clean;
   const byLine = new Map<string, HTMLElement>();

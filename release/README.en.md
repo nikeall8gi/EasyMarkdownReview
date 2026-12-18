@@ -547,6 +547,13 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ## 18. Changelog
 
+### 1.22.6 (December 2026)
+
+- Images and videos written in a document's HTML as `http://asset.localhost/…` are no longer loaded. Even if they point to another server's share, the app doesn't connect
+- In a single file's Source and Split views, `Ctrl+S` right after typing now saves. Closing the tab right away also asks whether to save
+- In a single file's Source and Split views, adding or removing lines no longer shifts the lines comments are attached to
+- If a saved settings or comments file can't be read (for example, another program has it open), the app stops saving and tells you. Your other settings and comments are kept
+
 ### 1.22.5 (December 2026)
 
 - In the MR preview, `Alt+↑` at the first change now opens the previous file at its last change, the reverse of `Alt+↓` opening the next file. In Settings → Compare you can make it wrap to the last change of the same file instead

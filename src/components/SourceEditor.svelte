@@ -11,6 +11,7 @@
   import { app, dictItem, type PreviewTab, type FindQuery, type ViewController } from '../lib/state/app.svelte';
   import { highlightFor, initialLanguage, languageFor } from '../lib/editor/langFor';
   import { indentExtensions } from '../lib/editor/indent';
+  import { mapCommentLines } from '../lib/editor/commentLines';
   import type { CommentAnchor, ReviewComment } from '../lib/types';
   import { tl } from '../lib/i18n.svelte';
 
@@ -52,6 +53,14 @@
     return { side: 'single', lineStart: l1, lineEnd: Math.max(l1, l2), quote: quote.slice(0, 400), origin: 'text' };
   }
 
+  /** 反映待ちの編集を、すぐ文書へ書き出す（保存・タブを閉じる・ウィンドウを閉じる前に呼ばれる） */
+  function flushEdits() {
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    timer = undefined;
+    if (view) app.setDocText(tab.id, 'single', view.state.doc.toString());
+  }
+
   let builtVersion = -1;
   function build() {
     builtVersion = tab.version;
@@ -76,8 +85,11 @@
           keymap.of([...historyKeymap, ...defaultKeymap.filter((k) => !/^(Alt|Shift-Alt|Mod-Alt)-/.test(k.key ?? ''))]),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
+            // 行が増減したら、コメントの行番号も本文に合わせて動かす
+            const moved = mapCommentLines(tab.comments, 'single', u.startState.doc, u.state.doc, u.changes);
+            if (moved.length) app.moveCommentLines(tab.id, moved);
             clearTimeout(timer);
-            timer = setTimeout(() => app.setDocText(tab.id, 'single', u.state.doc.toString()), 300);
+            timer = setTimeout(flushEdits, 300);
           }),
           EditorView.domEventHandlers({
             contextmenu: (e, v) => {
@@ -210,6 +222,7 @@
       },
       commentAtCursor: () => (view ? anchorOf(view) : null),
       scrollToLine,
+      flushEdits,
       // 編集メニュー（ソース表示でも使えるように）
       selectAll() {
         if (!view) return;

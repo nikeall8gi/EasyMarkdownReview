@@ -35,27 +35,56 @@ pub fn take_warnings() -> Vec<String> {
     std::mem::take(&mut *WARNINGS.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-/// 読み直して当てるための読み込み。ファイルが壊れていたら、黙って空にせず .bak へ移して残し、知らせる
-/// （次の保存で上書きして消さないため）
-pub fn load_json_checked(path: &Path) -> Value {
-    let Ok(text) = fs::read_to_string(path) else { return Value::Object(Map::new()) };
-    match serde_json::from_str::<Value>(&text) {
-        Ok(v) if v.is_object() => v,
+/// 読めないときに読み直す回数と間隔（ウイルス対策ソフトなどが一瞬だけ開いているときのため）
+const READ_TRIES: u32 = 5;
+const READ_RETRY_WAIT: Duration = Duration::from_millis(100);
+
+/// 読み直して当てるための読み込み。ファイルが無いときだけ空とする。
+/// - 壊れていたら（JSON・UTF-8 として読めない）、黙って空にせず .bak へ移して残し、知らせる（次の保存で上書きして消さないため）
+/// - あるのに読めない（ほかのソフトが開いている・権限がないなど）・壊れたファイルを残せないときは Err。
+///   空として扱って変えた分だけを書くと、ほかの設定・コメントが消えるため、呼び出し元は保存をやめる
+pub fn load_json_checked(path: &Path) -> Result<Value, String> {
+    let mut tries = 0;
+    let bytes = loop {
+        match fs::read(path) {
+            Ok(b) => break b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Value::Object(Map::new())),
+            Err(e) => {
+                tries += 1;
+                if tries >= READ_TRIES {
+                    crate::applog::error("保存ファイルの読み込み", &format!("{}：{}", path.display(), e));
+                    return Err(format!("保存ファイルを読めません：{}", path.display()));
+                }
+                std::thread::sleep(READ_RETRY_WAIT);
+            }
+        }
+    };
+    let parsed = std::str::from_utf8(&bytes).ok().and_then(|s| serde_json::from_str::<Value>(s).ok());
+    match parsed {
+        Some(v) if v.is_object() => Ok(v),
         _ => {
             let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
             let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             let bak = path.with_file_name(format!("{name}.{stamp}.bak"));
-            let kept = fs::rename(path, &bak).is_ok();
-            let msg = if kept {
-                format!("保存ファイルが壊れていたため、元のファイルを残して読み直しました：{}", bak.display())
-            } else {
-                format!("保存ファイルが壊れています：{}", path.display())
-            };
+            if fs::rename(path, &bak).is_err() {
+                let msg = format!("保存ファイルが壊れています：{}", path.display());
+                crate::applog::error("保存ファイルの読み込み", &msg);
+                return Err(msg);
+            }
+            let msg = format!("保存ファイルが壊れていたため、元のファイルを残して読み直しました：{}", bak.display());
             crate::applog::error("保存ファイルの読み込み", &msg);
             WARNINGS.lock().unwrap_or_else(|e| e.into_inner()).push(msg);
-            Value::Object(Map::new())
+            Ok(Value::Object(Map::new()))
         }
     }
+}
+
+/// 表示のための読み込み（保存はしない）。読めないときは知らせて空を返す（保存のときは load_json_checked が断る）
+fn load_json_for_view(path: &Path) -> Value {
+    load_json_checked(path).unwrap_or_else(|msg| {
+        WARNINGS.lock().unwrap_or_else(|e| e.into_inner()).push(msg);
+        Value::Object(Map::new())
+    })
 }
 
 /// 保存の排他（ほかのウィンドウ＝別プロセスとも）。データフォルダの store.lock をロックする。
@@ -149,7 +178,7 @@ pub fn update_settings(patch: &Map<String, Value>) -> Result<Value, String> {
 
 fn update_settings_at(file: &Path, dir: &Path, patch: &Map<String, Value>) -> Result<Value, String> {
     let _lock = lock_store_in(dir);
-    let mut v = load_json_checked(file);
+    let mut v = load_json_checked(file)?;
     apply_settings_patch(&mut v, patch);
     save_json(file, &v)?;
     Ok(v)
@@ -158,7 +187,7 @@ fn update_settings_at(file: &Path, dir: &Path, patch: &Map<String, Value>) -> Re
 pub fn load_settings() -> Value {
     let mut v = {
         let _lock = lock_store();
-        load_json_checked(&paths::settings_file())
+        load_json_for_view(&paths::settings_file())
     };
     if let Some(obj) = v.as_object_mut() {
         let empty = obj.get("userName").and_then(|u| u.as_str()).map(|s| s.trim().is_empty()).unwrap_or(true);
@@ -189,16 +218,20 @@ fn review_file_in(dir: &Path, key: &str) -> PathBuf {
 
 pub fn load_review(key: &str) -> Value {
     let _lock = lock_store();
-    load_review_at(&review_file(key), key)
+    load_review_at(&review_file(key), key).unwrap_or_else(|msg| {
+        WARNINGS.lock().unwrap_or_else(|e| e.into_inner()).push(msg);
+        Value::Object(Map::new())
+    })
 }
 
-fn load_review_at(file: &Path, key: &str) -> Value {
-    let v = load_json_checked(file);
+/// 読めないときは Err（保存のときは、ほかのコメントを消さないよう保存をやめる）
+fn load_review_at(file: &Path, key: &str) -> Result<Value, String> {
+    let v = load_json_checked(file)?;
     // ハッシュ衝突時に別文書のコメントを見せない
-    match v.get("key").and_then(|k| k.as_str()) {
+    Ok(match v.get("key").and_then(|k| k.as_str()) {
         Some(k) if k == key => v,
         _ => Value::Object(Map::new()),
-    }
+    })
 }
 
 /// コメントの変更（このウィンドウで足した・変えたもの upserts と、消したもの deletes）だけを、
@@ -210,7 +243,7 @@ pub fn merge_review(key: &str, upserts: Vec<Value>, deletes: Vec<String>) -> Res
 fn merge_review_in(dir: &Path, lock_dir: &Path, key: &str, upserts: Vec<Value>, deletes: Vec<String>) -> Result<Vec<Value>, String> {
     let _lock = lock_store_in(lock_dir);
     let file = review_file_in(dir, key);
-    let saved = load_review_at(&file, key);
+    let saved = load_review_at(&file, key)?;
     let mut list: Vec<Value> = saved.get("comments").and_then(|c| c.as_array()).cloned().unwrap_or_default();
     let id_of = |v: &Value| v.get("id").and_then(|i| i.as_str()).map(String::from);
     let del: std::collections::HashSet<String> = deletes.into_iter().collect();
@@ -307,7 +340,7 @@ mod tests {
         // B が 2 を消すと消える（A の一覧に 2 が無くても、A の保存では消さない）
         let l = merge_review_in(&dir, &dir, key, vec![], vec!["2".into()]).unwrap();
         assert_eq!(l, vec![json!({"id": "1", "body": "A2"})]);
-        assert_eq!(load_review_at(&review_file_in(&dir, key), key)["comments"], json!([{"id": "1", "body": "A2"}]));
+        assert_eq!(load_review_at(&review_file_in(&dir, key), key).unwrap()["comments"], json!([{"id": "1", "body": "A2"}]));
         fs::remove_dir_all(&dir).ok();
     }
 
@@ -333,12 +366,68 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let f = dir.join("settings.json");
         fs::write(&f, "{壊れた").unwrap();
-        assert_eq!(load_json_checked(&f), json!({}));
+        assert_eq!(load_json_checked(&f), Ok(json!({})));
         assert!(!f.exists());
         let baks: Vec<_> = fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".bak")).collect();
         assert_eq!(baks.len(), 1);
         assert_eq!(fs::read_to_string(baks[0].path()).unwrap(), "{壊れた");
         assert!(!take_warnings().is_empty());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn file_not_utf8_is_kept_as_bak() {
+        let dir = std::env::temp_dir().join(format!("emr-not-utf8-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("settings.json");
+        fs::write(&f, b"{\"a\": \"\xff\xfe\"}").unwrap();
+        assert_eq!(load_json_checked(&f), Ok(json!({})));
+        assert!(!f.exists());
+        let baks: Vec<_> = fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".bak")).collect();
+        assert_eq!(baks.len(), 1);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn missing_file_is_empty() {
+        let dir = std::env::temp_dir().join(format!("emr-missing-{}", std::process::id()));
+        assert_eq!(load_json_checked(&dir.join("none.json")), Ok(json!({})));
+    }
+
+    /// あるのに読めない保存ファイル（ここではフォルダで代用）では、変えた分だけを書いて残りを消したりせず、保存をやめる
+    #[test]
+    fn unreadable_file_stops_saving() {
+        let dir = std::env::temp_dir().join(format!("emr-unreadable-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("settings.json");
+        fs::create_dir_all(&f).unwrap();
+        assert!(load_json_checked(&f).is_err());
+        assert!(update_settings_at(&f, &dir, json!({"language": "en"}).as_object().unwrap()).is_err());
+        assert!(f.is_dir());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// ほかのソフト（ウイルス対策など）が共有なしで開いている間は、設定もコメントも書かない
+    #[cfg(windows)]
+    #[test]
+    fn locked_file_is_not_overwritten() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("emr-locked-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("settings.json");
+        save_json(&f, &json!({"editMode": true, "gitlabUrl": "https://b"})).unwrap();
+        let key = "doc:C:/a.md";
+        merge_review_in(&dir, &dir, key, vec![json!({"id": "1", "body": "A"})], vec![]).unwrap();
+        let rf = review_file_in(&dir, key);
+        {
+            let _s = fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap();
+            let _r = fs::OpenOptions::new().read(true).share_mode(0).open(&rf).unwrap();
+            assert!(update_settings_at(&f, &dir, json!({"language": "en"}).as_object().unwrap()).is_err());
+            assert!(merge_review_in(&dir, &dir, key, vec![json!({"id": "2", "body": "B"})], vec![]).is_err());
+        }
+        // 開放後は、元の内容が残ったまま
+        assert_eq!(load_json_checked(&f).unwrap(), json!({"editMode": true, "gitlabUrl": "https://b"}));
+        assert_eq!(load_review_at(&rf, key).unwrap()["comments"], json!([{"id": "1", "body": "A"}]));
         fs::remove_dir_all(&dir).ok();
     }
 

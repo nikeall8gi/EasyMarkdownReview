@@ -184,4 +184,37 @@ describe('ほかのサーバーの共有（UNC パス）へは接続しない', 
       for (const img of root.querySelectorAll('img')) expect(img.getAttribute('src'), src).toBeNull();
     }
   });
+
+  it('文書に直接書かれた asset の URL は読み込まない（Tauri がパスに戻してつなぐため）', () => {
+    const resolveImage = imageResolver(docPath);
+    const urls = [
+      'http://asset.localhost/%5C%5Chost%5Cshare%5Cx.png',
+      'http://asset.localhost/\\\\host\\share\\x.png',
+      'https://asset.localhost/%5C%5Chost%5Cshare%5Cx.png',
+      'HTTP://ASSET.LOCALHOST/%5C%5Chost%5Cshare%5Cx.png',
+      'http://asset.localhost:80/%5C%5Chost%5Cshare%5Cx.png',
+      'asset://localhost/%5C%5Chost%5Cshare%5Cx.png',
+      // 許可範囲の中のパスでも、文書に直接書かれたものは通さない
+      'http://asset.localhost/C%3A%5CDocs%5Cx.png',
+    ];
+    for (const u of urls) {
+      const r = renderDoc(`<img src="${u}">\n\n<video src="${u}" poster="${u}"></video>\n\n<p background="${u}">x</p>\n`, { resolveImage });
+      const root = document.createElement('div');
+      for (const b of r.blocks) root.append(b.el);
+      for (const el of root.querySelectorAll('img, video, p')) {
+        for (const a of ['src', 'poster', 'background']) expect(el.getAttribute(a), `${el.tagName} ${a} ${u}`).toBeNull();
+      }
+      const div = document.createElement('div');
+      div.innerHTML = sanitize(`<img src="${u}">`);
+      expect(div.querySelector('img')!.getAttribute('src'), u).toBeNull();
+    }
+  });
+
+  it('アプリが解決したローカル画像は、Markdown の書き方でも生 HTML でも表示する', () => {
+    const r = renderDoc('![a](img/a.png)\n\n<img src="img/b.png">\n', { resolveImage });
+    const root = document.createElement('div');
+    for (const b of r.blocks) root.append(b.el);
+    const srcs = Array.from(root.querySelectorAll('img')).map((i) => i.getAttribute('src'));
+    expect(srcs).toEqual([resolveImage('img/a.png'), resolveImage('img/b.png')]);
+  });
 });
