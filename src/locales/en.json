@@ -1548,6 +1548,7 @@
     "保存データが大きすぎます": "Saved data is too large",
     "保存ファイルが壊れていたため、元のファイルを残して読み直しました：{p0}": "A saved file was damaged. The original was kept and the data was reloaded: {p0}",
     "保存ファイルが壊れています：{p0}": "A saved file is damaged: {p0}",
+    "保存ファイルを読めません：{p0}": "Can't read a saved file: {p0}",
     "はじめに": "Start",
     "差分の見方": "Reading diffs",
     "ショートカット": "Shortcuts",
