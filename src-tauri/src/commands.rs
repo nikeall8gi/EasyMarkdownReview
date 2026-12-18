@@ -196,8 +196,12 @@ pub fn load_settings(state: State<'_, AppState>) -> Value {
 
 /// 変えた設定の項目だけを保存する（ほかのウィンドウで変えた項目は消さない）。保存後の設定を返す
 #[tauri::command]
-pub fn update_settings(state: State<'_, AppState>, patch: serde_json::Map<String, Value>) -> Result<Value, String> {
-    let settings = store::update_settings(&patch)?;
+pub fn update_settings(
+    state: State<'_, AppState>,
+    patch: serde_json::Map<String, Value>,
+    base: Option<serde_json::Map<String, Value>>,
+) -> Result<Value, String> {
+    let settings = store::update_settings(&patch, base.as_ref())?;
     crate::limits::apply_settings(&settings);
     crate::par::apply_settings(&settings);
     crate::gitlab::diskcache::apply_settings(&settings);

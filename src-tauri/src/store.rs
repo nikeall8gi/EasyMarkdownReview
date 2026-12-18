@@ -161,25 +161,80 @@ fn merge_recent(mine: &Value, theirs: Option<&Value>) -> Value {
     Value::Array(all)
 }
 
+/// 1 行に 1 語を書く設定（行ごとに合わせる）
+const LINE_MERGED: &[&str] = &["notation.dictionary"];
+
+/// 行ごとに合わせる：ほかのウィンドウの行（theirs）から、こちらで消した行を除き、こちらで足した行を後ろに足す
+fn merge_lines(base: &str, mine: &str, theirs: &str) -> String {
+    let b: std::collections::HashSet<&str> = base.lines().collect();
+    let m: std::collections::HashSet<&str> = mine.lines().collect();
+    let mut out: Vec<&str> = theirs.lines().filter(|l| m.contains(l) || !b.contains(l)).collect();
+    let have: std::collections::HashSet<&str> = out.iter().copied().collect();
+    let mut added = std::collections::HashSet::new();
+    for l in mine.lines() {
+        if !b.contains(l) && !have.contains(l) && added.insert(l) {
+            out.push(l);
+        }
+    }
+    out.join("\n")
+}
+
+/// 3 者で合わせる（base＝こちらが前に読んだ値、mine＝こちらの今の値、theirs＝保存されている値）。
+/// こちらで変えていない所はほかのウィンドウの値、両方で変えた所はこちらの値。None は項目が無いこと
+fn merge3(path: &str, base: Option<&Value>, mine: Option<&Value>, theirs: Option<&Value>) -> Option<Value> {
+    if mine == base {
+        return theirs.cloned();
+    }
+    if theirs == base || theirs == mine {
+        return mine.cloned();
+    }
+    match (base, mine, theirs) {
+        (Some(Value::Object(b)), Some(Value::Object(m)), Some(Value::Object(t))) => {
+            let mut out = Map::new();
+            let keys: std::collections::BTreeSet<&String> = b.keys().chain(m.keys()).chain(t.keys()).collect();
+            for k in keys {
+                if let Some(v) = merge3(&format!("{path}.{k}"), b.get(k), m.get(k), t.get(k)) {
+                    out.insert(k.clone(), v);
+                }
+            }
+            Some(Value::Object(out))
+        }
+        (Some(Value::String(b)), Some(Value::String(m)), Some(Value::String(t))) if LINE_MERGED.contains(&path) => {
+            Some(Value::String(merge_lines(b, m, t)))
+        }
+        _ => mine.cloned(),
+    }
+}
+
 /// 設定のうち、このウィンドウで変えた項目（patch）だけを、保存されている設定に当てる。
-/// ほかのウィンドウで変えた項目は消さない
-pub fn apply_settings_patch(saved: &mut Value, patch: &Map<String, Value>) {
+/// ほかのウィンドウで変えた項目は消さない。base（変える前にこちらが読んだ値）があれば、項目の中まで 3 者で合わせる
+/// （表記の辞書は行ごと、列の幅・拡張子の割り当ては中の項目ごと）
+pub fn apply_settings_patch(saved: &mut Value, patch: &Map<String, Value>, base: Option<&Map<String, Value>>) {
     let Some(obj) = saved.as_object_mut() else { return };
     for (k, v) in patch {
-        let v = if k == "recent" { merge_recent(v, obj.get("recent")) } else { v.clone() };
+        let v = if k == "recent" {
+            merge_recent(v, obj.get("recent"))
+        } else if let Some(b) = base.and_then(|b| b.get(k)) {
+            match merge3(k, Some(b), Some(v), obj.get(k)) {
+                Some(v) => v,
+                None => continue,
+            }
+        } else {
+            v.clone()
+        };
         obj.insert(k.clone(), v);
     }
 }
 
 /// 設定の項目のうち、変えたものだけを保存する。保存後の設定（ほかのウィンドウの変更も入る）を返す
-pub fn update_settings(patch: &Map<String, Value>) -> Result<Value, String> {
-    update_settings_at(&paths::settings_file(), &paths::data_dir(), patch)
+pub fn update_settings(patch: &Map<String, Value>, base: Option<&Map<String, Value>>) -> Result<Value, String> {
+    update_settings_at(&paths::settings_file(), &paths::data_dir(), patch, base)
 }
 
-fn update_settings_at(file: &Path, dir: &Path, patch: &Map<String, Value>) -> Result<Value, String> {
+fn update_settings_at(file: &Path, dir: &Path, patch: &Map<String, Value>, base: Option<&Map<String, Value>>) -> Result<Value, String> {
     let _lock = lock_store_in(dir);
     let mut v = load_json_checked(file)?;
-    apply_settings_patch(&mut v, patch);
+    apply_settings_patch(&mut v, patch, base);
     save_json(file, &v)?;
     Ok(v)
 }
@@ -352,12 +407,53 @@ mod tests {
         save_json(&f, &json!({"editMode": true, "gitlabUrl": "https://b", "recent": [{"kind": "preview", "paths": ["B"], "at": 2}]})).unwrap();
         // A が言語と最近使ったファイルだけを変える
         let patch = json!({"language": "en", "recent": [{"kind": "preview", "paths": ["A"], "at": 3}, {"kind": "preview", "paths": ["B"], "at": 1}]});
-        let v = update_settings_at(&f, &dir, patch.as_object().unwrap()).unwrap();
+        let v = update_settings_at(&f, &dir, patch.as_object().unwrap(), None).unwrap();
         assert_eq!(v["editMode"], json!(true));
         assert_eq!(v["gitlabUrl"], json!("https://b"));
         assert_eq!(v["language"], json!("en"));
         assert_eq!(v["recent"], json!([{"kind": "preview", "paths": ["A"], "at": 3}, {"kind": "preview", "paths": ["B"], "at": 2}]));
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn settings_merge_inside_items() {
+        // A が辞書に語を足し、列の幅を 1 つ変えたあと、B が表記チェックの別の設定と辞書・列の幅を変える
+        let base = json!({
+            "notation": {"variants": true, "dictionary": "誤1,正1\n誤2,正2"},
+            "colWidths": {"a": 10, "b": 20},
+            "syntaxMap": {"x": "X", "y": "Y"}
+        });
+        let mut saved = json!({
+            "notation": {"variants": true, "dictionary": "誤1,正1\n誤2,正2\nA語,A正"},
+            "colWidths": {"a": 11, "b": 20},
+            "syntaxMap": {"x": "X", "y": "Y", "z": "Z"}
+        });
+        let patch = json!({
+            "notation": {"variants": false, "dictionary": "誤2,正2\nB語,B正"},
+            "colWidths": {"a": 10, "b": 25},
+            "syntaxMap": {"x": "X"}
+        });
+        apply_settings_patch(&mut saved, patch.as_object().unwrap(), base.as_object());
+        assert_eq!(saved["notation"]["variants"], json!(false));
+        // A の足した語は残り、B が消した語は消え、B が足した語は後ろに付く
+        assert_eq!(saved["notation"]["dictionary"], json!("誤2,正2\nA語,A正\nB語,B正"));
+        assert_eq!(saved["colWidths"], json!({"a": 11, "b": 25}));
+        // B は y を消した。A が足した z は残る
+        assert_eq!(saved["syntaxMap"], json!({"x": "X", "z": "Z"}));
+    }
+
+    #[test]
+    fn settings_merge_conflict_takes_mine() {
+        let base = json!({"notation": {"sentenceLength": 100}, "categories": [{"id": "a"}]});
+        let mut saved = json!({"notation": {"sentenceLength": 80}, "categories": [{"id": "b"}]});
+        let patch = json!({"notation": {"sentenceLength": 120}, "categories": [{"id": "c"}]});
+        apply_settings_patch(&mut saved, patch.as_object().unwrap(), base.as_object());
+        assert_eq!(saved["notation"]["sentenceLength"], json!(120));
+        assert_eq!(saved["categories"], json!([{"id": "c"}]));
+        // base が無ければ、これまでどおり項目ごとに置き換える
+        let mut saved = json!({"notation": {"a": 1, "b": 1}});
+        apply_settings_patch(&mut saved, json!({"notation": {"a": 2}}).as_object().unwrap(), None);
+        assert_eq!(saved["notation"], json!({"a": 2}));
     }
 
     #[test]
@@ -402,7 +498,7 @@ mod tests {
         let f = dir.join("settings.json");
         fs::create_dir_all(&f).unwrap();
         assert!(load_json_checked(&f).is_err());
-        assert!(update_settings_at(&f, &dir, json!({"language": "en"}).as_object().unwrap()).is_err());
+        assert!(update_settings_at(&f, &dir, json!({"language": "en"}).as_object().unwrap(), None).is_err());
         assert!(f.is_dir());
         fs::remove_dir_all(&dir).ok();
     }
@@ -422,7 +518,7 @@ mod tests {
         {
             let _s = fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap();
             let _r = fs::OpenOptions::new().read(true).share_mode(0).open(&rf).unwrap();
-            assert!(update_settings_at(&f, &dir, json!({"language": "en"}).as_object().unwrap()).is_err());
+            assert!(update_settings_at(&f, &dir, json!({"language": "en"}).as_object().unwrap(), None).is_err());
             assert!(merge_review_in(&dir, &dir, key, vec![json!({"id": "2", "body": "B"})], vec![]).is_err());
         }
         // 開放後は、元の内容が残ったまま

@@ -2111,6 +2111,7 @@
     "{text}（ほか {n} 件）": "{text} (+{n} more)",
     "行のコミットを調べています": "Finding the commit of each line",
     "範囲のコミットが多すぎる": "Too many commits in the range",
+    "歴史が大きすぎてコミットメッセージを出せない": "The history is too large to show commit messages",
     "ファイルを変えたコミットが多すぎる": "Too many commits changed the file",
     "Git で行のコミットを読めない": "Git can't read the commit of each line",
     "ファイルを最後に変えたコミット（分岐点から後）・緑の丸：左右の件名を先読み済み": "Last commit that changed the file (after the branch point). Green dot: titles for both sides preloaded",

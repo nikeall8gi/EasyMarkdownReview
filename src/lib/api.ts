@@ -84,7 +84,7 @@ export const api = {
   readGlossary: (path: string) => invoke<string>('read_glossary', { path }),
   loadSettings: () => invoke<Record<string, unknown>>('load_settings'),
   /** 変えた項目だけを保存する（ほかのウィンドウで変えた項目は消さない）。保存後の設定を返す */
-  updateSettings: (patch: Record<string, unknown>) => invoke<Record<string, unknown>>('update_settings', { patch }),
+  updateSettings: (patch: Record<string, unknown>, base?: Record<string, unknown>) => invoke<Record<string, unknown>>('update_settings', { patch, base }),
   /** 壊れていて読めなかった保存ファイルの知らせ */
   takeStoreWarnings: () => invoke<string[]>('take_store_warnings'),
   defaultUserName: () => invoke<string>('default_user_name'),
