@@ -649,13 +649,13 @@
         <div class="row">
           <SettingsArt name="mr-diff-end" />
           <div class="lbl">
-            <strong>{tl('最後の差分で Alt+↓')}</strong>
-            <span>{tl('MR のプレビューで、最後の差分から先へ進むときの動き')}</span>
+            <strong>{tl('端の差分で Alt+↓ / Alt+↑')}</strong>
+            <span>{tl('MR のプレビューで、最後の差分から先・最初の差分から前へ進むときの動き')}</span>
           </div>
           <div class="ctl">
-            <select class="select" bind:value={s.gitlabMrDiffEnd} onchange={saveNow} aria-label={tl('最後の差分で Alt+↓')}>
-              <option value="next">{tl('次のファイル（既定）')}</option>
-              <option value="top">{tl('最初の差分に戻る')}</option>
+            <select class="select" bind:value={s.gitlabMrDiffEnd} onchange={saveNow} aria-label={tl('端の差分で Alt+↓ / Alt+↑')}>
+              <option value="next">{tl('次・前のファイル（既定）')}</option>
+              <option value="top">{tl('同じファイルの反対の端に戻る')}</option>
             </select>
           </div>
         </div>

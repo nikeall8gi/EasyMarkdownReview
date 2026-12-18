@@ -317,6 +317,8 @@ export interface ViewController {
   current(): void;
   /** 最後の差分にいるか（差分が無いときも true。MR のプレビューで、次のファイルへ進むかを決める） */
   atEnd?(): boolean;
+  /** 最初の差分にいるか（差分が無いときも true。MR のプレビューで、前のファイルへ戻るかを決める） */
+  atStart?(): boolean;
   copyToRight?(advance: boolean): void;
   copyToLeft?(advance: boolean): void;
   find?(q: FindQuery, dir: 1 | -1): { index: number; total: number };

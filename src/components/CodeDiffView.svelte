@@ -31,7 +31,10 @@
     const v = mv?.b;
     if (!v) return;
     if (from) v.dispatch({ selection: { anchor: from === 'start' ? 0 : v.state.doc.length } });
-    (dir > 0 ? goToNextChunk : goToPreviousChunk)({ state: v.state, dispatch: (tr) => v.dispatch(tr) });
+    const went = (dir > 0 ? goToNextChunk : goToPreviousChunk)({ state: v.state, dispatch: (tr) => v.dispatch(tr) });
+    // 塊が 1 つだけで、カーソルがその中にあると動かない：最初・最後へのときは、その塊の始めを出す
+    const only = getChunks(v.state)?.chunks;
+    if (!went && from && only?.length === 1) v.dispatch({ selection: { anchor: only[0].fromB }, effects: EditorView.scrollIntoView(only[0].fromB, { y: 'center' }) });
     moved = true;
   }
   /** 最後の塊にいるか（塊が無いときも true） */
@@ -41,6 +44,13 @@
     if (!v || !list?.length) return true;
     return moved && v.state.selection.main.head >= list[list.length - 1].fromB;
   }
+  /** 最初の塊か、それより前にいるか（塊が無いときも true。前の差分へ移ると最後の塊へ回ってしまう位置） */
+  function atStart(): boolean {
+    const v = mv?.b;
+    const list = v ? getChunks(v.state)?.chunks : null;
+    if (!v || !list?.length) return true;
+    return v.state.selection.main.head <= list[0].toB;
+  }
   onMount(() =>
     register?.({
       next: () => jump(1),
@@ -49,6 +59,7 @@
       last: () => jump(-1, 'end'),
       current: () => mv?.b.dispatch({ effects: EditorView.scrollIntoView(mv.b.state.selection.main.head, { y: 'center' }) }),
       atEnd,
+      atStart,
     }),
   );
 
