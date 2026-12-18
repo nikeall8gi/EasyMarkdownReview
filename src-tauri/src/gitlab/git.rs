@@ -1045,19 +1045,61 @@ fn listing<'m>(t: &mut Trees, lists: &'m mut HashMap<String, Vec<Entry>>, spec: 
     Ok(&lists[spec])
 }
 
-/// ids のうち、手元に中身が無いもの（並びはそのまま）。
-/// 手元にある中身の一覧と突き合わせる（無い中身を 1 つずつ聞くと、古い Git は取りに行こうとして止まるため。GitLab へは取りに行かない）
+/// ids のうち、手元に中身が無いもの（並びはそのまま）。GitLab へは取りに行かない。
+/// ids だけを聞く（保存先の全部を並べると、大きなリポジトリでは数秒かかる）。
+/// 保存先にそのまま聞くと、古い Git（2.45 より前）は無い中身を 1 つずつ取りに行こうとするので、
+/// 取りに行く設定の無い空の保存先（probe）から、保存先の中身を参照先として見て聞く
 fn absent(git: &Path, dir: &Path, ids: &[String]) -> Result<Vec<String>, GitError> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let out = local(git, dir, &["cat-file", "--batch-all-objects", "--unordered", "--batch-check=%(objecttype) %(objectname)"]).map_err(|e| {
+    let fail = |e: String| {
         crate::applog::error("Git の中身の確認", &e);
         unusable("Git で中身を確かめられない")
-    })?;
-    let text = String::from_utf8_lossy(&out);
+    };
+    let probe = probe_dir(git).map_err(fail)?;
+    let mut c = command(git, &probe, &local_config());
+    c.env("GIT_NO_LAZY_FETCH", "1").env("GIT_ALTERNATE_OBJECT_DIRECTORIES", dir.join("objects"));
+    c.args(["cat-file", "--batch-check=%(objecttype) %(objectname)"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut run = Running::spawn(c).map_err(|e| fail(e.to_string()))?;
+    let (Some(mut stdin), Some(mut out), Some(mut err)) = (run.child.stdin.take(), run.child.stdout.take(), run.child.stderr.take()) else {
+        return Err(fail("Git を起動できない".into()));
+    };
+    // 書き込みと読み出しを同時に（ID が多いと、片方ずつでは Git の出力が詰まって止まる）
+    let input: String = ids.iter().map(|i| format!("{}\n", i)).collect();
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(input.as_bytes());
+    });
+    let errs = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = err.read_to_end(&mut b);
+        b
+    });
+    let mut text = String::new();
+    let _ = out.read_to_string(&mut text);
+    let _ = writer.join();
+    let errs = errs.join().unwrap_or_default();
+    let st = run.child.wait().map_err(|e| fail(e.to_string()))?;
+    if !st.success() {
+        return Err(fail(String::from_utf8_lossy(&errs).trim().to_string()));
+    }
     let have: HashSet<&str> = text.lines().filter_map(|l| l.strip_prefix("blob ")).map(str::trim).collect();
     Ok(ids.iter().filter(|i| !have.contains(i.as_str())).cloned().collect())
+}
+
+/// absent で使う、空の保存先（中身を持たず、取りに行く設定も無い）。保存先の一覧には出ない名前にする
+fn probe_dir(git: &Path) -> Result<PathBuf, String> {
+    static MAKING: Mutex<()> = Mutex::new(());
+    let dir = root().join("probe");
+    if dir.join("HEAD").is_file() {
+        return Ok(dir);
+    }
+    let _g = MAKING.lock().unwrap_or_else(|e| e.into_inner());
+    if !dir.join("HEAD").is_file() {
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        local(git, &dir, &["init", "-q", "--bare"])?;
+    }
+    Ok(dir)
 }
 
 /// すべてのブランチのコミット（新しい順に per 件ずつの page ページ目）と、続きがあるか。
