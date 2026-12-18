@@ -145,6 +145,14 @@ export const VARIANT_GROUPS: string[][] = [
   ['打ち合わせ', '打合せ', '打ち合せ'],
 ];
 
+/**
+ * 表記ゆれの語が、動詞として活用している所か（「取消して」の「取消し」、「取消す」の「取消」など）。
+ * 名詞の書き方（取消し・取消）と混ぜて数えると、「取消て」のような直し方を勧めてしまう
+ */
+export function verbUse(w: string, after: string): boolean {
+  return /[ぁ-ん]$/.test(w) ? /^(?:て|た|ま[すせし]|ながら|たい|つつ)/.test(after) : /^[さしすせそまみむめ]/.test(after);
+}
+
 const KATA = /[ァ-ヺー]/;
 const isKatakanaWord = (w: string) => /^[ァ-ヺー]+$/.test(w);
 
@@ -679,20 +687,29 @@ export function checkNotation(text: string, opt: NotationOptions, glossary: Term
       // 長い書き方から探して、短い書き方が長い書き方の一部として数えられないようにする
       const mine: [number, number][] = [];
       const inMine = (p: number, n: number) => mine.some(([a, l]) => p < a + l && a < p + n);
-      const found = new Map<string, number[]>();
+      // 名詞として使っている所（''）と、動詞として活用している所（'v:' ＋ 送り仮名の最後の字）を分けて数える。
+      // 動詞は送り仮名が同じ書き方どうしだけで比べる（取り消して ⇔ 取消して。取消して → 取消て、にはしない）
+      const classes = new Map<string, Map<string, number[]>>();
       for (const w of [...group].sort((a, b) => b.length - a.length)) {
         if (!doc.text.includes(w)) continue;
         const at = findWord(doc, w).filter((p) => doc.free(p, w.length) && !inMine(p, w.length));
-        for (const p of at) mine.push([p, w.length]);
-        if (at.length) found.set(w, at);
+        for (const p of at) {
+          mine.push([p, w.length]);
+          const c = verbUse(w, doc.text.slice(p + w.length, p + w.length + 3)) ? `v:${w.slice(-1)}` : '';
+          let found = classes.get(c);
+          if (!found) classes.set(c, (found = new Map()));
+          found.set(w, [...(found.get(w) ?? []), p]);
+        }
       }
-      if (found.size < 2) continue;
-      // 多い方に揃える（同数なら表の先頭の書き方）
-      const best = [...found.entries()].sort((a, b) => b[1].length - a[1].length || group.indexOf(a[0]) - group.indexOf(b[0]))[0][0];
-      for (const [w, at] of found) {
-        if (w === best) continue;
-        for (const p of at) doc.take(p, w.length);
-        out.push({ key: `variant:${w}`, kind: 'variant', text: w, suggestion: best, majorityCount: found.get(best)!.length, hits: at.map((p) => doc.hit(p, w.length, best)) });
+      for (const [c, found] of classes) {
+        if (found.size < 2) continue;
+        // 多い方に揃える（同数なら表の先頭の書き方）
+        const best = [...found.entries()].sort((a, b) => b[1].length - a[1].length || group.indexOf(a[0]) - group.indexOf(b[0]))[0][0];
+        for (const [w, at] of found) {
+          if (w === best) continue;
+          for (const p of at) doc.take(p, w.length);
+          out.push({ key: `variant:${w}${c ? `:${c}` : ''}`, kind: 'variant', text: w, suggestion: best, majorityCount: found.get(best)!.length, hits: at.map((p) => doc.hit(p, w.length, best)) });
+        }
       }
     }
   }

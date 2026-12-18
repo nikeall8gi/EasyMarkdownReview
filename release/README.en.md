@@ -547,6 +547,10 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 
 ## 18. Changelog
 
+### 1.22.8 (December 2026)
+
+- The notation check no longer suggests changing 「取消して」 to 「取消て」. Words used as verbs are only compared with spellings that have the same okurigana (such as 「取り消して」 and 「取消して」)
+
 ### 1.22.7 (December 2026)
 
 - With two windows open, settings changed in one window now take effect in the other when you bring it to the front
