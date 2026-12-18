@@ -31,6 +31,8 @@
   import { app, isDocTab, tabDirty } from '../lib/state/app.svelte';
   import { DEFAULT_FONTS } from '../lib/settings';
   import { i18n, tl } from '../lib/i18n.svelte';
+  import { gitLensItems } from '../lib/commitNotes';
+  import { clearMermaidCache } from '../lib/mermaid/engine';
   import Icon from './Icon.svelte';
 
   let { actions }: { actions: MenuActions } = $props();
@@ -80,7 +82,18 @@
     return 'preview';
   }
 
-  const toggle = (k: 'showWhitespace' | 'showEol' | 'inlineDiff' | 'showLineNumbers' | 'wordWrap' | 'showMenuBar' | 'showToolbar' | 'showStatusBar' | 'showTabBar' | 'showLocationPane' | 'ignoreCase' | 'ignoreBlankLines') =>
+  function setTheme(v: 'light' | 'dark' | 'system') {
+    app.update('theme', v);
+    app.update('themeChosen', true);
+  }
+
+  /** Mermaid の設定を変えたら、描いた図を描き直す（設定画面と同じ） */
+  function setMermaid<K extends 'mermaidAutoFix' | 'mermaidLook'>(k: K, v: (typeof s)[K]) {
+    app.update(k, v);
+    clearMermaidCache();
+  }
+
+  const toggle = (k: 'showWhitespace' | 'showEol' | 'inlineDiff' | 'markdownBreaks' | 'insUnderline' | 'showLineNumbers' | 'wordWrap' | 'showMenuBar' | 'showToolbar' | 'showStatusBar' | 'showTabBar' | 'showLocationPane' | 'ignoreCase' | 'ignoreBlankLines') =>
     app.update(k, !app.settings[k]);
 
   const menus = $derived.by((): { title: string; key: string; items: MItem[] }[] => {
@@ -173,6 +186,16 @@
             ],
           },
           {
+            label: tl('テーマ'),
+            children: (
+              [
+                ['light', tl('ライト')],
+                ['dark', tl('ダーク')],
+                ['system', tl('Windows と同じ')],
+              ] as const
+            ).map(([v, label]) => ({ label, checked: s.theme === v, action: () => setTheme(v) })),
+          },
+          {
             label: tl('拡大／縮小'),
             children: [
               { label: tl('拡大'), shortcut: 'Ctrl+=', action: () => app.zoom(zoomTarget(), 10) },
@@ -211,6 +234,19 @@
           { label: tl('行内差異を表示'), checked: s.inlineDiff, action: () => toggle('inlineDiff') },
           { label: tl('行番号を表示'), checked: s.showLineNumbers, action: () => toggle('showLineNumbers') },
           { label: tl('行を右端で折り返す'), checked: s.wordWrap, action: () => toggle('wordWrap') },
+          { label: tl('改行をそのまま表示（プレビュー）'), checked: s.markdownBreaks, action: () => toggle('markdownBreaks') },
+          { label: tl('追加した文字の下線（プレビュー差分）'), checked: s.insUnderline, action: () => toggle('insUnderline') },
+          {
+            label: tl('Mermaid 図'),
+            children: [
+              { label: tl('構文を自動補正して表示'), checked: s.mermaidAutoFix, action: () => setMermaid('mermaidAutoFix', !s.mermaidAutoFix) },
+              { separator: true },
+              { label: 'classic', checked: s.mermaidLook === 'classic', action: () => setMermaid('mermaidLook', 'classic') },
+              { label: 'neo', checked: s.mermaidLook === 'neo', action: () => setMermaid('mermaidLook', 'neo') },
+              { separator: true },
+              { label: tl('Mermaid 図の設定…'), action: () => actions.openSettings('mermaid') },
+            ],
+          },
           { separator: true },
           { label: tl('プレビュー差分ペイン（下に表示）'), shortcut: 'Ctrl+J', checked: t?.kind === 'compare' && t.view !== 'text', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && app.toggleDiffPane(t) },
           { label: tl('テキスト比較のみ'), shortcut: 'Ctrl+1', checked: t?.kind === 'compare' && t.view === 'text', disabled: t?.kind !== 'compare', action: () => t?.kind === 'compare' && (t.view = 'text') },
@@ -264,6 +300,8 @@
             ],
           },
           { label: tl('追加を緑で表示（削除は赤）'), checked: s.diffColors === 'redgreen', action: () => app.update('diffColors', s.diffColors === 'redgreen' ? 'red' : 'redgreen') },
+          // GitLab の 2 つの版を比べているときの、コミットの件名（設定［GitLens］）
+          { label: 'GitLens', children: gitLensItems() },
           {
             label: 'patch',
             children: [

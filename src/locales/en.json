@@ -2141,6 +2141,11 @@
     "GitLab：並べ替え": "GitLab: Sorting",
     "見出しを押すとその列で並べ替え、もう一度で逆の順。番号は並べ替えても変わりません。": "Click a header to sort by that column, again for reverse. Numbers stay the same.",
     "GitLens の設定…": "GitLens settings…",
+    "Mermaid 図の設定…": "Mermaid settings…",
+    "改行をそのまま表示（プレビュー）": "Keep line breaks (preview)",
+    "追加した文字の下線（プレビュー差分）": "Underline added text (preview diff)",
+    "受け取り方の設定…": "Download settings…",
+    "Git で受け取る・同時に送る要求・先読み・キャッシュ": "Git download, parallel requests, prefetch, cache",
     "コミットの件名の出し方（設定［GitLens］）": "How commit subjects are shown (GitLens settings)"
   }
 }

@@ -1498,6 +1498,8 @@
       <div class="row">
         <button class="btn small" disabled={!urlInput.trim()} onclick={check}><Icon name="refresh" size={16} />{tl('接続確認')}</button>
         {#if checkMsg}<span class="okmsg"><Icon name="check" size={16} />{checkMsg}</span>{/if}
+        <span class="sp"></span>
+        <button class="btn subtle small" title={tl('Git で受け取る・同時に送る要求・先読み・キャッシュ')} onclick={() => app.openSettings('server')}><Icon name="database" size={16} />{tl('受け取り方の設定…')}</button>
       </div>
       <p class="note muted sec"><Icon name="shield" size={16} /><span>{tl('最初の通信の前に承認を求め、承認はアプリを閉じるまで有効です。文書の内容やコメントは送りません。')}</span></p>
     </section>

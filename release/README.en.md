@@ -153,6 +153,7 @@ Change these from the ［ツール］ (Tools) menu or ［設定］ (Settings) �
 - Whitespace (compare / ignore changes in whitespace / ignore all whitespace), ignore case, ignore blank lines
 - ［表示］ (View) → ［Diff コンテキスト］ (Diff context): fold identical lines and show only n lines around each difference
 - ［表示］ (View): show whitespace, line breaks, in-line differences and line numbers, and wrap long lines
+- ［表示］ (View) also switches the theme, line breaks and the underline of added text in the preview, and Mermaid (auto fix, classic / neo). ［ツール］ (Tools) → ［GitLens］ sets commit titles
 - Flashing of the changed spot (default: no flashing), and a color scheme that shows additions in green
 
 ### 3-way compare
@@ -553,7 +554,9 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 - In large repositories, titles took several seconds to show even for prefetched files. This is fixed
 - In code compares, when a title showed above lines added only on the right, the lines after it did not line up. This is fixed
 - Added **［GitLens］** at the top right of the MR preview. Commit messages, Git CodeLens, Inline Blame and the cursor line frame can be switched without opening the settings
-- ［比較オプション］ (Compare options) in the toolbar now has inline differences (changed characters) and ［GitLens］
+- ［比較オプション］ (Compare options) in the toolbar now has inline differences (changed characters) and ［GitLens］. In folder compare it also switches ignoring line ending (CRLF/LF) differences
+- ［表示］ (View) in the menu now has the theme, preview line breaks, the underline of added text and Mermaid, and ［ツール］ (Tools) has ［GitLens］, so they can be switched without opening the settings
+- ［接続設定］ (Connection settings) on the GitLab screen now has ［受け取り方の設定…］ (Download settings…)
 
 ### 1.22.8 (December 2026)
 
