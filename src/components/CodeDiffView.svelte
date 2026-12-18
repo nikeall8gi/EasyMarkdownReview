@@ -10,8 +10,8 @@
   import { highlightFor, initialLanguage, languageFor } from '../lib/editor/langFor';
   import { foldSame, refold } from '../lib/editor/foldSame';
   import { app, type ViewController } from '../lib/state/app.svelte';
-  import { commitLens, setLensOpts, setNotes } from '../lib/editor/commitLens';
-  import { lensOpts, type BlameNotes } from '../lib/commitNotes';
+  import { commitLens, commitLensOld, sendLens, sendNotes, setLensOpts } from '../lib/editor/commitLens';
+  import { lensOpts, type SideNotes } from '../lib/commitNotes';
   import { syncOtherCursor } from '../lib/editor/pairLine';
 
   interface Doc {
@@ -20,8 +20,8 @@
   }
   /** whole：変わっていない行も畳まずに全体を出す（畳むときの前後の行数は設定「Diff コンテキストの行数」） */
   /** register：差分の移動（Alt+↓ など）を受け付ける操作を親へ渡す */
-  /** notes：新しい側の行ごとのコミット（変わった塊の上とカーソルのある行に、コミットメッセージを出す） */
-  let { left, right, whole = false, register, notes = null }: { left: Doc; right: Doc; whole?: boolean; register?: (c: ViewController | null) => void; notes?: BlameNotes | null } = $props();
+  /** notes：左右の行ごとのコミット（変わった塊の上とカーソルのある行に、コミットメッセージを出す。左は塊の上だけ） */
+  let { left, right, whole = false, register, notes = null }: { left: Doc; right: Doc; whole?: boolean; register?: (c: ViewController | null) => void; notes?: SideNotes | null } = $props();
 
   /** 新しい側（右）で、次・前の差分へカーソルを移して画面に出す */
   function jump(dir: 1 | -1, from?: 'start' | 'end') {
@@ -49,7 +49,8 @@
   function exts(path: string, side: 'a' | 'b') {
     const lang = initialLanguage(path, app.settings.syntaxMap);
     return [
-      side === 'b' ? commitLens(lensOpts()) : [],
+      // コミットメッセージ：左にも変わった塊の上の見出しを出す（左右で行がずれない）
+      side === 'b' ? commitLens(lensOpts()) : commitLensOld(() => mv?.b.state, lensOpts()),
       lineNumbers(),
       // カーソルのある行（テキスト比較と同じく、行と行番号の背景を変える）
       highlightActiveLineGutter(),
@@ -81,7 +82,7 @@
       gutter: true,
     });
     const built = mv;
-    if (notes) built.b.dispatch({ effects: setNotes.of(notes) });
+    if (notes) sendNotes(built, notes);
     // 同じ行を畳む。前後に残す行数は、テキスト比較と同じく設定「Diff コンテキストの行数」（0 なら変わった行だけ）
     if (!whole) {
       refold(built.a, app.settings.diffContext, () => built.b);
@@ -106,12 +107,12 @@
   // コミットメッセージは、中身を作り直さずに差し替える
   $effect(() => {
     const n = notes;
-    untrack(() => mv?.b.dispatch({ effects: setNotes.of(n) }));
+    untrack(() => sendNotes(mv, n));
   });
   // 設定［GitLens］の切り替え
   $effect(() => {
     const o = lensOpts();
-    untrack(() => mv?.b.dispatch({ effects: setLensOpts.of(o) }));
+    untrack(() => sendLens(mv, setLensOpts.of(o)));
   });
 
   onDestroy(() => {

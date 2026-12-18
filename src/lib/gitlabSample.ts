@@ -174,3 +174,9 @@ export function sampleMrBlame(md: boolean, newFile: boolean): { commits: GitLabC
   if (newFile) return { commits, lines: md ? [1, 1, 0] : [1, 0, 1] };
   return { commits, lines: md ? [-1, -1, 0] : [1, 0, -1] };
 }
+
+/** ツアー用：プレビューの見本の、古い側の行ごとのコミット（範囲より前のコミット） */
+export function sampleMrBlameOld(): { commits: GitLabCommit[]; lines: number[] } {
+  const commits = [SAMPLE_COMMITS[SAMPLE_COMMITS.length - 1]];
+  return { commits, lines: [0, 0, 0] };
+}

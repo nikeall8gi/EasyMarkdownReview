@@ -35,8 +35,8 @@
   import PreviewPane, { type DocInput } from './PreviewPane.svelte';
   import CodeDiffView from './CodeDiffView.svelte';
   import { i18n, tl } from '../lib/i18n.svelte';
-  import { blameNotes, noteText, noteTitle, notesOn, rangeNotes, rememberRange, type BlameNotes, type RangeNotes } from '../lib/commitNotes';
-  import { sampleMrBlame, sampleMrNotes } from '../lib/gitlabSample';
+  import { loadSideNotes, noteText, noteTitle, notesOn, rangeNotes, rememberRange, type RangeNotes, type SideNotes } from '../lib/commitNotes';
+  import { sampleMrBlame, sampleMrBlameOld, sampleMrNotes } from '../lib/gitlabSample';
 
   let { tab }: { tab: GitLabTab } = $props();
 
@@ -1045,19 +1045,29 @@
     }, 350);
   }
 
-  /** プレビューの、新しい側の行ごとのコミット（↑↓ で次々に選んだときは、止まった行だけ求める） */
-  let prevNotes = $state<{ key: string; notes: BlameNotes } | null>(null);
+  /** プレビューの、左右の行ごとのコミット（↑↓ で次々に選んだときは、止まった行だけ求める） */
+  let prevNotes = $state<{ key: string; notes: SideNotes } | null>(null);
   let notesTimer: ReturnType<typeof setTimeout> | undefined;
   function loadPrevNotes(c: GitLabMrChange, mr: NonNullable<GitLabTab['mr']>, key: string) {
     clearTimeout(notesTimer);
     if (prevNotes?.key !== key) prevNotes = null;
     if (c.deletedFile || !notesOn() || isBinaryPath(c.newPath)) return;
-    if (tab.demo) return void (prevNotes = { key, notes: sampleMrBlame(isMd(c.newPath), c.newFile) });
-    notesTimer = setTimeout(async () => {
-      const n = await blameNotes({ project: tab.project, from: mr.baseSha, to: mr.headSha }, c.newPath, c.renamedFile ? c.oldPath : null);
-      if (n && mrPrev?.key === key) prevNotes = { key, notes: n };
+    if (tab.demo) return void (prevNotes = { key, notes: { b: sampleMrBlame(isMd(c.newPath), c.newFile), a: c.newFile ? null : sampleMrBlameOld() } });
+    notesTimer = setTimeout(() => {
+      loadSideNotes({ project: tab.project, from: mr.baseSha, to: mr.headSha }, c.newPath, c.oldPath, c.newFile, (n) => {
+        if (mrPrev?.key === key) prevNotes = { key, notes: n };
+      });
     }, 400);
   }
+  // 設定［GitLens］のさかのぼる数を変えたら、表示中のファイルの左右を求め直す
+  $effect(() => {
+    void app.settings.gitOldDepth;
+    void app.settings.gitCodeLens;
+    untrack(() => {
+      const c = prevChange;
+      if (c && tab.mr && mrPrev) loadPrevNotes(c, tab.mr, mrPrev.key);
+    });
+  });
   const prevNoteList = $derived(prevNotes && prevNotes.key === mrPrev?.key ? prevNotes.notes : null);
 
   const prevKey = (c: GitLabMrChange, mr: NonNullable<GitLabTab['mr']>) => `${tab.project}|${c.newFile ? NULL_SHA : mr.baseSha}|${c.oldPath}|${c.deletedFile ? NULL_SHA : mr.headSha}|${c.newPath}`;

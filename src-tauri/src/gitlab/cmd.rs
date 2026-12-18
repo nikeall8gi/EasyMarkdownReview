@@ -277,6 +277,12 @@ pub async fn gitlab_blame(app: AppHandle, project: String, from: String, to: Str
     run(app, "gitlab_blame", move |c| c.blame(&project, &from, &to, &path, old_path.as_deref())).await
 }
 
+/// from の版のファイルの、行ごとの「from から過去 depth コミットの中で最後に変えたコミット」。Git が使えなければ null
+#[tauri::command]
+pub async fn gitlab_blame_old(app: AppHandle, project: String, from: String, path: String, depth: usize) -> Result<Option<super::git::Blame>, String> {
+    run(app, "gitlab_blame_old", move |c| c.blame_old(&project, &from, &path, depth)).await
+}
+
 #[tauri::command]
 pub async fn gitlab_read_file(app: AppHandle, project: String, sha: String, path: String) -> Result<TextDoc, String> {
     run(app, "gitlab_read_file", move |c| c.read_file(&project, &sha, &path)).await

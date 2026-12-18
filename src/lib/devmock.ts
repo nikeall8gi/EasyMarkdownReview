@@ -222,6 +222,9 @@ function glCount(cmd: string, a: Record<string, unknown>): number {
     case 'gitlab_blame':
       // 範囲の中の版の中身を、まとめて 1 回で受け取る
       return once(`blame|${a.from}|${a.to}|${a.path}`);
+    case 'gitlab_blame_old':
+      // 過去 256 コミットの歴史（初回だけ）と、その中の版の中身
+      return once(`blameold|${a.from}|${a.path}`);
     case 'gitlab_prefetch_files':
       // 進み具合は中で模擬する
       return 0;
@@ -264,7 +267,7 @@ function manyChanges(n: number) {
   });
 }
 async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unknown> {
-  const net = ['gitlab_check', 'gitlab_projects', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_read_files', 'gitlab_prefetch_files', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_open_mr', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login', 'gitlab_range_log', 'gitlab_blame'];
+  const net = ['gitlab_check', 'gitlab_projects', 'gitlab_project', 'gitlab_branches', 'gitlab_tree', 'gitlab_resolve', 'gitlab_file_commits', 'gitlab_all_commits', 'gitlab_read_file', 'gitlab_read_files', 'gitlab_prefetch_files', 'gitlab_merge_requests', 'gitlab_merge_request', 'gitlab_mr_discussions', 'gitlab_open_mr', 'gitlab_compare_folders', 'gitlab_folder_files', 'gitlab_files', 'gitlab_login', 'gitlab_range_log', 'gitlab_blame', 'gitlab_blame_old'];
   if (net.includes(cmd)) {
     if (!glStatus().configured) throw new Error('GitLab の URL を設定してください');
     if (cmd !== 'gitlab_login' && !glToken && !glLogin) throw new Error('GitLab にログインしていません（GitLab 画面の「接続設定」で、アクセストークンを保存するか ID・パスワードでログインしてください）');
@@ -443,6 +446,18 @@ async function mockGitLab(cmd: string, a: Record<string, unknown>): Promise<unkn
         return changed ? k % 2 : -1;
       });
       return { commits: mine, lines };
+    }
+    case 'gitlab_blame_old': {
+      if (new URLSearchParams(location.search).has('nogit')) return null;
+      // 古い版の行を、範囲より前の 2 つのコミットが交互に変えたことにする（3 行に 1 行は 256 コミットより前で、出さない）
+      const olds = [
+        { ...commits[0], id: 'd'.repeat(40), shortId: 'dddddddd', title: '承認期間を 3 営業日に決める', authorName: '高橋 次郎', committedDate: '2026-10-14T11:05:00+09:00' },
+        { ...commits[0], id: 'e'.repeat(40), shortId: 'eeeeeeee', title: '要件定義書の初版', authorName: '佐藤 花子', committedDate: '2026-09-01T09:30:00+09:00' },
+      ];
+      const lines = glText(String(a.from), String(a.path))
+        .split('\n')
+        .map((_, i) => (i % 3 === 2 ? -1 : i % 2));
+      return { commits: olds, lines };
     }
     case 'gitlab_open_mr':
       // 開発用：ブラウザーは開かず、開く URL を知らせるだけ

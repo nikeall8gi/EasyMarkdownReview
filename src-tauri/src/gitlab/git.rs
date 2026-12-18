@@ -1246,14 +1246,80 @@ pub fn blame(q: &Request, from: &str, to: &str, path: &str, old_path: Option<&st
         if let Some(o) = old_path.filter(|o| *o != path && !o.is_empty()) {
             paths.push(o);
         }
+        blame_in(c, q, to, &range, false, &paths)
+    })
+}
+
+/// 古い側（左）の blame で見てよい深さの上限（設定［GitLens］の「左の件名をさかのぼる数」）
+pub const OLD_DEPTH_MAX: usize = 4096;
+
+/// from の版のファイル path の、行ごとの「from から過去 depth コミット（既定 256）の中で最後に変えたコミット」。
+/// それより前からある行は -1。歴史は from から depth コミット分だけを受け取り（前に受け取っていれば通信しない）、
+/// 中身はその中でこのファイルを変えた版だけを、まとめて 1 回で受け取る
+pub fn blame_old(q: &Request, from: &str, path: &str, depth: usize) -> Result<Blame, GitError> {
+    let depth = depth.clamp(1, OLD_DEPTH_MAX);
+    with_repo(q, &[from], |c| {
+        let (range, root) = ensure_old(c, q, from, depth)?;
+        blame_in(c, q, from, &range, root, &[path])
+    })
+}
+
+/// from から過去 depth コミットの blame の範囲と、最初のコミットまで届いているか（--root を付けるか）。
+/// 歴史が足りなければ None
+fn old_window(c: &Ctx, from: &str, depth: usize) -> Option<(String, bool)> {
+    // 最初の親をたどって depth 個さかのぼったコミット（from が 0 個目）。それ（とそれより前）は範囲の外
+    let edge = format!("{}~{}^{{commit}}", from, depth);
+    if let Ok(out) = local(c.git, c.dir, &["rev-parse", "--verify", "-q", &edge]) {
+        let x = String::from_utf8_lossy(&out).trim().to_string();
+        if is_full_sha(&x) {
+            return Some((format!("{}..{}", x, from), false));
+        }
+    }
+    // 届かない：歴史が短く最初のコミットまである（途中で切れていない）なら、最初のコミットも範囲に入れる
+    let shallow = shallow_set(c.dir);
+    let list = local(c.git, c.dir, &["rev-list", from]).ok()?;
+    if String::from_utf8_lossy(&list).lines().any(|l| shallow.contains(l.trim())) {
+        return None;
+    }
+    Some((from.to_string(), true))
+}
+
+/// from の歴史を過去 depth コミットまで受け取り（フォルダの一覧も。中身は受け取らない）、blame の範囲を返す
+fn ensure_old(c: &Ctx, q: &Request, from: &str, depth: usize) -> Result<(String, bool), GitError> {
+    if let Some(w) = old_window(c, from, depth) {
+        return Ok(w);
+    }
+    {
+        let _w = c.write(q.cancelled)?;
+        // 待っている間に、ほかの操作が受け取っていれば受け取らない
+        if let Some(w) = old_window(c, from, depth) {
+            return Ok(w);
+        }
+        (q.progress)(None);
+        let args: Vec<String> = vec!["--filter=blob:none".into(), format!("--depth={}", depth + 1), "origin".into(), format!("+{}:refs/emr/{}", from, from)];
+        fetch(c.git, c.dir, q, &[], &args)?;
+    }
+    if (q.cancelled)() {
+        return Err(GitError::Cancelled);
+    }
+    // それでも途中で切れている（枝分かれの先が深い）ときは、切れた所を範囲の端とみなす（--root を付けない）
+    Ok(old_window(c, from, depth).unwrap_or_else(|| (from.to_string(), false)))
+}
+
+/// tip の版のファイル paths[0] の、行ごとの「range の中で最後に変えたコミット」。
+/// range の中でこのファイルを変えた版の中身だけを、まとめて 1 回で受け取ってから、PC の中で git blame を動かす。
+/// paths[1]：範囲の中で名前が変わったときの、変更前の名前。root：最初のコミットも範囲に入れる
+fn blame_in(c: &Ctx, q: &Request, tip: &str, range: &str, root: bool, paths: &[&str]) -> Result<Blame, GitError> {
+    let path = paths[0];
+    {
         // このファイルを変えたコミットと、その親（変更前）の版
-        let mut args = vec!["log", "--full-history", "--no-renames", "--format=%H %P", range.as_str(), "--"];
+        let mut args = vec!["log", "--full-history", "--no-renames", "--format=%H %P", range, "--"];
         args.extend(paths.iter().copied());
         let out = local(c.git, c.dir, &args).map_err(|e| {
             crate::applog::error("Git でのファイルのコミット", &e);
             GitError::Failed("Git でコミットを読めない".into())
         })?;
-        let mut shas: Vec<String> = vec![to.to_string()];
+        let mut shas: Vec<String> = vec![tip.to_string()];
         let mut edges: Vec<(String, Vec<String>)> = Vec::new();
         for l in String::from_utf8_lossy(&out).lines() {
             let mut it = l.split_whitespace().filter(|s| is_full_sha(s)).map(String::from);
@@ -1269,7 +1335,7 @@ pub fn blame(q: &Request, from: &str, to: &str, path: &str, old_path: Option<&st
         let mut has: HashMap<&str, bool> = HashMap::new();
         for sha in &shas {
             let mut any = false;
-            for p in &paths {
+            for p in paths {
                 if let Some(id) = c.blob_id(sha, p)? {
                     ids.push(id);
                     any = true;
@@ -1314,7 +1380,12 @@ pub fn blame(q: &Request, from: &str, to: &str, path: &str, old_path: Option<&st
             return Err(GitError::Cancelled);
         }
         // 足りない中身があっても取りに行かない（local は通信を止めてある）。名前の変更は、ファイルごと移したときだけたどる
-        let out = local(c.git, c.dir, &["blame", "--porcelain", &range, "--", path]).map_err(|e| {
+        let mut args = vec!["blame", "--porcelain"];
+        if root {
+            args.push("--root");
+        }
+        args.extend([range, "--", path]);
+        let out = local(c.git, c.dir, &args).map_err(|e| {
             crate::applog::error("Git での blame", &e);
             GitError::Failed("Git で行のコミットを読めない".into())
         })?;
@@ -1332,7 +1403,7 @@ pub fn blame(q: &Request, from: &str, to: &str, path: &str, old_path: Option<&st
             b.commits = shas.iter().map(|s| got.get(s).cloned().unwrap_or_else(|| Commit { id: s.clone(), short_id: s[..8].to_string(), ..Default::default() })).collect();
         }
         Ok(b)
-    })
+    }
 }
 
 /// `git blame --porcelain` の出力を読む。返すのは、出てきたコミット（範囲の手前＝boundary は除く）と、

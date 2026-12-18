@@ -47,7 +47,7 @@
   import Icon from './Icon.svelte';
   import { dragSplitX } from '../lib/splitDrag';
   import { i18n, tl } from '../lib/i18n.svelte';
-  import { blockText, commitsOfLines, noteTitle, type BlameNotes } from '../lib/commitNotes';
+  import { blockText, commitsOfLines, noteTitle, type BlameNotes, type SideNotes } from '../lib/commitNotes';
 
   interface Props {
     /** new：新のみ（新しい文書だけを表示し、変わった字句に印を付ける。消えた文字は出さない） */
@@ -76,8 +76,8 @@
     onSplit?: (ratio: number) => void;
     /** ［横いっぱい］を切り替えたとき。省略時はボタンを出さない */
     onWide?: (wide: boolean) => void;
-    /** 新しい側の行ごとのコミット（変わったブロックの上に、コミットメッセージを出す） */
-    notes?: BlameNotes | null;
+    /** 左右の行ごとのコミット（変わったブロックの上に、コミットメッセージを出す。左は並べたときだけ） */
+    notes?: SideNotes | null;
   }
 
   let {
@@ -731,18 +731,27 @@
   function applyNotes() {
     if (!root) return;
     root.querySelectorAll('.pv-lens').forEach((e) => e.remove());
-    const n = notes;
+    const n = notes?.b;
     if (!n || renderedMode === 'single') return;
+    const lensEl = (list: ReturnType<typeof commitsOfLines>) => {
+      const lens = el('div', 'pv-lens');
+      // 古い側でコミットが分からないときは、同じ高さの空きにする（左右で中身の始まりがそろう）
+      if (!list.length) lens.classList.add('pv-lens-empty');
+      lens.textContent = blockText(list) || '\u00a0';
+      lens.title = list.map(noteTitle).join('\n\n');
+      lens.setAttribute('aria-hidden', 'true');
+      return lens;
+    };
+    const linesOf = (b: HTMLElement, x: BlameNotes | null | undefined) => (x ? commitsOfLines(x, Number(b.dataset.ls), Number(b.dataset.le)) : []);
     for (const b of root.querySelectorAll<HTMLElement>('.pblk[data-side="right"]')) {
       if (b.dataset.status !== 'added' && b.dataset.status !== 'modified') continue;
       if (b.parentElement?.closest('.pblk')) continue;
-      const list = commitsOfLines(n, Number(b.dataset.ls), Number(b.dataset.le));
+      const list = linesOf(b, n);
       if (!list.length) continue;
-      const lens = el('div', 'pv-lens');
-      lens.textContent = blockText(list);
-      lens.title = list.map(noteTitle).join('\n\n');
-      lens.setAttribute('aria-hidden', 'true');
-      b.prepend(lens);
+      b.prepend(lensEl(list));
+      // 左右に並べたときは、同じ行の左（旧）に、古い行を変えたコミットを置く（昔 → 今と見比べられ、中身の始まりもそろう）
+      const old = b.closest('.pv-row')?.querySelector<HTMLElement>(':scope > .pv-l > .pblk[data-side="left"]');
+      if (old) old.prepend(lensEl(linesOf(old, notes?.a)));
     }
   }
 

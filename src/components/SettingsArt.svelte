@@ -137,16 +137,30 @@
       <rect x="56" y={y} width={[44, 36, 40][i]} height="4" rx="1" fill="var(--fg4)" opacity="0.7" />
     {/each}
   {:else if name === 'git-codelens'}
-    <!-- 変わった所の上に、コミットの印と件名 -->
+    <!-- 変わった所の上に、コミットの印と件名。左（旧）と右（新）の両方に出て、行がそろう -->
     <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
-    <rect x="9" y="8" width="44" height="4" rx="1" fill="var(--stroke2)" />
-    <g fill="none" stroke="var(--brand)" stroke-width="1.2" stroke-linecap="round"><circle cx="10" cy="21" r="2" /><path d="M5 21h3M12 21h3" /></g>
-    <rect x="18" y="19" width="52" height="4" rx="1" fill="var(--fg3)" opacity="0.7" />
-    <rect x="6" y="28" width="100" height="9" rx="1" fill="var(--diff-line, #fff4ce)" />
-    <rect x="9" y="30.5" width="48" height="4" rx="1" fill="var(--fg2)" />
-    <rect x="6" y="39" width="100" height="9" rx="1" fill="var(--diff-line, #fff4ce)" />
-    <rect x="9" y="41.5" width="34" height="4" rx="1" fill="var(--fg2)" />
-    <rect x="9" y="53" width="56" height="4" rx="1" fill="var(--stroke2)" />
+    <line x1="56" y1="6" x2="56" y2="58" stroke="var(--stroke1)" />
+    {#each [0, 51] as dx (dx)}
+      <rect x={9 + dx} y="8" width="30" height="4" rx="1" fill="var(--stroke2)" />
+      <g transform="translate({dx} 0)" fill="none" stroke="var(--brand)" stroke-width="1.2" stroke-linecap="round"><circle cx="10" cy="21" r="2" /><path d="M5 21h3M12 21h3" /></g>
+      <rect x={18 + dx} y="19" width="28" height="4" rx="1" fill="var(--fg3)" opacity="0.7" />
+      <rect x={5 + dx} y="28" width="49" height="9" rx="1" fill="var(--diff-line, #fff4ce)" />
+      <rect x={8 + dx} y="30.5" width="30" height="4" rx="1" fill="var(--fg2)" />
+      <rect x={5 + dx} y="39" width="49" height="9" rx="1" fill="var(--diff-line, #fff4ce)" />
+      <rect x={8 + dx} y="41.5" width="22" height="4" rx="1" fill="var(--fg2)" />
+      <rect x={9 + dx} y="53" width="34" height="4" rx="1" fill="var(--stroke2)" />
+    {/each}
+  {:else if name === 'git-old-depth'}
+    <!-- コミットの並び（右が新しい）。左の件名は、括弧の中（過去 n コミット）だけさかのぼる -->
+    <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
+    <line x1="10" y1="38" x2="102" y2="38" stroke="var(--stroke2)" stroke-width="1.5" />
+    {#each [16, 30, 44, 58, 72, 86, 100] as x, i (x)}
+      <circle cx={x} cy="38" r="3.2" fill="var(--bg1)" stroke={i >= 3 ? 'var(--brand)' : 'var(--fg4)'} stroke-width="1.4" />
+    {/each}
+    <path d="M40 26v-6h64v6" fill="none" stroke="var(--brand)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+    <rect x="56" y="13" width="32" height="4" rx="1" fill="var(--brand)" opacity="0.7" />
+    <rect x="10" y="50" width="28" height="4" rx="1" fill="var(--stroke2)" />
+    <rect x="70" y="50" width="32" height="4" rx="1" fill="var(--fg3)" opacity="0.7" />
   {:else if name === 'inline-blame'}
     <!-- カーソルのある行の行末に件名 -->
     <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />

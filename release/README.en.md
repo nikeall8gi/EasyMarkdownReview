@@ -362,6 +362,8 @@ You can compare things that **differ in branch, file and commit on each side**, 
 
    - The **Commit message** column in the list: the last commit that changed the file
    - Above each change: the title of the commit that changed it (Git CodeLens)
+   - On the left: the last commit that changed the old lines (up to 256 commits back), to compare old and new titles
+   - Change how far back it looks in ［設定］ (Settings) → **GitLens**
    - At the end of the cursor line: the title for that line (Inline Blame)
    - Hover to see the date and the commit hash
    - Lines older than the branch point show nothing
@@ -442,7 +444,7 @@ Open with ［ツール］ (Tools) → ［設定］ (Settings) or `Ctrl+,` and ch
 | 比較 (Compare) | How a comparison opens, flashing, colors, ignore options such as whitespace, diff context, what folder compare includes |
 | patch | Beta features (rename detection, binary contents, line-ending-only differences). All off by default |
 | Mermaid 図 (Mermaid diagrams) | Automatic fixes on or off, diagram look |
-| GitLens | Commit messages in GitLab MRs and compares (on/off), Git CodeLens (title above each change), Inline Blame (title at the end of the cursor line), cursor line frame. The frame is off by default, the others on |
+| GitLens | Commit messages in GitLab MRs and compares (on/off), Git CodeLens (title above each change), how far back to look for left titles (don't show, 64, 256 or 1024 commits; 256 by default), Inline Blame (title at the end of the cursor line), cursor line frame. The frame is off by default, the others on |
 | Windows 連携 (Windows integration) | Right-click menu, Start menu and desktop shortcut |
 | セキュリティ (Security) | Network blocking status and the number of blocked requests |
 | バージョン情報 (About) | Versions of the app, the bundled Mermaid and WebView2, and where data is stored (［フォルダを開く］ (Open folder) shows it in File Explorer) |
@@ -541,6 +543,11 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.22.3 (December 2026)
+
+- In the MR preview and the compare, the left (old) side now shows the title of the last commit that changed the old lines. Git looks up to 256 commits back; change this in Settings → GitLens. Titles showed only on the right, so lines on the two sides did not line up. This is fixed too
+- In the preview with Side by side and Changes only, the left and right sides after an "unchanged blocks" row could swap places. Fixed
 
 ### 1.22.2 (December 2026)
 

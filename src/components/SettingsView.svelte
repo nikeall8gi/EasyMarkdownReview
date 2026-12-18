@@ -6,6 +6,7 @@
   import { defaultCategories, DEFAULT_FONTS, DEFAULT_FONT_SIZES, FONT_CHOICES, formatSyntaxMap, parseSyntaxMap, type Category } from '../lib/settings';
   import { languageNames, loadUserLangs, type UserLangLoad } from '../lib/editor/langFor';
   import { openGitPage } from '../lib/git';
+  import { OLD_DEPTHS } from '../lib/commitNotes';
   import { MERMAID_VERSION, clearMermaidCache } from '../lib/mermaid/engine';
   import { blockedRequests } from '../lib/security/netguard';
   import type { AppInfo, IntegrationStatus, NetworkStatus } from '../lib/types';
@@ -710,8 +711,19 @@
         </div>
         <div class="row" class:off={!s.commitNotes}>
           <SettingsArt name="git-codelens" />
-          <div class="lbl"><strong>Git CodeLens</strong><span>{tl('変わった所の上に、そこを変えたコミットの件名')}</span></div>
+          <div class="lbl"><strong>Git CodeLens</strong><span>{tl('変わった所の上に、そこを変えたコミットの件名・左は変わる前のもの')}</span></div>
           <div class="ctl"><label class="switch"><input type="checkbox" disabled={!s.commitNotes} bind:checked={s.gitCodeLens} onchange={saveNow} /><span>{s.gitCodeLens ? tl('オン') : tl('オフ')}</span></label></div>
+        </div>
+        <div class="row" class:off={!s.commitNotes || !s.gitCodeLens}>
+          <SettingsArt name="git-old-depth" />
+          <div class="lbl"><strong>{tl('左の件名をさかのぼる数')}</strong><span>{tl('多いほど古い件名まで出る、初回の受け取りは増える')}</span></div>
+          <div class="ctl">
+            <select class="select" aria-label={tl('左の件名をさかのぼる数')} disabled={!s.commitNotes || !s.gitCodeLens} value={String(s.gitOldDepth)} onchange={(e) => ((s.gitOldDepth = Number(e.currentTarget.value)), saveNow())}>
+              {#each OLD_DEPTHS as n (n)}
+                <option value={String(n)}>{n === 0 ? tl('出さない') : n === 256 ? tl('{n} コミット（既定）', { n }) : tl('{n} コミット', { n })}</option>
+              {/each}
+            </select>
+          </div>
         </div>
         <div class="row" class:off={!s.commitNotes}>
           <SettingsArt name="inline-blame" />
