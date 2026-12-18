@@ -48,32 +48,35 @@
   const setCodeCtl = (c: ViewController | null) => (codeCtl = c);
   const prevCtlOf = () => (prevAsCode ? codeCtl : pvCtl);
   const mrCtl: ViewController = {
-    next: () => nextDiff(),
-    prev: () => prevCtlOf()?.prev(),
+    next: () => stepDiff(1),
+    prev: () => stepDiff(-1),
     first: () => prevCtlOf()?.first(),
     last: () => prevCtlOf()?.last(),
     current: () => prevCtlOf()?.current(),
   };
   /**
-   * Alt+↓：次の差分へ。最後の差分（差分が無い・開けないファイルも）からは、設定に合わせて
-   * 次のファイルの最初の差分へ進む（既定）か、同じファイルの最初の差分へ戻る
+   * Alt+↓ / Alt+↑：次・前の差分へ。端の差分（差分が無い・開けないファイルも）からは、設定に合わせて
+   * 次のファイルの最初の差分・前のファイルの最後の差分へ進む（既定）か、同じファイルの反対の端へ戻る
    */
-  function nextDiff() {
+  function stepDiff(dir: 1 | -1) {
     const c = prevCtlOf();
     const shown = !!prevChange;
-    if (c && !(shown && (c.atEnd?.() ?? false))) return c.next();
+    const edge = dir > 0 ? c?.atEnd?.() : c?.atStart?.();
+    if (c && !(shown && (edge ?? false))) return dir > 0 ? c.next() : c.prev();
     if (!shown) return;
-    if (app.settings.gitlabMrDiffEnd === 'top') return c?.first();
-    if (selectedChange >= changes.length - 1) return app.toast(tl('最後のファイルです'), 'info', 1500);
-    firstOnOpen = true;
-    selectRow(selectedChange + 1);
+    if (app.settings.gitlabMrDiffEnd === 'top') return dir > 0 ? c?.first() : c?.last();
+    if (dir > 0 && selectedChange >= changes.length - 1) return app.toast(tl('最後のファイルです'), 'info', 1500);
+    if (dir < 0 && selectedChange <= 0) return app.toast(tl('最初のファイルです'), 'info', 1500);
+    openAt = dir > 0 ? 'first' : 'last';
+    selectRow(selectedChange + dir);
   }
-  /** 次のファイルへ進んだので、開いたら最初の差分を出す */
-  let firstOnOpen = false;
-  function openedFirst() {
-    if (!firstOnOpen) return;
-    firstOnOpen = false;
-    queueMicrotask(() => prevCtlOf()?.first());
+  /** 次・前のファイルへ進んだので、開いたら最初（前へ戻ったときは最後）の差分を出す */
+  let openAt: 'first' | 'last' | null = null;
+  function openedEdge() {
+    const at = openAt;
+    if (!at) return;
+    openAt = null;
+    queueMicrotask(() => (at === 'first' ? prevCtlOf()?.first() : prevCtlOf()?.last()));
   }
   onMount(() => app.controllers.set(tab.id, mrCtl));
   onDestroy(() => {
@@ -1817,9 +1820,9 @@
               </div>
               <div class="mrprev-body">
                 {#if mrPrev?.left && mrPrev.right && prevAsCode}
-                  <CodeDiffView left={mrPrev.left} right={mrPrev.right} whole={app.settings.gitlabMrPreviewWhole} register={setCodeCtl} notes={prevNoteList} onBuilt={openedFirst} />
+                  <CodeDiffView left={mrPrev.left} right={mrPrev.right} whole={app.settings.gitlabMrPreviewWhole} register={setCodeCtl} notes={prevNoteList} onBuilt={openedEdge} />
                 {:else if mrPrev?.left && mrPrev.right}
-                  <PreviewPane mode={app.settings.gitlabMrPreviewMode} left={mrPrev.left} right={mrPrev.right} opts={app.previewOpts} diffOnly={!app.settings.gitlabMrPreviewWhole} split={app.settings.previewSplitRatio} onWide={(w) => app.update('previewWide', w)} register={setPvCtl} notes={app.settings.gitCodeLens ? prevNoteList : null} onCounts={(_, i) => i < 0 && openedFirst()} />
+                  <PreviewPane mode={app.settings.gitlabMrPreviewMode} left={mrPrev.left} right={mrPrev.right} opts={app.previewOpts} diffOnly={!app.settings.gitlabMrPreviewWhole} split={app.settings.previewSplitRatio} onWide={(w) => app.update('previewWide', w)} register={setPvCtl} notes={app.settings.gitCodeLens ? prevNoteList : null} onCounts={(_, i) => i < 0 && openedEdge()} />
                 {:else if mrPrev?.error}
                   <div class="empty muted">{mrPrev.error}</div>
                 {:else if mrPrev}

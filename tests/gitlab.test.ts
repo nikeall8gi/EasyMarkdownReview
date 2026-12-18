@@ -184,13 +184,18 @@ describe('マージリクエストの変更ファイル一覧（番号・CSV）'
     expect(mrChangesCsv([list[3], list[0]], (c) => no.get(c) ?? 0).slice(1).split('\r\n').slice(1, 3)).toEqual(['4,docs/廃止.md,削除', '1,docs/用語集.md,追加']);
   });
 
-  it('最後の差分で Alt+↓：既定は次のファイルの最初の差分へ、設定で同じファイルの最初の差分へ', () => {
+  it('端の差分で Alt+↓ / Alt+↑：既定は次のファイルの最初・前のファイルの最後の差分へ、設定で同じファイルの反対の端へ', () => {
     expect(defaultSettings('').gitlabMrDiffEnd).toBe('next');
     expect(mergeSettings({ gitlabMrDiffEnd: 'top' }, '').gitlabMrDiffEnd).toBe('top');
     expect(mergeSettings({ gitlabMrDiffEnd: 'x' }, '').gitlabMrDiffEnd).toBe('next');
     const view = src('../src/components/GitLabView.svelte');
-    expect(view).toContain("if (app.settings.gitlabMrDiffEnd === 'top') return c?.first();");
-    expect(view).toContain('selectRow(selectedChange + 1);');
+    expect(view).toContain("if (app.settings.gitlabMrDiffEnd === 'top') return dir > 0 ? c?.first() : c?.last();");
+    expect(view).toContain('selectRow(selectedChange + dir);');
+    expect(view).toContain('next: () => stepDiff(1),');
+    expect(view).toContain('prev: () => stepDiff(-1),');
+    expect(view).toContain("queueMicrotask(() => (at === 'first' ? prevCtlOf()?.first() : prevCtlOf()?.last()));");
+    expect(src('../src/components/PreviewPane.svelte')).toContain('atStart: () => changeEls.length === 0 || cur <= 0,');
+    expect(src('../src/components/CodeDiffView.svelte')).toContain('return v.state.selection.main.head <= list[0].toB;');
     expect(src('../src/components/PreviewPane.svelte')).toContain('atEnd: () => changeEls.length === 0 || cur === changeEls.length - 1,');
     expect(src('../src/components/CodeDiffView.svelte')).toContain('return moved && v.state.selection.main.head >= list[list.length - 1].fromB;');
   });

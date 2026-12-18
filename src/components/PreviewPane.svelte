@@ -949,6 +949,8 @@
       last: () => show(changeEls.length - 1),
       current: () => show(cur < 0 ? 0 : cur),
       atEnd: () => changeEls.length === 0 || cur === changeEls.length - 1,
+      // 開いたまま（まだ差分を選んでいない）も最初とみなす
+      atStart: () => changeEls.length === 0 || cur <= 0,
       find,
       clearFind,
       revealComment: reveal,

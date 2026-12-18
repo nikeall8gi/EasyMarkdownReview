@@ -126,7 +126,7 @@
     <path d="M86 12v30M81 37l5 6 5-6" fill="none" stroke="var(--brand)" stroke-width="1.8" />
     <text x="76" y="58" font-size="8" fill="var(--fg2)">{tl('順に')}</text>
   {:else if name === 'mr-diff-end'}
-    <!-- 最後の差分から Alt+↓：次のファイルの最初の差分へ -->
+    <!-- 最後の差分から Alt+↓：次のファイルの最初の差分へ（Alt+↑ は前のファイルの最後の差分へ） -->
     <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
     <rect x="8" y="8" width="40" height="48" rx="3" fill="var(--bg2)" stroke="var(--stroke1)" />
     <rect x="64" y="8" width="40" height="48" rx="3" fill="var(--bg2)" stroke="var(--stroke1)" />
@@ -134,7 +134,7 @@
     <rect x="69" y="16" width="30" height="6" rx="1" fill="var(--brand)" />
     {#each [28, 40] as y (y)}<rect x="69" {y} width="30" height="6" rx="1" fill="var(--stroke2)" />{/each}
     <path d="M45 43h8a4 4 0 0 0 4-4V23a4 4 0 0 1 4-4h5M62 15l4 4-4 4" fill="none" stroke="var(--brand)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-    <text x="56" y="60" font-size="7" text-anchor="middle" fill="var(--fg2)">Alt+↓</text>
+    <text x="56" y="60" font-size="7" text-anchor="middle" fill="var(--fg2)">Alt+↓ / Alt+↑</text>
   {:else if name === 'commit-note'}
     <!-- MR の一覧：ファイルの列と、最後に変えたコミットの列 -->
     <rect x="1" y="1" width="110" height="62" rx="6" fill="var(--bg1)" stroke="var(--stroke1)" />
