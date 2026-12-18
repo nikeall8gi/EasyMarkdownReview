@@ -370,7 +370,7 @@ You can compare things that **differ in branch, file and commit on each side**, 
    - At the end of the cursor line: the title for that line (Inline Blame)
    - Hover to see the date and the commit hash
    - Lines older than the branch point show nothing
-   - Switch them in ［設定］ (Settings) → **GitLens**
+   - Switch them with **［GitLens］** at the top right of the preview, or in ［設定］ (Settings) → **GitLens**. In a compare, ［比較オプション］ (Compare options) → ［GitLens］ works too
 3. ［CSV 出力…］ (Export CSV…) asks where to save and writes the shown list (file number, changed file, status) as CSV. The numbers match the screen, and when filtered by extension or name only the shown files are written. It opens directly in Excel. File names starting with `=` and the like get a leading `'` so Excel does not treat them as formulas.
 4. **［コメント取得］ (Get comments)** reads the merge request's comments. Comments on diff lines are attached to those lines when you open the comparison, and appear in the comment list with a **GitLab** badge. Replies go into the response field, and resolved threads are marked done. The changed-file list shows the number of comments per file. Drag the right edge of a column header to change the column width (double-click to reset it).
    - After fetching, the switch above the list changes to **［コメント］ (Comment)** and the comments are listed by thread, with replies right below. Comments on the whole MR (not on a line) come first.
@@ -546,6 +546,14 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.22.9 (December 2026)
+
+- In the MR preview, commit titles showed up after the contents. For prefetched files the contents and titles now appear together, so lines no longer jump down when a title is inserted
+- In large repositories, titles took several seconds to show even for prefetched files. This is fixed
+- In code compares, when a title showed above lines added only on the right, the lines after it did not line up. This is fixed
+- Added **［GitLens］** at the top right of the MR preview. Commit messages, Git CodeLens, Inline Blame and the cursor line frame can be switched without opening the settings
+- ［比較オプション］ (Compare options) in the toolbar now has inline differences (changed characters) and ［GitLens］
 
 ### 1.22.8 (December 2026)
 

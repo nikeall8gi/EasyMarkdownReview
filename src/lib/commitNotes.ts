@@ -6,7 +6,7 @@
  * 一度求めたものは覚えておき、同じ範囲・同じファイルでは GitLab に取りに行かない。
  */
 import { api, NULL_SHA, parseGitlabDocPath } from './api';
-import { app } from './state/app.svelte';
+import { app, type MenuItem } from './state/app.svelte';
 import { i18n, tk, tl } from './i18n.svelte';
 import type { GitLabCommit } from './types';
 
@@ -40,6 +40,21 @@ export const notesOn = () => app.settings.commitNotes && app.settings.gitCompare
 
 /** コードに出すもの（設定［GitLens］：Git CodeLens・Inline Blame・カーソル行の枠） */
 export const lensOpts = () => ({ lens: app.settings.gitCodeLens, blame: app.settings.gitInlineBlame, frame: app.settings.gitLineFrame });
+
+/** ツールバーのメニューに出す、設定［GitLens］の切り替え（設定画面と同じ名前・同じ順） */
+export function gitLensItems(): MenuItem[] {
+  const s = app.settings;
+  const off = !s.commitNotes;
+  const flip = (k: 'commitNotes' | 'gitCodeLens' | 'gitInlineBlame' | 'gitLineFrame') => () => app.update(k, !app.settings[k]);
+  return [
+    { label: tl('コミットメッセージ'), checked: s.commitNotes, action: flip('commitNotes') },
+    { label: 'Git CodeLens', checked: s.gitCodeLens, disabled: off, action: flip('gitCodeLens') },
+    { label: 'Inline Blame', checked: s.gitInlineBlame, disabled: off, action: flip('gitInlineBlame') },
+    { label: tl('カーソル行の枠'), checked: s.gitLineFrame, disabled: off, action: flip('gitLineFrame') },
+    { separator: true },
+    { label: tl('GitLens の設定…'), icon: 'settings', action: () => app.openSettings('gitlens') },
+  ];
+}
 
 const ranges = new Map<string, Promise<RangeNotes | null>>();
 const blames = new Map<string, Promise<BlameNotes | null>>();

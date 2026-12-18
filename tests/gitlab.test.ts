@@ -21,6 +21,9 @@ const SRC = import.meta.glob(
     '../src/components/SettingsView.svelte',
     '../src/lib/api.ts',
     '../src/lib/git.ts',
+    '../src/lib/commitNotes.ts',
+    '../src/lib/editor/commitLens.ts',
+    '../src/components/Toolbar.svelte',
     '../src/App.svelte',
     '../src/lib/settings.ts',
     '../src/lib/state/app.svelte.ts',
@@ -312,7 +315,9 @@ describe('MR のコミットメッセージを速く出す', () => {
     expect(v).toMatch(/function stopPrefetch\(\) \{[\s\S]*?notesJob\.cancel\(\)/);
   });
   it('先読み済みのファイルは待たずに求め、開いたファイルは先読みより先に受け取る', () => {
-    expect(src('../src/components/GitLabView.svelte')).toMatch(/isNotesReady\(c\) \? 0 : 400/);
+    const v = src('../src/components/GitLabView.svelte');
+    expect(v).toMatch(/const ready = !!isNotesReady\(c\)/);
+    expect(v).toMatch(/ready \? 0 : 400/);
     const g = src('../src-tauri/src/gitlab/git.rs');
     for (const name of ['pub fn blame(', 'pub fn blame_old(']) {
       const body = g.slice(g.indexOf(name), g.indexOf(name) + 600);
@@ -320,5 +325,37 @@ describe('MR のコミットメッセージを速く出す', () => {
       expect(body.indexOf('Urgent::new'), name).toBeGreaterThan(0);
       expect(body.indexOf('Urgent::new'), name).toBeLessThan(body.search(/ensure_(range|old)\(/));
     }
+  });
+  it('足りない版の確認は、保存先の全部を並べず、要る ID だけを聞く（大きなリポジトリで数秒かからない）', () => {
+    const g = src('../src-tauri/src/gitlab/git.rs');
+    const body = g.slice(g.indexOf('fn absent('), g.indexOf('fn probe_dir('));
+    expect(body).not.toMatch(/--batch-all-objects/);
+    expect(body).toMatch(/GIT_ALTERNATE_OBJECT_DIRECTORIES/);
+  });
+  it('件名が手元にそろっているファイルは、件名と同時に中身を出す（あとから件名の行が差し込まれて行がずれない）', () => {
+    const v = src('../src/components/GitLabView.svelte');
+    const load = v.slice(v.indexOf('function loadPrev('), v.indexOf('function loadPrevNotes('));
+    // 中身を出す 3 か所（覚えた中身・手元の中身・受け取った中身）は、すべて件名を待つ
+    expect(load.match(/mrPrev = \{ key, \.\.\.(hit|v) \}/g)?.length).toBe(3);
+    expect(load.match(/afterNotes\(key, /g)?.length).toBe(3);
+    // 待つのは手元にそろっているときだけ・上限つき。一度求めた件名は覚えておき、選び直したときはすぐ出す
+    const notes = v.slice(v.indexOf('function loadPrevNotes('), v.indexOf('function gitLensMenu('));
+    expect(notes).toMatch(/if \(ready\) notesWait = /);
+    expect(notes).toMatch(/if \(kept\) return void \(prevNotes = /);
+    expect(v).toMatch(/Promise\.race\(\[w\.done, new Promise\(\(r\) => setTimeout\(r, NOTES_WAIT\)\)\]\)/);
+  });
+  it('件名を送ったら、左右の空きを必ず測り直させる（右だけの件名の分、行がずれない）', () => {
+    const l = src('../src/lib/editor/commitLens.ts');
+    for (const name of ['export function sendNotes(', 'export function sendLens(']) {
+      const body = l.slice(l.indexOf(name), l.indexOf(name) + 400);
+      expect(body, name).toMatch(/remeasure\(mv\)/);
+    }
+    expect(l).toMatch(/scheduleMeasure[\s\S]*?m\.call\(mv, true\)/);
+  });
+  it('GitLens の切り替えは、MR プレビューと比較オプションのツールバーからもできる', () => {
+    expect(src('../src/components/GitLabView.svelte')).toMatch(/onclick=\{gitLensMenu\}/);
+    expect(src('../src/components/Toolbar.svelte')).toMatch(/label: 'GitLens', icon: 'branch', children: gitLensItems\(\)/);
+    const n = src('../src/lib/commitNotes.ts');
+    for (const k of ['commitNotes', 'gitCodeLens', 'gitInlineBlame', 'gitLineFrame']) expect(n).toContain(`flip('${k}')`);
   });
 });

@@ -1,6 +1,6 @@
 [package]
 name = "easy-markdown-review"
-version = "1.22.8"
+version = "1.22.9"
 description = "EasyMarkdownReview - Markdown をプレビューで比較・レビューする軽量アプリ"
 authors = ["EasyMarkdownReview contributors"]
 license = "MIT"

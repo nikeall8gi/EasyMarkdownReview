@@ -2017,7 +2017,7 @@
     "差分のみ": "Changes only",
     "画像などのバイナリはプレビューしません（ダブルクリックで比較）": "Binary files such as images are not previewed (double-click to compare)",
     "GitLab：MR のプレビュー": "GitLab: MR preview",
-    "見た目とコードを右上で切替。［差分のみ］を外すと全体を表示。Alt+↓ で次の差分。": "Switch rendered/code at the top right. Turn off [Changes only] for the whole file. Alt+↓: next change.",
+    "見た目とコードを右上で切替。［差分のみ］を外すと全体、［GitLens］で件名の出し方。Alt+↓ で次の差分。": "Rendered/code at top right. Off [Changes only]: whole file. [GitLens]: commit titles. Alt+↓: next change.",
     "オンで変わった所だけ、オフでファイル全体を表示": "On: only the changes. Off: the whole file",
     "色付き": "colored",
     "追加した文字の下線": "Underline added text",
@@ -2086,7 +2086,7 @@
     "比べ方が変わったため、衝突の選択を外しました": "The compare options changed, so the conflict choices were cleared",
     "先読みの受け取り量が上限に達した": "prefetch reached its download limit",
     "どのコミットで変えたか知りたい": "Which commit changed this?",
-    "一覧の［コミットメッセージ］の列・差分の上・カーソルの行に件名（設定［GitLens］）": "Its title shows in the Commit message column, above changes and at the cursor line (Settings → GitLens)",
+    "一覧の［コミットメッセージ］の列・差分の上・カーソルの行に件名（プレビュー右上の［GitLens］で切替）": "Its title shows in the Commit message column, above changes and at the cursor line ([GitLens] at the top right of the preview)",
     "ファイルを最後に変えたコミット（分岐点から後）": "The last commit that changed the file (after the branch point)",
     "GitLab の MR と比較で、どのコミットで変えたかを出す（Git のときだけ）": "Show which commit made each change in GitLab MRs and compares (Git only)",
     "MR の一覧にコミットメッセージの列、差分に件名を出す": "A Commit message column in the MR list, and commit titles on changes",
@@ -2139,6 +2139,8 @@
     "MR の差分を続けて見たい": "I want to go through MR changes one after another",
     "最後の差分で Alt+↓ は次のファイル、最初の差分で Alt+↑ は前のファイルへ": "Alt+↓ at the last change opens the next file, Alt+↑ at the first opens the previous one",
     "GitLab：並べ替え": "GitLab: Sorting",
-    "見出しを押すとその列で並べ替え、もう一度で逆の順。番号は並べ替えても変わりません。": "Click a header to sort by that column, again for reverse. Numbers stay the same."
+    "見出しを押すとその列で並べ替え、もう一度で逆の順。番号は並べ替えても変わりません。": "Click a header to sort by that column, again for reverse. Numbers stay the same.",
+    "GitLens の設定…": "GitLens settings…",
+    "コミットの件名の出し方（設定［GitLens］）": "How commit subjects are shown (GitLens settings)"
   }
 }
