@@ -366,6 +366,34 @@
     it.action?.();
   }
 
+  /** 開いた一覧がウィンドウより長ければ、下端までの高さにしてスクロールする */
+  function fitDrop(el: HTMLElement) {
+    const fit = () => (el.style.maxHeight = `${window.innerHeight - el.getBoundingClientRect().top - 8}px`);
+    fit();
+    window.addEventListener('resize', fit);
+    return { destroy: () => window.removeEventListener('resize', fit) };
+  }
+  /** サブメニューは親の一覧のスクロールで切れないよう画面に固定し、はみ出すときは内側へ寄せる */
+  function fitSub(el: HTMLElement) {
+    const fit = () => {
+      const r = el.parentElement!.getBoundingClientRect();
+      el.style.maxHeight = `${window.innerHeight - 16}px`;
+      const { offsetWidth: w, offsetHeight: h } = el;
+      const right = r.right + 2;
+      el.style.left = `${right + w > window.innerWidth - 8 ? Math.max(8, r.left - w - 2) : right}px`;
+      el.style.top = `${Math.max(8, Math.min(r.top - 5, window.innerHeight - h - 8))}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return { destroy: () => window.removeEventListener('resize', fit) };
+  }
+  // ↑↓で選んだ項目が隠れていれば、見える位置までスクロールする
+  $effect(() => {
+    void focusIdx;
+    void subFocus;
+    bar?.querySelectorAll('.item.focus').forEach((el) => el.scrollIntoView({ block: 'nearest' }));
+  });
+
   // カーソルが離れたら閉じる
   $effect(() => {
     if (open >= 0 && bar) {
@@ -448,7 +476,7 @@
         {m.title}(<u>{m.key}</u>)
       </button>
       {#if open === i}
-        <div class="drop" role="menu">
+        <div class="drop" role="menu" use:fitDrop onscroll={() => (subOpen = -1)}>
           {#each items as it, j}
             {#if it.separator}
               <div class="sep"></div>
@@ -472,7 +500,7 @@
                   <span class="arrow">{#if it.children}<Icon name="chevronRight" size={12} />{/if}</span>
                 </button>
                 {#if it.children && subOpen === j}
-                  <div class="drop sub" role="menu">
+                  <div class="drop sub" role="menu" use:fitSub>
                     {#each it.children as ch, k}
                       {#if ch.separator}
                         <div class="sep"></div>
@@ -541,11 +569,10 @@
     border-radius: var(--radius-l);
     box-shadow: var(--shadow16);
     z-index: 895;
+    overflow-y: auto;
   }
   .drop.sub {
-    top: -5px;
-    left: 100%;
-    margin-left: 2px;
+    position: fixed;
   }
   .item-wrap {
     position: relative;

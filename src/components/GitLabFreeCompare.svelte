@@ -20,6 +20,7 @@
   import { SAMPLE_FILE_HISTORY } from '../lib/gitlabSample';
   import type { LoadProgress as Progress } from '../lib/progress';
   import GitLabRefPicker from './GitLabRefPicker.svelte';
+  import BaseHelp from './BaseHelp.svelte';
   import { ColResize } from '../lib/colResize.svelte';
   import Icon from './Icon.svelte';
   import { tl } from '../lib/i18n.svelte';
@@ -592,7 +593,10 @@
         {#if app.settings.gitlabOwnOnly && baseName(k)}
           <div class="field">
             <label for="gl-free-base-{k}" title={tl('このブランチに入っていないコミットだけを、下に出します')}>{tl('基準')}</label>
+            <div class="basefield">
             <GitLabRefPicker id="gl-free-base-{k}" project={tab.project} value={baseName(k) ?? ''} label={tl('{p}の基準のブランチ', { p: NAMES[k] })} wide demo={!!tab.demo} onpick={(r) => setBase(k, r)} />
+              <BaseHelp />
+            </div>
           </div>
         {/if}
         <div class="field top">
@@ -707,6 +711,17 @@
     min-height: 0;
     grid-template-rows: minmax(0, 1fr);
     align-items: start;
+  }
+  /* ［基準］の欄の右に「？」を置く */
+  .basefield {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .basefield > :global(:first-child) {
+    flex: 1;
+    min-width: 0;
   }
   .field label,
   .flabel {
