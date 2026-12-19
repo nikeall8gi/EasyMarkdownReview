@@ -1866,7 +1866,7 @@
     "GitLab：フォルダ比較": "GitLab: folder compare",
     "フォルダはダブルクリックで開閉。ツール バーの目のアイコン［表示］で、出す項目を選択。": "Double-click folders to expand. Choose items with the toolbar's eye icon [View].",
     "進み具合と中止": "Progress and stop",
-    "時間のかかる読み込みは、中央のウィンドウとここに進み具合と［中止］が出ます。": "Long loads show progress and [Stop] in a window at the center and here.",
+    "読み込み中は、中央のウィンドウと上の縁の線に進み具合が出ます。［中止］もここ。": "While loading, progress shows in a center window and as a line on the top edge here. [Stop] is here too.",
     "閲覧専用と編集モード": "Read-only and edit mode",
     "［閲覧専用］を押すと編集モードになり、差分のコピーや保存ができます。": "Press [Read-only] for edit mode to copy differences and save.",
     "困ったときは F1 またはこのボタンで、図入りの使い方を開けます。": "Stuck? Press F1 or this button for the illustrated guide.",

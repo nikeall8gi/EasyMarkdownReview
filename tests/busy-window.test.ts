@@ -63,3 +63,14 @@ describe('ファイルを開く途中の印', () => {
     expect(st).toMatch(/cancelOpenings\(\) \{[\s\S]*?this\.openings = \[\];/);
   });
 });
+
+describe('ステータスバーの上の縁の線', () => {
+  it('読み込み中は幅いっぱいの線で進み具合を出す', async () => {
+    const sb = (await import('../src/components/StatusBar.svelte?raw')).default as string;
+    expect(sb).toContain('const edgeOn = $derived(!!load || app.openings.length > 0);');
+    expect(sb).toContain('{#if edgeOn}');
+    expect(sb).toMatch(/\.edge \{[^}]*left: 0;[^}]*right: 0;/);
+    // 割合が分からないときは流れる線
+    expect(sb).toContain('edgebar run');
+  });
+});

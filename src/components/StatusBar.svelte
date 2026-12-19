@@ -4,6 +4,7 @@
   import { rootSha } from '../lib/gitlabFolder';
   import Icon from './Icon.svelte';
   import LoadProgress from './LoadProgress.svelte';
+  import { ratioOf } from '../lib/progress';
   import { tl } from '../lib/i18n.svelte';
 
   let { blockedCount, onSecurity }: { blockedCount: number; onSecurity: () => void } = $props();
@@ -40,10 +41,18 @@
   });
   /** 件数の多い取得の進み具合（選択中のタブの分） */
   const load = $derived(app.activeLoad());
+  /** 上の縁の線：読み込み中は画面の幅いっぱいに進み具合を出す（右下の小さな表示だけだと気づかれにくい） */
+  const edgeOn = $derived(!!load || app.openings.length > 0);
+  const edgeRatio = $derived(load?.p ? ratioOf(load.p) : null);
   const eol = (e: string) => (e === 'None' ? tl('改行なし') : e === 'Mixed' ? tl('改行混在') : e);
 </script>
 
 <footer class="status" data-tour="status">
+  {#if edgeOn}
+    <div class="edge" aria-hidden="true">
+      {#if edgeRatio === null}<div class="edgebar run"></div>{:else}<div class="edgebar" style="width:{(edgeRatio * 100).toFixed(1)}%"></div>{/if}
+    </div>
+  {/if}
   <span class="item" title={diffTip}>{diffText}</span>
   {#if t && (t.kind === 'compare' || t.kind === 'preview')}
     <span class="item muted" title={tl('コメント（未対応 / 全体）')}>
@@ -86,6 +95,41 @@
     flex: none;
     white-space: nowrap;
     overflow: hidden;
+    position: relative;
+  }
+  /* 読み込み中の線（幅いっぱい・3px） */
+  .edge {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 3px;
+    background: color-mix(in srgb, var(--brand) 18%, transparent);
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .edgebar {
+    height: 100%;
+    background: var(--brand);
+    transition: width 0.2s ease;
+  }
+  .edgebar.run {
+    position: absolute;
+    width: 30%;
+    animation: edge-move 1.6s ease-in-out infinite;
+  }
+  @keyframes edge-move {
+    from {
+      left: -30%;
+    }
+    to {
+      left: 100%;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .edgebar.run {
+      animation-duration: 4s;
+    }
   }
   .item {
     display: inline-flex;

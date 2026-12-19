@@ -57,7 +57,7 @@
     { sel: '[data-tour="gitlab-mr-comments"]', title: tl('GitLab：MR のコメント'), text: tl('件数は一覧に出ます。押すと読み取り、比較の行に付けます。GitLab へは送りません。'), need: 'gitlab-mr' },
     { sel: '[data-tour="gitlab-mr-comment-list"]', title: tl('GitLab：コメントを並べて読む'), text: tl('未解決やファイルで絞り込み。ファイル名を押すと比較のその行へ。CSV にも出力。'), need: 'gitlab-mr-notes' },
     { sel: '[data-tour="folder-compare"]', title: tl('GitLab：フォルダ比較'), text: tl('フォルダはダブルクリックで開閉。ツール バーの目のアイコン［表示］で、出す項目を選択。'), need: 'gitlab-folder' },
-    { sel: '[data-tour="status"]', title: tl('進み具合と中止'), text: tl('時間のかかる読み込みは、中央のウィンドウとここに進み具合と［中止］が出ます。') },
+    { sel: '[data-tour="status"]', title: tl('進み具合と中止'), text: tl('読み込み中は、中央のウィンドウと上の縁の線に進み具合が出ます。［中止］もここ。') },
     { ch: tl('設定'), sel: '[data-tour="editmode"]', title: tl('閲覧専用と編集モード'), text: tl('［閲覧専用］を押すと編集モードになり、差分のコピーや保存ができます。') },
     { sel: '[data-tour="settings"]', title: tl('設定'), text: tl('名前・文字の大きさ・言語・追加した文字の下線などを変えます。GitLab の同時要求数とデータの削除もここ。') },
     { sel: '[data-tour="help"]', title: tl('使い方'), text: tl('困ったときは F1 またはこのボタンで、図入りの使い方を開けます。') },
