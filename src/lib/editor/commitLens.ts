@@ -164,11 +164,24 @@ export function commitLensOld(newState: () => EditorState | undefined, opts: Len
   return [notesField, optsField.init(() => opts), lensField(newState)];
 }
 
+/**
+ * 見出しの出し入れで高さが変わったので、左右の空き（MergeView）を測り直させる。
+ * MergeView は文書を変えない dispatch のたびに「次の描画で測る」予約を入れ、その予約がある間は
+ * 高さが変わっても測り直さない（予約のほうも、測る印が無いと何もしない）。そのままだと、右だけにある
+ * 見出し（足しただけの塊の上）の高さが左の空きに入らず、その後ろの行が左右でずれる。
+ * そこで、予約に「必ず測る」印を付ける（@codemirror/merge の非公開の scheduleMeasure。無ければ何もしない）
+ */
+function remeasure(mv: object) {
+  const m = (mv as { scheduleMeasure?: unknown }).scheduleMeasure;
+  if (typeof m === 'function') m.call(mv, true);
+}
+
 /** 左右の行ごとのコミットを送る（新しい側を先に。古い側はそれを見て見出しを置く） */
 export function sendNotes(mv: { a: EditorView; b: EditorView } | null | undefined, n: SideNotes | null) {
   if (!mv) return;
   mv.b.dispatch({ effects: setNotes.of(n?.b ?? null) });
   mv.a.dispatch({ effects: setNotes.of(n?.a ?? null) });
+  remeasure(mv);
 }
 
 /** 左右の両方に送る（setLensOpts） */
@@ -176,4 +189,5 @@ export function sendLens(mv: { a: EditorView; b: EditorView } | null | undefined
   if (!mv) return;
   mv.a.dispatch({ effects: effect });
   mv.b.dispatch({ effects: effect });
+  remeasure(mv);
 }

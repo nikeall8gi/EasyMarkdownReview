@@ -35,7 +35,7 @@
   import PreviewPane, { type DocInput } from './PreviewPane.svelte';
   import CodeDiffView from './CodeDiffView.svelte';
   import { i18n, tl } from '../lib/i18n.svelte';
-  import { loadSideNotes, noteText, noteTitle, notesOn, oldDepth, rangeNotes, rememberRange, type RangeNotes, type SideNotes } from '../lib/commitNotes';
+  import { gitLensItems, loadSideNotes, noteText, noteTitle, notesOn, oldDepth, rangeNotes, rememberRange, type RangeNotes, type SideNotes } from '../lib/commitNotes';
   import { sampleMrBlame, sampleMrBlameOld, sampleMrNotes } from '../lib/gitlabSample';
 
   let { tab }: { tab: GitLabTab } = $props();
@@ -1145,14 +1145,14 @@
       return (mrPrev = { key, left: { text: c.newFile ? '' : before, path: c.oldPath }, right: { text: c.deletedFile ? '' : after, path: c.newPath } });
     }
     const hit = prevCache.get(key);
-    if (hit) return (mrPrev = { key, ...hit });
     mrPrev = { key };
+    if (hit) return afterNotes(key, () => mrPrev?.key === key && !mrPrev.left && (mrPrev = { key, ...hit }));
     // 先読み済み（手元にある）ならすぐ読む。無ければ、↑↓ で次々に選んだときに止まった行だけを取りに行く
     readPair(c, mr, true).then(
       (v) => {
         if (mrPrev?.key === key && !mrPrev.left) {
           clearTimeout(prevTimer);
-          mrPrev = { key, ...v };
+          afterNotes(key, () => mrPrev?.key === key && !mrPrev.left && (mrPrev = { key, ...v }));
         }
       },
       () => {},
@@ -1161,7 +1161,7 @@
       if (mrPrev?.key !== key || mrPrev.left) return;
       try {
         const v = await readPair(c, mr);
-        if (mrPrev?.key === key) mrPrev = { key, ...v };
+        if (mrPrev?.key === key) afterNotes(key, () => mrPrev?.key === key && !mrPrev.left && (mrPrev = { key, ...v }));
       } catch (e) {
         if (mrPrev?.key === key) mrPrev = { key, error: String(e).replace(/^Error: /, '') };
       }
@@ -1171,23 +1171,65 @@
   /** プレビューの、左右の行ごとのコミット（↑↓ で次々に選んだときは、止まった行だけ求める） */
   let prevNotes = $state<{ key: string; notes: SideNotes } | null>(null);
   let notesTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 求めた左右の件名（選び直したとき、中身と同時に出す）。キーは prevKey と、左をさかのぼる数 */
+  const sideCache = new Map<string, SideNotes>();
+  const sideKey = (key: string) => `${key}|${oldDepth()}`;
+  /** 件名を求めている間の待ち（届くか、あきらめると終わる）と、それを今すぐ終わらせる関数 */
+  let notesWait: { key: string; done: Promise<void>; end: () => void } | null = null;
+  /** 件名を待つ長さの上限（ms）。手元から求めるので普段はずっと短い */
+  const NOTES_WAIT = 1500;
+  /**
+   * 件名が届いてから（または上限まで待ってから）中身を出す。
+   * 中身を先に出すと、あとから件名の行が差し込まれ、下の行が押し下がって見える
+   */
+  function afterNotes(key: string, show: () => unknown) {
+    const w = notesWait;
+    if (!w || w.key !== key) return void show();
+    void Promise.race([w.done, new Promise((r) => setTimeout(r, NOTES_WAIT))]).then(show);
+  }
   function loadPrevNotes(c: GitLabMrChange, mr: NonNullable<GitLabTab['mr']>, key: string) {
     clearTimeout(notesTimer);
+    notesWait?.end();
+    notesWait = null;
     // 先読み済みなら通信しないので待たずに求める。まだなら ↑↓ で止まった行だけを、先読みより先に受け取る
     if (prevNotes?.key !== key) prevNotes = null;
     if (c.deletedFile || !notesOn() || isBinaryPath(c.newPath)) return;
     if (tab.demo) return void (prevNotes = { key, notes: { b: sampleMrBlame(isMd(c.newPath), c.newFile), a: c.newFile ? null : sampleMrBlameOld() } });
+    const sk = sideKey(key);
+    const kept = sideCache.get(sk);
+    if (kept) return void (prevNotes = { key, notes: kept });
+    // 手元にそろっているファイルだけ、件名を待ってから中身を出す（まだなら、中身を先に出す。受け取りに時間がかかるため）
+    const ready = !!isNotesReady(c);
+    let end = () => {};
+    const done = new Promise<void>((r) => (end = r));
+    if (ready) notesWait = { key, done, end };
     notesTimer = setTimeout(() => {
       void loadSideNotes({ project: tab.project, from: mr.baseSha, to: mr.headSha }, c.newPath, c.oldPath, c.newFile, (n) => {
+        keep(sideCache, sk, n);
         if (mrPrev?.key === key) prevNotes = { key, notes: n };
-      }).then((ok) => {
-        // 一度求めたファイルは、手元にそろっている（次はすぐ出る）
-        if (ok && tab.mr === mr) markNotesReady([c], mr);
-      });
-    }, isNotesReady(c) ? 0 : 400);
+      })
+        .then((ok) => {
+          // 一度求めたファイルは、手元にそろっている（次はすぐ出る）
+          if (ok && tab.mr === mr) markNotesReady([c], mr);
+        })
+        .finally(end);
+    }, ready ? 0 : 400);
   }
-  // 設定［GitLens］のさかのぼる数を変えたら、表示中のファイルの左右を求め直す
+  /** プレビューの［GitLens］：件名の出し方を、設定画面を開かずに切り替える */
+  function gitLensMenu(e: MouseEvent) {
+    const b = e.currentTarget as HTMLElement;
+    const r = b.getBoundingClientRect();
+    app.openMenu(r.left, r.bottom + 4, () => gitLensItems(), b);
+  }
+  /** 覚えるのは最近の 200 ファイルまで（行の数だけの配列を持つので、増え続けないように） */
+  function keep(map: Map<string, SideNotes>, k: string, v: SideNotes) {
+    map.delete(k);
+    map.set(k, v);
+    if (map.size > 200) map.delete(map.keys().next().value!);
+  }
+  // 設定［GitLens］（件名を出すか・さかのぼる数）を変えたら、表示中のファイルの左右を求め直す
   $effect(() => {
+    void app.settings.commitNotes;
     void app.settings.gitOldDepth;
     void app.settings.gitCodeLens;
     untrack(() => {
@@ -1456,6 +1498,8 @@
       <div class="row">
         <button class="btn small" disabled={!urlInput.trim()} onclick={check}><Icon name="refresh" size={16} />{tl('接続確認')}</button>
         {#if checkMsg}<span class="okmsg"><Icon name="check" size={16} />{checkMsg}</span>{/if}
+        <span class="sp"></span>
+        <button class="btn subtle small" title={tl('Git で受け取る・同時に送る要求・先読み・キャッシュ')} onclick={() => app.openSettings('server')}><Icon name="database" size={16} />{tl('受け取り方の設定…')}</button>
       </div>
       <p class="note muted sec"><Icon name="shield" size={16} /><span>{tl('最初の通信の前に承認を求め、承認はアプリを閉じるまで有効です。文書の内容やコメントは送りません。')}</span></p>
     </section>
@@ -1737,7 +1781,7 @@
             {@render mrMeta(mrLoading)}
             <span class="muted small">{mrLoading.sourceBranch} → {mrLoading.targetBranch}</span>
           </div>
-          <div class="empty muted mrwait" role="status"><span class="spin"></span>{tl('変更されたファイルを読み込んでいます（進み具合は画面下のバー）')}</div>
+          <div class="empty muted mrwait" role="status"><span class="spin"></span>{tl('変更されたファイルを読み込んでいます')}</div>
         {:else if tab.mr}
           <div class="mrhead">
             <button class="mrlink" title={tl('GitLab のマージリクエストの画面を、既定のブラウザーで開きます')} onclick={() => openMrPage(tab.mr!.mr.iid)}><strong>!{tab.mr.mr.iid} {tab.mr.mr.title}</strong><Icon name="external" size={12} /></button>
@@ -1810,6 +1854,7 @@
                 <label class="switch small" title={tl('オンで変わった所だけ、オフでファイル全体を表示')}>
                   <input type="checkbox" checked={!app.settings.gitlabMrPreviewWhole} onchange={(e) => app.update('gitlabMrPreviewWhole', !e.currentTarget.checked)} /><span>{tl('差分のみ')}</span>
                 </label>
+                <button class="btn small" class:on={app.settings.commitNotes} aria-haspopup="menu" title={tl('コミットの件名の出し方（設定［GitLens］）')} onclick={gitLensMenu}><Icon name="branch" size={14} />GitLens<Icon name="chevronDown" size={12} /></button>
                 {#if !prevAsCode}
                 <div class="seg" role="radiogroup" aria-label={tl('プレビュー差分の表示')}>
                   <button class="btn small" class:on={app.settings.gitlabMrPreviewMode === 'side'} role="radio" aria-checked={app.settings.gitlabMrPreviewMode === 'side'} onclick={() => app.update('gitlabMrPreviewMode', 'side')}><Icon name="columns" size={14} />{tl('並列')}</button>

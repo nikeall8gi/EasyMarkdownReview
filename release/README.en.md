@@ -153,6 +153,7 @@ Change these from the ［ツール］ (Tools) menu or ［設定］ (Settings) �
 - Whitespace (compare / ignore changes in whitespace / ignore all whitespace), ignore case, ignore blank lines
 - ［表示］ (View) → ［Diff コンテキスト］ (Diff context): fold identical lines and show only n lines around each difference
 - ［表示］ (View): show whitespace, line breaks, in-line differences and line numbers, and wrap long lines
+- ［表示］ (View) also switches the theme, line breaks and the underline of added text in the preview, and Mermaid (auto fix, classic / neo). ［ツール］ (Tools) → ［GitLens］ sets commit titles
 - Flashing of the changed spot (default: no flashing), and a color scheme that shows additions in green
 
 ### 3-way compare
@@ -370,7 +371,7 @@ You can compare things that **differ in branch, file and commit on each side**, 
    - At the end of the cursor line: the title for that line (Inline Blame)
    - Hover to see the date and the commit hash
    - Lines older than the branch point show nothing
-   - Switch them in ［設定］ (Settings) → **GitLens**
+   - Switch them with **［GitLens］** at the top right of the preview, or in ［設定］ (Settings) → **GitLens**. In a compare, ［比較オプション］ (Compare options) → ［GitLens］ works too
 3. ［CSV 出力…］ (Export CSV…) asks where to save and writes the shown list (file number, changed file, status) as CSV. The numbers match the screen, and when filtered by extension or name only the shown files are written. It opens directly in Excel. File names starting with `=` and the like get a leading `'` so Excel does not treat them as formulas.
 4. **［コメント取得］ (Get comments)** reads the merge request's comments. Comments on diff lines are attached to those lines when you open the comparison, and appear in the comment list with a **GitLab** badge. Replies go into the response field, and resolved threads are marked done. The changed-file list shows the number of comments per file. Drag the right edge of a column header to change the column width (double-click to reset it).
    - After fetching, the switch above the list changes to **［コメント］ (Comment)** and the comments are listed by thread, with replies right below. Comments on the whole MR (not on a line) come first.
@@ -395,7 +396,7 @@ Check whether **whole folders disappeared or appeared** between merge requests o
    - **［CSV 出力…］ (Export CSV)** at the top right saves the shown list with number, relative path and result. Filters and sort order stay as on screen, and files in closed folders are included. It opens directly in Excel.
 3. Change the folder in the **address bar** at the top and press `Enter` to compare again. For the two sides, choosing from the list that appears (the commits and branches you opened) compares again right away.
 
-For large fetches (changed files, folder compare, file lists), a **progress bar** in the status bar at the bottom shows "fetched / total, percent and time left". It stays out of the window body so lists do not shift. ［中止］ (Stop) stops it so you can carry on at once. Fetches that are no longer needed, for example after changing branches or closing a list, stop automatically. For lists over 10,000 items GitLab does not return a total, so the left shows only the count and the right estimates percent and time left from it. For merge requests over the diff limit, the number of folders checked is shown.
+For large fetches (changed files, folder compare, file lists), a **progress bar** in the status bar at the bottom shows "fetched / total, percent and time left". It stays out of the lists so they do not shift. When loading takes longer than 0.4 seconds, a **loading window** also appears at the center, showing what is loading, the seconds passed and the progress. You can keep using the screen behind it, and ［裏で続ける］ (Run in background) closes it so progress shows only in the status bar. While loading, a full-width blue line along the top edge of the status bar also shows the progress, so you notice it out of the corner of your eye. The same happens when opening a file that exists on one side only in folder compare, or a pair of files to compare. ［中止］ (Stop) stops it so you can carry on at once. Fetches that are no longer needed, for example after changing branches or closing a list, stop automatically. For lists over 10,000 items GitLab does not return a total, so the left shows only the count and the right estimates percent and time left from it. For merge requests over the diff limit, the number of folders checked is shown.
 
 Only file and folder lists are fetched from GitLab, and files are compared by whether their contents match exactly. Differences in line endings or whitespace count as "different". There is no modified-date column.
 
@@ -533,7 +534,7 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | Cannot connect to GitLab | Check the URL in ［接続設定］ (Connection), the address you open in a browser. For "証明書を確認できません" (Cannot verify the certificate), check with your IT department that the in-house certificate is registered in Windows; for "サーバーに接続できません" (Cannot connect to the server), check the proxy settings |
 | GitLab history says the file is not in this commit | The file was deleted or renamed in that commit, or the commit is on another branch without the file. Choose a commit marked ● |
 | GitLab says "多すぎて取得できません" (Too many to fetch) | There are more than 300,000 files and folders (2,000,000 in large memory mode). Enter the folder to compare (for example `docs/仕様`) in the ［フォルダ］ (Folder) box at the top and press `Enter`. On a PC with 16 GB or more, setting Settings → メモリ (Memory) to 大容量 (Large) raises the limit |
-| A GitLab fetch takes long | The progress bar in the status bar shows the count and time left. Click ［中止］ (Stop) to stop it |
+| A GitLab fetch takes long | The window at the center and the progress bar in the status bar show the count and time left. Click ［中止］ (Stop) to stop it |
 | GitLab sometimes takes 1–2 minutes to respond | Your company network may have dropped a connection that was idle. The app reconnects after one minute without traffic. If it is still slow, the error log (Settings → About) records how many seconds connecting and waiting for the response took |
 | Only the first GitLab request after starting is slow | Automatic proxy detection may be taking long. The app remembers the proxy that worked and uses it right away from the next start, without searching. If the proxy changes and the connection fails, it searches again on the spot. The error log records how long proxy detection took and which route was used |
 | I want the error details | ［設定］ (Settings) → ［バージョン情報］ (About) → エラーログ (Error log) → ［ファイルを開く］ (Open file). GitLab responses (HTTP status and body) are recorded too |
@@ -546,6 +547,18 @@ Everything is stored only on your own PC. GitLab passwords are not saved. Tokens
 | I want to learn how to use it | `F1` (how to use), or ［ヘルプ］ (Help) → ［画面ツアー］ (Screen tour) |
 
 ## 18. Changelog
+
+### 1.22.9 (December 2026)
+
+- Long loads are now shown in a **loading window** at the center. Opening a file that exists on one side only in folder compare showed nothing and looked frozen; this is fixed. MR and folder fetches use the same window. ［裏で続ける］ (Run in background) closes it and shows progress only in the status bar, as before
+- While loading, a full-width line along the top edge of the status bar now shows the progress. The small display at the bottom right alone was easy to miss
+- In the MR preview, commit titles showed up after the contents. For prefetched files the contents and titles now appear together, so lines no longer jump down when a title is inserted
+- In large repositories, titles took several seconds to show even for prefetched files. This is fixed
+- In code compares, when a title showed above lines added only on the right, the lines after it did not line up. This is fixed
+- Added **［GitLens］** at the top right of the MR preview. Commit messages, Git CodeLens, Inline Blame and the cursor line frame can be switched without opening the settings
+- ［比較オプション］ (Compare options) in the toolbar now has inline differences (changed characters) and ［GitLens］. In folder compare it also switches ignoring line ending (CRLF/LF) differences
+- ［表示］ (View) in the menu now has the theme, preview line breaks, the underline of added text and Mermaid, and ［ツール］ (Tools) has ［GitLens］, so they can be switched without opening the settings
+- ［接続設定］ (Connection settings) on the GitLab screen now has ［受け取り方の設定…］ (Download settings…)
 
 ### 1.22.8 (December 2026)
 

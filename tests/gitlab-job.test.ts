@@ -73,7 +73,7 @@ describe('画面：中止したら古い結果を出さない', () => {
   const files: [string, string][] = [
     ['components/GitLabView.svelte', 'cancel: cancelLoad'],
     ['components/GitLabFreeCompare.svelte', 'cancel: cancelLoad'],
-    ['components/StatusBar.svelte', 'cancel: () => app.cancelFolderCompare(t.id)'],
+    ['lib/state/app.svelte.ts', 'cancel: () => this.cancelFolderCompare(t.id)'],
   ];
   it.each(files)('%s：［中止］は取得ごとの中止を使う', (p, cancel) => {
     const s = src(p);
@@ -166,7 +166,8 @@ describe('進み具合はステータスバーに出す（一覧をずらさな�
   it('ステータスバーに 1 行の形で、選択中のタブの分だけ出す', () => {
     const bar = src('components/StatusBar.svelte');
     expect(bar).toContain('<LoadProgress compact');
-    expect(bar).toContain("app.loads[t.id] ?? app.loads[t.id + ':free']");
+    expect(bar).toContain('app.activeLoad()');
+    expect(src('lib/state/app.svelte.ts')).toContain("this.loads[t.id] ?? this.loads[t.id + ':free']");
     expect(src('components/LoadProgress.svelte')).toContain('class:compact');
   });
 });

@@ -4,6 +4,7 @@
   import { app, isDocTab, tabDirty, type MenuItem } from '../lib/state/app.svelte';
   import Icon from './Icon.svelte';
   import { tl } from '../lib/i18n.svelte';
+  import { gitLensItems } from '../lib/commitNotes';
 
   let { onFind, onPopup, onSettings }: { onFind: (replace: boolean) => void; onPopup: () => void; onSettings?: (section: string) => void } = $props();
 
@@ -89,6 +90,12 @@
       { separator: true },
       { label: tl('同じ行を折りたたむ'), checked: s.collapseUnchanged, action: () => app.update('collapseUnchanged', !s.collapseUnchanged) },
       { label: tl('右端で折り返す'), checked: s.wordWrap, action: () => app.update('wordWrap', !s.wordWrap) },
+      { label: tl('行内差異（変わった文字）を表示'), checked: s.inlineDiff, action: () => app.update('inlineDiff', !s.inlineDiff) },
+      // フォルダ比較だけで効く。手元のフォルダはすぐ比べ直す（GitLab はサーバーに優しく、F5 で）
+      ...(t?.kind === 'folder' ? [{ label: tl('改行コード（CRLF/LF）の違いを無視'), checked: s.folderIgnoreEol, action: () => (app.update('folderIgnoreEol', !s.folderIgnoreEol), !t.gitlab && app.reloadActive()) }] : []),
+      { separator: true },
+      // GitLab の 2 つの版を比べているときの、コミットの件名（設定［GitLens］）
+      { label: 'GitLens', icon: 'branch', children: gitLensItems() },
       { separator: true },
       { label: tl('変化点を点滅しない'), checked: s.blinkMode === 'off', action: () => app.update('blinkMode', 'off') },
       { label: tl('変化点を数回点滅'), checked: s.blinkMode === 'finite', action: () => app.update('blinkMode', 'finite') },

@@ -757,6 +757,37 @@ class AppState {
     else delete this.loads[key];
   }
 
+  /** 選択中のタブで、件数の多い取得や比較をしている途中なら、その内容（ステータスバーと読み込み中のウィンドウに出す） */
+  activeLoad(): { label: string; p: LoadProgress | null; cancel?: () => void } | null {
+    const t = this.active;
+    if (!t) return null;
+    const l = this.loads[t.id] ?? this.loads[t.id + ':free'];
+    if (l) return l;
+    if (t.kind === 'folder' && t.loading)
+      return { label: t.expanding ? tl('フォルダ内のファイルを取得中') : t.gitlab ? tl('フォルダの一覧を取得中') : tl('フォルダを比較中'), p: t.progress ?? null, cancel: () => this.cancelFolderCompare(t.id) };
+    return null;
+  }
+
+  /** 開いている途中のファイル（読み込み中のウィンドウと［中止］のため）。新しいものが後ろ */
+  openings = $state<{ id: number; names: string }[]>([]);
+  private openingSeq = 0;
+  /** ファイルを読み始める。wanted() は［中止］されていないか、done() は読み終わったら呼ぶ */
+  private beginOpening(paths: (string | null)[]) {
+    const id = ++this.openingSeq;
+    const names = paths.filter((p): p is string => !!p).map((p) => docFileName(p)).join(' ⇔ ');
+    this.openings.push({ id, names });
+    return {
+      wanted: () => this.openings.some((o) => o.id === id),
+      done: () => (this.openings = this.openings.filter((o) => o.id !== id)),
+    };
+  }
+  /** ［中止］：読み込み中のファイルを開かない（通信中の分は裏で終わり、結果は捨てる） */
+  cancelOpenings() {
+    if (!this.openings.length) return;
+    this.openings = [];
+    this.toast(tl('ファイルを開くのを中止しました'), 'info', 2500);
+  }
+
   moveTab(id: string, to: number) {
     moveItem(this.tabs, this.tabs.findIndex((t) => t.id === id), to);
   }
@@ -816,8 +847,11 @@ class AppState {
       (t) => t.kind === 'compare' && t.left?.path === leftPath && t.right?.path === rightPath && !!leftPath && !!rightPath,
     );
     if (existing) return this.activate(existing.id);
+    const op = this.beginOpening([leftPath, rightPath]);
     const [left, right] = await this.loadDocs([leftPath, rightPath]);
-    if (!wanted() || (leftPath && !left && rightPath && !right)) return;
+    const ok = op.wanted();
+    op.done();
+    if (!ok || !wanted() || (leftPath && !left && rightPath && !right)) return;
     const key = `cmp:${left?.path ?? ''}|${right?.path ?? ''}`;
     const tab: CompareTab = {
       id: newId('cmp'),
@@ -868,8 +902,11 @@ class AppState {
   async openPreview(path: string) {
     const existing = this.tabs.find((t) => t.kind === 'preview' && t.doc.path === path);
     if (existing) return this.activate(existing.id);
+    const op = this.beginOpening([path]);
     const doc = await this.loadDoc(path);
-    if (!doc) return;
+    const ok = op.wanted();
+    op.done();
+    if (!doc || !ok) return;
     const key = `doc:${doc.path}`;
     const tab: PreviewTab = {
       id: newId('pv'),
