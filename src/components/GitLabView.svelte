@@ -29,6 +29,7 @@
   import GitLabProjectPicker from './GitLabProjectPicker.svelte';
   import GitLabFreeCompare from './GitLabFreeCompare.svelte';
   import GitLabRefPicker, { forgetBranches, rememberBranches } from './GitLabRefPicker.svelte';
+  import BaseHelp from './BaseHelp.svelte';
   import type { LoadProgress as Progress } from '../lib/progress';
   import { countByFile, generalThreads, mrThreadRows, type MrThreadRow } from '../lib/mrComments';
   import MrCommentList from './MrCommentList.svelte';
@@ -1642,6 +1643,7 @@
               <span class="basepick">
                 <label class="muted small" for="gl-hist-base">{tl('基準')}</label>
                 <GitLabRefPicker id="gl-hist-base" project={tab.project} value={baseName} label={tl('基準のブランチ')} demo={!!tab.demo} onpick={setBase} />
+                <BaseHelp />
               </span>
               {#if tab.ref === baseName}<span class="muted small">{tl('基準と同じブランチのため、すべて表示')}</span>{/if}
             {/if}
